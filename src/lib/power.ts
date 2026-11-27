@@ -1,0 +1,633 @@
+// Rest-of-season power rankings: every team's season is played out a couple of thousand
+// times, week by week, on the same projections the trade lab uses.
+//
+// Each simulated week: every player is available or not (injuries happen, and persist),
+// the manager starts the best projected lineup from who's available (with a waiver
+// streamer on hand at each position), and each starter's score is drawn around his
+// projection. The average weekly score is the team's power; the simulated standings and
+// bracket give playoff and title odds.
+//
+// The constants below were measured on Sleeper projections vs. actuals, 2025 Weeks 1-18
+// and 2026 Weeks 1-11 (PPR, ~7,800 player-weeks projected for 4+ points):
+//   - projection vs. result for players who suited up: a few percent hot at every skill
+//     position, so each is scaled down by its measured ratio
+//   - blending a player's own season average into the projection was tested and added
+//     nothing out of sample (weight ~0), so it isn't done
+//   - a starter who played this week plays next week 91-95% of the time and six weeks out
+//     79-87%: that's the availability chain
+//   - the spread of results around a projection grows with it (WR: sd 5 at 5 pts, 9 at 16)
+
+import { optimizeLineup, SLOT_ELIGIBILITY } from './lineup'
+import type { PointsFn } from './scoring'
+import type { Team } from './types'
+
+/** Actual points per projected point, by position. QB swung 0.85 -> 1.00 between seasons, so it's shrunk toward 1. */
+export const CALIBRATION: Record<string, number> = { QB: 0.95, RB: 0.96, WR: 0.94, TE: 0.97, K: 1, DEF: 1 }
+/** Chance a healthy player misses next week. */
+const MISS: Record<string, number> = { QB: 0.09, RB: 0.06, WR: 0.08, TE: 0.05, K: 0.02, DEF: 0 }
+/** Chance a player who's out is back the following week. Together with MISS this reproduces the measured 1-6 week curve. */
+const RETURN = 0.28
+/** Standard deviation of the result around a projection of x points: a + b * x. */
+const SPREAD: Record<string, [number, number]> = {
+  QB: [5.5, 0.1], RB: [2.8, 0.36], WR: [3.4, 0.35], TE: [3.3, 0.37], K: [4.7, 0], DEF: [3.9, 0.27],
+}
+const DEFAULT_SPREAD: [number, number] = [3, 0.35]
+
+export const calibrated = (points: number, pos: string) => points * (CALIBRATION[pos] ?? 1)
+
+/** How far a result typically lands from a projection of `mean` points (one standard deviation). */
+export function scoreSd(mean: number, pos: string): number {
+  if (mean <= 0) return 0
+  const [a, b] = SPREAD[pos] ?? DEFAULT_SPREAD
+  return a + b * mean
+}
+
+// ── random draws ────────────────────────────────────────────────────────────
+
+/** Small seeded generator, so a league's rankings don't shuffle on every render. */
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+export function hashSeed(s: string): number {
+  let h = 2166136261
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619)
+  return h >>> 0
+}
+
+function normal(rng: () => number): number {
+  return Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng())
+}
+
+/** Gamma(shape k, scale 1), Marsaglia-Tsang. */
+function gammaK(rng: () => number, k: number): number {
+  if (k < 1) return gammaK(rng, k + 1) * Math.pow(1 - rng(), 1 / k)
+  const d = k - 1 / 3
+  const c = 1 / Math.sqrt(9 * d)
+  for (;;) {
+    const x = normal(rng)
+    const v = (1 + c * x) ** 3
+    if (v <= 0) continue
+    if (Math.log(1 - rng()) < 0.5 * x * x + d - d * v + d * Math.log(v)) return d * v
+  }
+}
+
+/** A fantasy score around `mean`: never negative, long right tail, spread from SPREAD. */
+function drawScore(rng: () => number, mean: number, pos: string): number {
+  if (mean <= 0) return 0
+  const [a, b] = SPREAD[pos] ?? DEFAULT_SPREAD
+  const sd = a + b * mean
+  return gammaK(rng, (mean * mean) / (sd * sd)) * ((sd * sd) / mean)
+}
+
+// ── inputs and outputs ──────────────────────────────────────────────────────
+
+export interface PowerInput {
+  teams: Team[]
+  slots: string[]
+  /** Current week through the last playoff week. */
+  weeks: number[]
+  points: PointsFn
+  posOf: (id: string) => string
+  positionsOf: (id: string) => string[]
+  /** Projected points of the streamer anyone could pick up at this position that week (0 = none). */
+  replacement: (week: number, pos: string) => number
+  /** Regular-season pairings still to play, by week. */
+  schedule: Map<number, [number, number][]>
+  playoffStart: number
+  playoffTeams: number
+  /** The weeks each playoff round is played over, first round first. */
+  playoffRounds: number[][]
+  /** Extra win each week for outscoring the league median. */
+  medianGame: boolean
+  /** Lineups are set by the results, not the projections, and there are no pickups. */
+  bestBall: boolean
+  sims?: number
+  seed?: number
+}
+
+export interface PositionStrength {
+  /** Projected points a week from the players this position starts. */
+  value: number
+  rank: number
+}
+
+export interface TeamPower {
+  rosterId: number
+  rank: number
+  /** Simulated points per week, rest of season. */
+  power: number
+  /** Power minus the league average. */
+  vsAvg: number
+  /** Simulated points for each week in `weeks`. */
+  weekly: number[]
+  positions: Record<string, PositionStrength>
+  /** Best players by projected points per game over the stretch. */
+  core: { id: string; avg: number }[]
+  /** How far the week's score typically lands from `weekly` (one standard deviation), per week. */
+  weeklySd: number[]
+  /** Final regular-season record (median games included) and points for; null once the playoffs are underway. */
+  projected: { wins: number; losses: number; pf: number } | null
+  /** Chance of finishing the regular season in each place: index 0 = the 1 seed. */
+  seedPct: number[] | null
+  /** Average finishing place. */
+  avgSeed: number | null
+  /** Chance of a first-round bye (0 when the bracket has none). */
+  byePct: number | null
+  /** Chance of still being alive after each playoff round; the last is the title. */
+  advance: number[] | null
+  playoffPct: number | null
+  titlePct: number | null
+  tier: 'Favorite' | 'Contender' | 'Bubble' | 'Longshot'
+}
+
+export interface PowerResult {
+  teams: TeamPower[]
+  weeks: number[]
+  sims: number
+  /** Positions that got a strength grade, in display order. */
+  positions: string[]
+  /** The playoff field: teams in it, bracket size (the next power of two; the gap is byes), and each round's weeks. Null once it has started. */
+  bracket: { field: number; size: number; rounds: number[][] } | null
+}
+
+/** How many players at each position a lineup leans on: its own slots, one flex, every superflex for QB. */
+export function positionDepth(slots: string[]): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const pos of ['QB', 'RB', 'WR', 'TE']) {
+    const own = slots.filter((s) => s === pos).length
+    const flex = slots.filter((s) => s !== pos && (SLOT_ELIGIBILITY[s] ?? []).includes(pos))
+    const n = own + (pos === 'QB' ? flex.length : flex.length ? 1 : 0)
+    if (n > 0) out[pos] = n
+  }
+  return out
+}
+
+/** Standard bracket order for a field of `size` seeds (a power of two): 1v8, 4v5, 2v7, 3v6. */
+export function bracketOrder(size: number): number[] {
+  let order = [1, 2]
+  while (order.length < size) {
+    const n = order.length * 2
+    order = order.flatMap((s) => [s, n + 1 - s])
+  }
+  return order
+}
+
+/**
+ * The streamer available at each position each week: the k-th best unrostered player,
+ * since the best one is rarely still there when you need him.
+ */
+export function replacementLevels(
+  weeks: number[],
+  freeAgents: string[],
+  points: PointsFn,
+  posOf: (id: string) => string,
+  k = 2,
+): (week: number, pos: string) => number {
+  const table = new Map<string, number>()
+  for (const w of weeks) {
+    const byPos = new Map<string, number[]>()
+    for (const id of freeAgents) {
+      const pts = points(id, w)
+      if (pts > 0) byPos.set(posOf(id), [...(byPos.get(posOf(id)) ?? []), pts])
+    }
+    for (const [pos, list] of byPos) table.set(`${w}:${pos}`, list.sort((a, b) => b - a)[k - 1] ?? 0)
+  }
+  return (week, pos) => table.get(`${week}:${pos}`) ?? 0
+}
+
+// ── the simulation ──────────────────────────────────────────────────────────
+
+interface SimPlayer {
+  pos: string
+  positions: string[]
+  /** Calibrated projection per week index. */
+  mean: number[]
+  streamer: boolean
+}
+
+export function powerRankings(input: PowerInput): PowerResult {
+  const { teams, slots, weeks } = input
+  const sims = input.sims ?? 2000
+  const rng = mulberry32(input.seed ?? 1)
+  const T = teams.length
+  const W = weeks.length
+  const startable = new Set(slots.flatMap((s) => SLOT_ELIGIBILITY[s] ?? []))
+
+  const rosters: SimPlayer[][] = teams.map((t) => {
+    const own: SimPlayer[] = [...new Set([...t.active, ...t.reserve])].map((id) => {
+      const pos = input.posOf(id)
+      return { pos, positions: input.positionsOf(id), mean: weeks.map((w) => calibrated(input.points(id, w), pos)), streamer: false }
+    })
+    const streamers: SimPlayer[] = input.bestBall
+      ? []
+      : ['QB', 'RB', 'WR', 'TE', 'K', 'DEF']
+          .filter((pos) => startable.has(pos))
+          .map((pos) => ({ pos, positions: [pos], mean: weeks.map((w) => calibrated(input.replacement(w, pos), pos)), streamer: true }))
+    return [...own, ...streamers]
+  })
+
+  // Who starts depends only on who's available, so each availability pattern is solved once.
+  const lineupMemo: Map<string, number[]>[][] = teams.map(() => weeks.map(() => new Map()))
+  const starters = (t: number, wi: number, avail: boolean[]): number[] => {
+    const roster = rosters[t]
+    let key = ''
+    const idx: number[] = []
+    for (let i = 0; i < roster.length; i++) {
+      const on = avail[i] && roster[i].mean[wi] > 0
+      key += on ? '1' : '0'
+      if (on) idx.push(i)
+    }
+    let hit = lineupMemo[t][wi].get(key)
+    if (!hit) {
+      const lu = optimizeLineup(slots, idx.map((i) => ({ id: String(i), positions: roster[i].positions, points: roster[i].mean[wi] })))
+      hit = lu.slots.filter((s) => s.playerId !== null).map((s) => Number(s.playerId))
+      lineupMemo[t][wi].set(key, hit)
+    }
+    return hit
+  }
+
+  const regular = weeks.map((w) => w < input.playoffStart)
+  const inSeason = weeks[0] <= input.playoffStart
+  const field = Math.min(input.playoffTeams, T)
+  const size = 2 ** Math.ceil(Math.log2(Math.max(2, field)))
+  const order = bracketOrder(size)
+  const rounds = input.playoffRounds.map((r) => r.map((w) => weeks.indexOf(w)).filter((i) => i >= 0)).filter((r) => r.length)
+  const indexOf = new Map(teams.map((t, i) => [t.rosterId, i]))
+
+  const weeklySum = teams.map(() => new Array<number>(W).fill(0))
+  const winsSum = new Array<number>(T).fill(0)
+  const madeIt = new Array<number>(T).fill(0)
+  const titles = new Array<number>(T).fill(0)
+  const weeklySq = teams.map(() => new Array<number>(W).fill(0))
+  const pfSum = new Array<number>(T).fill(0)
+  const placeCount = teams.map(() => new Array<number>(T).fill(0))
+  const roundCount = Math.round(Math.log2(size))
+  const aliveAfter = teams.map(() => new Array<number>(roundCount).fill(0))
+  const score: number[][] = teams.map(() => new Array<number>(W).fill(0))
+  let gamesLeft = 0
+  weeks.forEach((w, wi) => {
+    if (!regular[wi]) return
+    if (input.schedule.get(w)?.length) gamesLeft += 1
+    if (input.medianGame) gamesLeft += 1
+  })
+
+  for (let s = 0; s < sims; s++) {
+    for (let t = 0; t < T; t++) {
+      const roster = rosters[t]
+      const avail = roster.map(() => true)
+      for (let wi = 0; wi < W; wi++) {
+        for (let i = 0; i < roster.length; i++) {
+          if (roster[i].streamer) continue
+          avail[i] = avail[i] ? rng() >= (MISS[roster[i].pos] ?? 0.07) : rng() < RETURN
+        }
+        let total = 0
+        if (input.bestBall) {
+          const cands = []
+          for (let i = 0; i < roster.length; i++)
+            if (avail[i] && roster[i].mean[wi] > 0)
+              cands.push({ id: String(i), positions: roster[i].positions, points: drawScore(rng, roster[i].mean[wi], roster[i].pos) })
+          total = optimizeLineup(slots, cands).total
+        } else {
+          for (const i of starters(t, wi, avail)) total += drawScore(rng, roster[i].mean[wi], roster[i].pos)
+        }
+        score[t][wi] = total
+        weeklySum[t][wi] += total
+        weeklySq[t][wi] += total * total
+      }
+    }
+    if (!inSeason) continue
+
+    // Standings at the end of the regular season: wins, then points for.
+    const wins = teams.map((t) => t.record.wins + t.record.ties / 2)
+    const pf = teams.map((t) => t.record.pf)
+    for (let wi = 0; wi < W; wi++) {
+      if (!regular[wi]) continue
+      for (let t = 0; t < T; t++) pf[t] += score[t][wi]
+      for (const [a, b] of input.schedule.get(weeks[wi]) ?? []) {
+        const ia = indexOf.get(a)
+        const ib = indexOf.get(b)
+        if (ia === undefined || ib === undefined) continue
+        if (score[ia][wi] > score[ib][wi]) wins[ia] += 1
+        else if (score[ib][wi] > score[ia][wi]) wins[ib] += 1
+        else {
+          wins[ia] += 0.5
+          wins[ib] += 0.5
+        }
+      }
+      if (input.medianGame) {
+        const ranked = [...score.keys()].sort((x, y) => score[y][wi] - score[x][wi])
+        for (let k = 0; k < Math.floor(T / 2); k++) wins[ranked[k]] += 1
+      }
+    }
+    for (let t = 0; t < T; t++) winsSum[t] += wins[t]
+    const standing = [...wins.keys()].sort((x, y) => wins[y] - wins[x] || pf[y] - pf[x])
+    standing.forEach((t, place) => {
+      placeCount[t][place] += 1
+      pfSum[t] += pf[t]
+    })
+    const seeds = standing.slice(0, field)
+    for (const t of seeds) madeIt[t] += 1
+
+    // Bracket: seeds past the field are byes; a tie goes to the better seed.
+    let alive: (number | null)[] = order.map((seed) => (seed <= field ? seed - 1 : null))
+    for (let r = 0; alive.length > 1; r++) {
+      const wks = rounds[Math.min(r, rounds.length - 1)] ?? []
+      const next: (number | null)[] = []
+      for (let i = 0; i < alive.length; i += 2) {
+        const a = alive[i]
+        const b = alive[i + 1]
+        if (a === null || b === null) {
+          next.push(a ?? b)
+          continue
+        }
+        const total = (seed: number) => wks.reduce((sum, wi) => sum + score[seeds[seed]][wi], 0)
+        const ta = total(a)
+        const tb = total(b)
+        next.push(ta > tb || (ta === tb && a < b) ? a : b)
+      }
+      alive = next
+      for (const a of alive) if (a !== null && r < roundCount) aliveAfter[seeds[a]][r] += 1
+    }
+    if (alive[0] != null) titles[seeds[alive[0]]] += 1
+  }
+
+  // Positional strength: what the position's starters project for, averaged over the weeks.
+  const depth = positionDepth(slots)
+  const posNames = Object.keys(depth)
+  const posValue = teams.map((_, t) =>
+    Object.fromEntries(
+      posNames.map((pos) => {
+        const group = rosters[t].filter((p) => !p.streamer && p.pos === pos)
+        const perWeek = weeks.map((_, wi) =>
+          group
+            .map((p) => p.mean[wi])
+            .sort((a, b) => b - a)
+            .slice(0, depth[pos])
+            .reduce((sum, x) => sum + x, 0),
+        )
+        return [pos, perWeek.reduce((sum, x) => sum + x, 0) / Math.max(1, W)]
+      }),
+    ),
+  )
+
+  const power = weeklySum.map((wk) => wk.reduce((sum, x) => sum + x, 0) / sims / Math.max(1, W))
+  const avg = power.reduce((sum, x) => sum + x, 0) / Math.max(1, T)
+  const sd = Math.sqrt(power.reduce((sum, x) => sum + (x - avg) ** 2, 0) / Math.max(1, T)) || 1
+  const byPower = [...power.keys()].sort((a, b) => power[b] - power[a])
+  const round1 = (x: number) => Math.round(x * 10) / 10
+
+  const out: TeamPower[] = teams.map((team, t) => {
+    const z = (power[t] - avg) / sd
+    const all = [...new Set([...team.active, ...team.reserve])]
+    const core = all
+      .map((id) => {
+        const pos = input.posOf(id)
+        const played = weeks.map((w) => calibrated(input.points(id, w), pos)).filter((x) => x > 0)
+        return { id, avg: played.length ? played.reduce((sum, x) => sum + x, 0) / played.length : 0, games: played.length }
+      })
+      // A star back for one playoff week isn't the core of the team.
+      .filter((p) => p.games >= Math.min(2, W))
+      .sort((a, b) => b.avg - a.avg)
+      .slice(0, 5)
+      .map(({ id, avg: a }) => ({ id, avg: round1(a) }))
+    const wins = winsSum[t] / sims
+    const played = team.record.wins + team.record.losses + team.record.ties
+    return {
+      rosterId: team.rosterId,
+      rank: byPower.indexOf(t) + 1,
+      power: round1(power[t]),
+      vsAvg: round1(power[t] - avg),
+      weekly: weeklySum[t].map((x) => round1(x / sims)),
+      positions: Object.fromEntries(
+        posNames.map((pos) => [
+          pos,
+          {
+            value: round1(posValue[t][pos]),
+            rank: 1 + posValue.filter((v) => v[pos] > posValue[t][pos] + 1e-9).length,
+          },
+        ]),
+      ),
+      core,
+      weeklySd: weeklySum[t].map((sum, wi) => round1(Math.sqrt(Math.max(0, weeklySq[t][wi] / sims - (sum / sims) ** 2)))),
+      projected: inSeason ? { wins: round1(wins), losses: round1(played + gamesLeft - wins), pf: round1(pfSum[t] / sims) } : null,
+      seedPct: inSeason ? placeCount[t].map((c) => c / sims) : null,
+      avgSeed: inSeason ? placeCount[t].reduce((sum, c, place) => sum + c * (place + 1), 0) / sims : null,
+      byePct: inSeason ? placeCount[t].slice(0, size - field).reduce((sum, c) => sum + c, 0) / sims : null,
+      advance: inSeason ? aliveAfter[t].map((c) => c / sims) : null,
+      playoffPct: inSeason ? madeIt[t] / sims : null,
+      titlePct: inSeason ? titles[t] / sims : null,
+      tier: tierOf(z),
+    }
+  })
+  return {
+    teams: out.sort((a, b) => a.rank - b.rank),
+    weeks,
+    sims,
+    positions: posNames,
+    bracket: inSeason ? { field, size, rounds: input.playoffRounds } : null,
+  }
+}
+
+/** Chance a normal draw lands below x standard deviations. */
+function phi(x: number): number {
+  const t = 1 / (1 + 0.3275911 * Math.abs(x / Math.SQRT2))
+  const erf = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-(x * x) / 2)
+  return 0.5 * (1 + (x < 0 ? -erf : erf))
+}
+
+export interface BracketSlot {
+  seed: number
+  rosterId: number
+  /** Chance of winning this matchup; 1 for a bye. */
+  winPct: number
+}
+
+export interface BracketGame {
+  /** The better seed first. One slot = a bye. */
+  slots: BracketSlot[]
+  /** Roster projected to advance. */
+  winner: number
+}
+
+export interface ProjectedBracket {
+  /** Teams in projected finishing order (by average finishing place). */
+  standings: TeamPower[]
+  rounds: { weeks: number[]; games: BracketGame[] }[]
+  champion: number | null
+}
+
+/**
+ * The single most likely shape of the season: teams seeded in their projected finishing
+ * order, then each matchup played on the simulated score of its week(s), favourite
+ * advancing. The chance beside each team is for that matchup alone (the two teams' weekly
+ * score distributions against each other); title odds across every way the season can go
+ * are the simulation's own, on `TeamPower`.
+ */
+export function projectedBracket(result: PowerResult): ProjectedBracket | null {
+  if (!result.bracket) return null
+  const { field, size, rounds } = result.bracket
+  const standings = [...result.teams].sort((a, b) => (a.avgSeed ?? 0) - (b.avgSeed ?? 0) || b.power - a.power)
+  const seedOf = new Map(standings.map((t, i) => [t.rosterId, i + 1]))
+  const byId = new Map(result.teams.map((t) => [t.rosterId, t]))
+  const over = (id: number, weeks: number[]) => {
+    const t = byId.get(id)!
+    let mean = 0
+    let variance = 0
+    for (const w of weeks) {
+      const i = result.weeks.indexOf(w)
+      if (i < 0) continue
+      mean += t.weekly[i]
+      variance += t.weeklySd[i] ** 2
+    }
+    return { mean, variance }
+  }
+  let alive: (number | null)[] = bracketOrder(size).map((seed) => (seed <= field ? (standings[seed - 1]?.rosterId ?? null) : null))
+  const out: ProjectedBracket['rounds'] = []
+  for (let r = 0; alive.length > 1; r++) {
+    const weeks = rounds[Math.min(r, rounds.length - 1)] ?? []
+    const games: BracketGame[] = []
+    const next: (number | null)[] = []
+    for (let i = 0; i < alive.length; i += 2) {
+      const pair = [alive[i], alive[i + 1]].filter((x): x is number => x !== null).sort((a, b) => seedOf.get(a)! - seedOf.get(b)!)
+      if (pair.length === 0) {
+        next.push(null)
+        continue
+      }
+      if (pair.length === 1) {
+        games.push({ slots: [{ seed: seedOf.get(pair[0])!, rosterId: pair[0], winPct: 1 }], winner: pair[0] })
+        next.push(pair[0])
+        continue
+      }
+      const a = over(pair[0], weeks)
+      const b = over(pair[1], weeks)
+      const p = phi((a.mean - b.mean) / Math.sqrt(a.variance + b.variance || 1))
+      // A dead heat goes to the better seed, as it does in the simulation.
+      const winner = p >= 0.5 ? pair[0] : pair[1]
+      games.push({
+        slots: [
+          { seed: seedOf.get(pair[0])!, rosterId: pair[0], winPct: p },
+          { seed: seedOf.get(pair[1])!, rosterId: pair[1], winPct: 1 - p },
+        ],
+        winner,
+      })
+      next.push(winner)
+    }
+    out.push({ weeks, games })
+    alive = next
+  }
+  return { standings, rounds: out, champion: alive[0] ?? null }
+}
+
+const tierOf = (z: number): TeamPower['tier'] => (z >= 0.9 ? 'Favorite' : z >= 0 ? 'Contender' : z >= -0.9 ? 'Bubble' : 'Longshot')
+
+/**
+ * Several runs of the same league (different seeds) as one: every simulated number is the
+ * average over all their seasons, and the ranks and tiers are redone from that. This is
+ * how the rankings sharpen in the background: 2,000 seasons put a playoff chance within
+ * about two points, 100,000 within about a third of one.
+ */
+export function mergePower(runs: PowerResult[]): PowerResult {
+  if (runs.length === 1) return runs[0]
+  const sims = runs.reduce((sum, r) => sum + r.sims, 0)
+  const round1 = (x: number) => Math.round(x * 10) / 10
+  const first = runs[0]
+  const of = runs.map((r) => new Map(r.teams.map((t) => [t.rosterId, t])))
+  const mean = (id: number, f: (t: TeamPower) => number) => runs.reduce((sum, r, i) => sum + f(of[i].get(id)!) * r.sims, 0) / sims
+  const teams = first.teams.map((t): TeamPower => {
+    // Power is rebuilt from the weekly scores, which keeps more precision than averaging rounded powers.
+    const weekly = t.weekly.map((_, w) => mean(t.rosterId, (x) => x.weekly[w]))
+    const games = t.projected ? t.projected.wins + t.projected.losses : 0
+    const wins = t.projected ? mean(t.rosterId, (x) => x.projected!.wins) : 0
+    return {
+      ...t,
+      power: weekly.reduce((sum, x) => sum + x, 0) / Math.max(1, weekly.length),
+      weekly: weekly.map(round1),
+      // Spread around each run's own mean; the runs' means are close enough that pooling the variances is exact to a rounding.
+      weeklySd: t.weeklySd.map((_, w) => round1(Math.sqrt(mean(t.rosterId, (x) => x.weeklySd[w] ** 2)))),
+      projected: t.projected ? { wins: round1(wins), losses: round1(games - wins), pf: round1(mean(t.rosterId, (x) => x.projected!.pf)) } : null,
+      seedPct: t.seedPct ? t.seedPct.map((_, i) => mean(t.rosterId, (x) => x.seedPct![i])) : null,
+      avgSeed: t.avgSeed == null ? null : mean(t.rosterId, (x) => x.avgSeed!),
+      byePct: t.byePct == null ? null : mean(t.rosterId, (x) => x.byePct!),
+      advance: t.advance ? t.advance.map((_, i) => mean(t.rosterId, (x) => x.advance![i])) : null,
+      playoffPct: t.playoffPct == null ? null : mean(t.rosterId, (x) => x.playoffPct!),
+      titlePct: t.titlePct == null ? null : mean(t.rosterId, (x) => x.titlePct!),
+    }
+  })
+  const avg = teams.reduce((sum, t) => sum + t.power, 0) / Math.max(1, teams.length)
+  const sd = Math.sqrt(teams.reduce((sum, t) => sum + (t.power - avg) ** 2, 0) / Math.max(1, teams.length)) || 1
+  teams.sort((a, b) => b.power - a.power)
+  teams.forEach((t, i) => {
+    t.rank = i + 1
+    t.tier = tierOf((t.power - avg) / sd)
+    t.vsAvg = round1(t.power - avg)
+    t.power = round1(t.power)
+  })
+  return { ...first, teams, sims }
+}
+
+/** A `PowerInput` with its lookups flattened to tables, so it can be handed to a background worker. */
+export interface PowerTables extends Omit<PowerInput, 'points' | 'posOf' | 'positionsOf' | 'replacement' | 'schedule' | 'sims' | 'seed'> {
+  /** player id -> projected points for each of `weeks`. */
+  pts: Record<string, number[]>
+  pos: Record<string, string>
+  positions: Record<string, string[]>
+  /** position -> streamer points for each of `weeks`. */
+  repl: Record<string, number[]>
+  schedule: [number, [number, number][]][]
+}
+
+const STREAM_POS = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF']
+
+export function toTables(input: PowerInput): PowerTables {
+  const { points, posOf, positionsOf, replacement, schedule, sims: _sims, seed: _seed, ...rest } = input
+  void _sims
+  void _seed
+  const ids = [...new Set(input.teams.flatMap((t) => [...t.active, ...t.reserve]))]
+  return {
+    ...rest,
+    pts: Object.fromEntries(ids.map((id) => [id, input.weeks.map((w) => points(id, w))])),
+    pos: Object.fromEntries(ids.map((id) => [id, posOf(id)])),
+    positions: Object.fromEntries(ids.map((id) => [id, positionsOf(id)])),
+    repl: Object.fromEntries(STREAM_POS.map((pos) => [pos, input.weeks.map((w) => replacement(w, pos))])),
+    schedule: [...schedule.entries()],
+  }
+}
+
+export function fromTables(tables: PowerTables, sims: number, seed: number): PowerInput {
+  const { pts, pos, positions, repl, schedule, ...rest } = tables
+  const at = new Map(tables.weeks.map((w, i) => [w, i]))
+  return {
+    ...rest,
+    points: (id, week) => pts[id]?.[at.get(week) ?? -1] ?? 0,
+    posOf: (id) => pos[id] ?? '?',
+    positionsOf: (id) => positions[id] ?? [],
+    replacement: (week, p) => repl[p]?.[at.get(week) ?? -1] ?? 0,
+    schedule: new Map(schedule),
+    sims,
+    seed,
+  }
+}
+
+/** The weeks of each playoff round, from the league's settings (see `playoffWeeks`). */
+export function playoffRounds(settings: Record<string, unknown>, lastWeek = 18): number[][] {
+  const start = Number(settings.playoff_week_start) || 15
+  const teams = Number(settings.playoff_teams) || 6
+  const rounds = Math.max(1, Math.ceil(Math.log2(teams)))
+  const type = Number(settings.playoff_round_type) || 0
+  const out: number[][] = []
+  let w = start
+  for (let r = 0; r < rounds; r++) {
+    const len = type === 2 || (type === 1 && r === rounds - 1) ? 2 : 1
+    out.push(Array.from({ length: len }, (_, i) => w + i).filter((x) => x <= lastWeek))
+    w += len
+  }
+  return out
+}

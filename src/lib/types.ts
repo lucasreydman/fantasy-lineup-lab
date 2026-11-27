@@ -58,7 +58,7 @@ export interface Roster {
   starters: string[] | null
   reserve: string[] | null
   taxi: string[] | null
-  settings?: { wins?: number; losses?: number; ties?: number; fpts?: number }
+  settings?: { wins?: number; losses?: number; ties?: number; fpts?: number; fpts_decimal?: number }
 }
 
 export interface LeagueUser {
@@ -73,6 +73,8 @@ export interface NflState {
   display_week: number
   season: string
   season_type: string
+  /** First day of Week 1 (YYYY-MM-DD), a Wednesday. */
+  season_start_date?: string
 }
 
 /** One week of raw projected stats for a player; null = bye / no projection. */
@@ -95,4 +97,26 @@ export interface Team {
   active: string[]
   reserve: string[]
   taxi: string[]
+  /** The lineup the manager has set in Sleeper this week, in slot order ('0' = empty slot). */
+  starters?: string[]
+  /** Standings so far (median games included when the league plays them). */
+  record: { wins: number; losses: number; ties: number; pf: number }
+}
+
+/** A transaction (trade, waiver claim, free-agent add) as Sleeper's feed reports it. */
+export interface RawTrade {
+  transaction_id: string
+  type: string
+  status: string
+  status_updated: number
+  created: number
+  leg: number
+  roster_ids: number[]
+  /** player id -> roster that received him */
+  adds: Record<string, number> | null
+  drops: Record<string, number> | null
+  draft_picks: { season: string; round: number; roster_id: number; previous_owner_id: number; owner_id: number }[] | null
+  waiver_budget: { sender: number; receiver: number; amount: number }[] | null
+  /** Waiver claims carry the winning bid here. */
+  settings?: { waiver_bid?: number } | null
 }

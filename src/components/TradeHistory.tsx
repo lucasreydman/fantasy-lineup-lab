@@ -1,0 +1,838 @@
+import { useEffect, useMemo, useState } from 'react'
+import {
+  faabRate, gradeTrade, KIND_LABEL, replacementByPosition, splitReversed, tradeWeek, traderBoard, traderRankings,
+  type HistoryCtx, type TradeEval, type TradeKind, type TradeSide,
+} from '../lib/history'
+import { starterSlots } from '../lib/lineup'
+import { scoreStats } from '../lib/scoring'
+import { playoffWeeks } from '../lib/season'
+import {
+  getCommissionerMoves, getProjectionsFor, getRosterDrops, getRosterWeeks, getTrades, getWaiverClaims, getWeekProjections, getWeekStats,
+} from '../lib/sleeper'
+import type { League, Player, Team } from '../lib/types'
+import { shortName } from './PlayerRow'
+import { TradeMarket } from './TradeMarket'
+import { TraderRankings } from './TraderRankings'
+import { fmt1, PlayerAvatar, PosText, signed, Spinner, TeamAvatar } from './ui'
+
+interface Props {
+  league: League
+  teams: Team[]
+  players: Map<string, Player>
+  currentWeek: number
+  /** First day of Week 1 (YYYY-MM-DD), when Sleeper gave it. */
+  seasonStart?: string
+  meRosterId: number
+}
+
+interface Loaded {
+  trades: TradeEval[]
+  /** Trades the commissioner reversed, left out of everything. */
+  reversed: number
+  /** What FAAB has bought in this league; rate 0 = too little spending to price it. */
+  faab: { rate: number; claims: number; spent: number }
+}
+
+type LensId = 'new' | 'now' | 'fleece' | 'then' | 'flip' | 'aged' | 'winwin' | 'loselose' | 'pickups' | 'busts'
+
+/** A way of ranking the season's trades: which ones qualify, what they're ordered by, and the number shown for it. */
+interface Lens {
+  id: LensId
+  label: string
+  /** What the ranking means, shown above the list. */
+  blurb: string
+  keep: (t: TradeEval) => boolean
+  score: (t: TradeEval) => number
+  metric: (t: TradeEval) => string
+}
+
+const haulFloor = (t: TradeEval) => Math.min(...t.sides.map((s) => Math.abs(s.haulMove)))
+const LENSES: Lens[] = [
+  { id: 'new', label: 'Newest first', blurb: 'Every trade, most recent first.', keep: () => true, score: (t) => t.when, metric: () => '' },
+  {
+    id: 'now', label: 'Biggest wins', blurb: 'Every deal with a winner, ranked by how far ahead that side is today.',
+    keep: (t) => t.winnerNow !== null, score: (t) => t.marginNow, metric: (t) => `+${fmt1(t.marginNow)} now`,
+  },
+  {
+    id: 'fleece', label: 'Biggest fleeces', blurb: 'Lopsided the day they were made (four points a week or more) and still lopsided the same way, ranked by the smaller of the two gaps: no luck needed.',
+    keep: (t) => t.kind === 'robbery', score: (t) => Math.min(t.marginThen, t.marginNow),
+    metric: (t) => `+${fmt1(t.marginThen)} on the day, +${fmt1(t.marginNow)} now`,
+  },
+  {
+    id: 'then', label: 'Most lopsided on the day', blurb: 'Ranked by the gap when the deal was made, whatever has happened since.',
+    keep: (t) => t.winnerThen !== null, score: (t) => t.marginThen, metric: (t) => `+${fmt1(t.marginThen)} on the day`,
+  },
+  {
+    id: 'flip', label: 'Turned around', blurb: 'The side that had the better deal on the day is now behind, ranked by how far the result has swung.',
+    keep: (t) => t.flipped, score: (t) => t.swing, metric: (t) => `${fmt1(t.swing)}-point swing`,
+  },
+  {
+    id: 'aged', label: 'Broke one way', blurb: 'About even on the day, ranked by how far one side has pulled clear since.',
+    keep: (t) => t.kind === 'aged', score: (t) => t.marginNow, metric: (t) => `+${fmt1(t.marginNow)} now`,
+  },
+  {
+    id: 'winwin', label: 'Best win-wins', blurb: "Both sides' players have beaten what they were dealt for, ranked by the side that gained least.",
+    keep: (t) => t.mood === 'win-win', score: haulFloor, metric: (t) => `both up ${fmt1(haulFloor(t))}+`,
+  },
+  {
+    id: 'loselose', label: 'Worst lose-loses', blurb: "Neither side's players lived up to what they were dealt for, ranked by the side that lost least.",
+    keep: (t) => t.mood === 'lose-lose', score: haulFloor, metric: (t) => `both down ${fmt1(haulFloor(t))}+`,
+  },
+]
+/** Rankings of the players moved, not the deals. */
+const PLAYER_LENSES: { id: LensId; label: string; blurb: string; sign: 1 | -1 }[] = [
+  { id: 'pickups', label: 'Best pickups', blurb: 'Players who have beaten what they were dealt for by the most.', sign: 1 },
+  { id: 'busts', label: 'Biggest busts', blurb: 'Players who have fallen furthest short of what they were dealt for.', sign: -1 },
+]
+
+const KIND_COLOR: Record<TradeKind, string> = {
+  robbery: 'var(--color-down)',
+  held: 'var(--color-wr)',
+  flipped: 'var(--color-warn)',
+  aged: 'var(--color-teal)',
+  fizzled: 'var(--color-muted)',
+  even: 'var(--color-muted)',
+}
+
+const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
+const SIDE_COLOR = ['var(--color-teal)', 'var(--color-wr)', 'var(--color-te)', 'var(--color-k)']
+const dateFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
+
+export function TradeHistory({ league, teams, players, currentWeek, seasonStart, meRosterId }: Props) {
+  const [data, setData] = useState<Loaded | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [filter, setFilter] = useState<number | 'all'>('all')
+  const [lensId, setLensId] = useState<LensId>('new')
+  const [focus, setFocus] = useState<string | null>(null)
+
+  const endWeek = useMemo(() => Math.max(currentWeek, playoffWeeks(league.settings).end), [currentWeek, league.settings])
+
+  useEffect(() => {
+    let live = true
+    ;(async (): Promise<Loaded> => {
+      const none = { trades: [], reversed: 0, faab: { rate: 0, claims: 0, spent: 0 } }
+      if (!/^\d+$/.test(league.league_id)) return none // the demo league has no history
+      const [all, moves, claims, drops] = await Promise.all([
+        getTrades(league.league_id),
+        getCommissionerMoves(league.league_id),
+        getWaiverClaims(league.league_id).catch(() => []),
+        getRosterDrops(league.league_id).catch(() => []),
+      ])
+      const { kept: raw, reversed } = splitReversed(all, moves)
+      if (!raw.length) return { ...none, reversed: reversed.length }
+      const ids = [...new Set([...raw, ...claims].flatMap((t) => Object.keys(t.adds ?? {})))]
+      const ahead = range(currentWeek, endWeek)
+      const past = range(1, currentWeek - 1)
+      const [projections, stats, field, rosterWeeks] = await Promise.all([
+        getProjectionsFor(ids, league.season),
+        getWeekStats(league.season, past),
+        // Every week, not just the ones ahead: this feed is what tells a bye from a week missed hurt.
+        getWeekProjections(league.season, range(1, endWeek)),
+        getRosterWeeks(league.league_id, past).catch(() => new Map<number, Map<number, Set<string>>>()),
+      ])
+      const scoring = league.scoring_settings
+      const posOf = (id: string) => players.get(id)?.pos ?? '?'
+      // Replacement level from how the whole player pool projects over the weeks left.
+      const rates = [...field.entries()].map(([id, p]) => {
+        const games = ahead.map((w) => (p[w] ? scoreStats(p[w]!.stats, scoring) : 0)).filter((x) => x > 0)
+        return { pos: posOf(id), rate: games.length ? games.reduce((s, x) => s + x, 0) / games.length : 0 }
+      })
+      const ctx: HistoryCtx = {
+        currentWeek,
+        endWeek,
+        projected: (id, w) => {
+          const wk = projections.get(id)?.[w]
+          if (wk) return scoreStats(wk.stats, scoring)
+          // No line that week: a bye if his team was off (or the weekly feed doesn't know him), otherwise he was out.
+          const row = field.get(id)
+          return row ? (row[w] === null ? null : 0) : wk === null ? null : 0
+        },
+        actual: (id, w) => {
+          const line = stats.get(id)?.[w]
+          return line ? scoreStats(line, scoring) : null
+        },
+        replacement: replacementByPosition(rates, starterSlots(league.roster_positions), teams.length),
+        posOf,
+        seasonStart: seasonStart ? Date.parse(`${seasonStart}T00:00:00Z`) : null,
+      }
+
+      // What FAAB bought here: each paid claim's player, counted only while the team that
+      // paid for him kept him (and for the weeks ahead if he's still there).
+      const holds = new Map(teams.map((t) => [t.rosterId, new Set([...t.active, ...t.reserve, ...t.taxi])]))
+      const results = claims.flatMap((c) =>
+        Object.entries(c.adds ?? {}).map(([id, rosterId]) => {
+          const from = Math.min(tradeWeek(c, ctx.seasonStart), endWeek)
+          const repl = ctx.replacement(posOf(id))
+          let value = 0
+          for (let w = from; w <= endWeek; w++) {
+            if (w < currentWeek) {
+              if (rosterWeeks.get(w)?.get(rosterId)?.has(id)) value += Math.max(0, (ctx.actual(id, w) ?? 0) - repl)
+            } else if (holds.get(rosterId)?.has(id)) value += Math.max(0, (ctx.projected(id, w) ?? 0) - repl)
+          }
+          return { bid: c.settings?.waiver_bid ?? 0, weeksLeft: endWeek - from + 1, value }
+        }),
+      )
+      const rate = faabRate(results)
+      const graded = raw.map((t) => gradeTrade(t, { ...ctx, faabValue: (week) => rate * (endWeek - week + 1) }, raw, drops))
+      return {
+        trades: graded.reverse(),
+        reversed: reversed.length,
+        faab: { rate, claims: results.length, spent: results.reduce((s, r) => s + r.bid, 0) },
+      }
+    })().then(
+      (loaded) => live && setData(loaded),
+      (e: Error) => live && setError(e.message || 'Could not load trades'),
+    )
+    return () => {
+      live = false
+    }
+  }, [league, teams, players, currentWeek, endWeek, seasonStart, attempt])
+
+  const trades = data?.trades
+  const board = useMemo(() => traderBoard(trades ?? []), [trades])
+  const ranks = useMemo(() => traderRankings(trades ?? []), [trades])
+  const byId = useMemo(() => new Map(teams.map((t) => [t.rosterId, t])), [teams])
+  const nameOf = (rosterId: number) => byId.get(rosterId)?.name ?? `Team ${rosterId}`
+  useEffect(() => {
+    if (!focus) return
+    document.getElementById(`trade-${focus}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    const t = window.setTimeout(() => setFocus(null), 2500)
+    return () => window.clearTimeout(t)
+  }, [focus])
+
+  if (error)
+    return (
+      <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-line">
+        <p className="text-[13px] text-down">Couldn't load the trade history: {error}</p>
+        <button
+          type="button"
+          onClick={() => {
+            setError(null)
+            setAttempt((a) => a + 1)
+          }}
+          className="mt-3 rounded-full bg-panel-3 px-4 py-2 text-[13px] font-semibold hover:bg-line"
+        >
+          Try again
+        </button>
+      </div>
+    )
+  if (!data || !trades)
+    return (
+      <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-line">
+        <Spinner label="Grading every trade…" />
+      </div>
+    )
+  if (!trades.length)
+    return (
+      <div className="rounded-2xl bg-panel px-5 py-12 text-center text-[14px] text-muted ring-1 ring-line">
+        No trades in this league yet this season.
+      </div>
+    )
+
+  const onTeam = (t: TradeEval) => filter === 'all' || t.sides.some((s) => s.rosterId === filter)
+  const ranked = (l: Lens) => trades.filter((t) => onTeam(t) && l.keep(t)).sort((a, b) => l.score(b) - l.score(a))
+  const lens = LENSES.find((l) => l.id === lensId)
+  const playerLens = PLAYER_LENSES.find((l) => l.id === lensId)
+  const shown = lens ? ranked(lens) : []
+  const movers = (sign: 1 | -1) =>
+    trades
+      .filter(onTeam)
+      .flatMap((t) => t.sides.flatMap((s) => s.gets.map((g) => ({ t, s, g, move: g.nowValue - g.thenValue }))))
+      .filter((x) => (filter === 'all' || x.s.rosterId === filter) && sign * x.move >= 10)
+      .sort((a, b) => sign * (b.move - a.move))
+  const playerRows = playerLens ? movers(playerLens.sign).slice(0, 30) : []
+  const count = (k: TradeKind) => trades.filter((t) => t.kind === k).length
+  const { faab } = data
+  const pick = (id: LensId) => {
+    setLensId(id)
+    window.setTimeout(() => document.getElementById('trade-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0)
+  }
+  const jump = (id: string) => {
+    setFilter('all')
+    setLensId('new')
+    setFocus(id)
+  }
+  const pname = (id: string) => shortName(players.get(id), id)
+  // One card per ranking: what it ranks, how many are on it, and who tops it by how much.
+  const whole = (x: number) => signed(Math.round(x), 0)
+  const CAPTION: Record<string, string> = {
+    now: 'Furthest ahead as things stand',
+    fleece: 'Lopsided the day it was made, and still',
+    then: 'Biggest gap the day it was made',
+    flip: 'Behind on the day, ahead now',
+    aged: 'Even on the day, tilted since',
+    winwin: "Both sides' players beat what they cost",
+    loselose: "Neither side's players delivered",
+    pickups: 'Players who beat what they were dealt for',
+    busts: 'Players who fell short of it',
+  }
+  const cards = [
+    ...LENSES.filter((l) => l.id !== 'new').map((l) => {
+      const list = ranked(l)
+      const top = list[0]
+      const winner = top ? (top.winnerNow ?? top.winnerThen) : null
+      const both = top ? top.sides.map((x) => nameOf(x.rosterId)).join(' & ') : ''
+      const lead: { who: string; value: string } | null = !top
+        ? null
+        : l.id === 'winwin'
+          ? { who: both, value: `both ${whole(haulFloor(top))}+` }
+          : l.id === 'loselose'
+            ? { who: both, value: `both ${whole(-haulFloor(top))}` }
+            : l.id === 'flip'
+              ? { who: nameOf(top.winnerNow!), value: `${Math.round(top.swing)}-pt swing` }
+              : l.id === 'fleece'
+                ? { who: nameOf(winner!), value: `${whole(top.marginThen)} then, ${whole(top.marginNow)} now` }
+                : l.id === 'then'
+                  ? { who: nameOf(top.winnerThen!), value: whole(top.marginThen) }
+                  : { who: winner !== null ? nameOf(winner) : 'Even', value: whole(top.marginNow) }
+      return { id: l.id, label: l.label, size: list.length, unit: 'trade', lead }
+    }),
+    ...PLAYER_LENSES.map((l) => {
+      const list = movers(l.sign)
+      const top = list[0]
+      return {
+        id: l.id,
+        label: l.label,
+        size: list.length,
+        unit: 'player',
+        lead: top ? { who: `${pname(top.g.id)} to ${nameOf(top.s.rosterId)}`, value: whole(top.move) } : null,
+      }
+    }),
+  ]
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h2 className="text-xl font-bold tracking-tight">Trade history</h2>
+        <p className="mt-0.5 text-[12.5px] leading-relaxed text-muted">
+          {trades.length} trades this season, each graded on the day it was made and as it stands now: {count('robbery')}{' '}
+          were fleeces (lopsided on the day and still), {count('held')} have the same side still ahead by less, {count('flipped')}{' '}
+          have turned around and {count('aged')} were even and have since broken one way. {trades.filter((t) => t.mood === 'win-win').length} are win-wins (both sides' players have beaten what they
+          were dealt for) and {trades.filter((t) => t.mood === 'lose-lose').length} are lose-loses.{' '}
+          {data.reversed > 0 &&
+            `${data.reversed} more ${data.reversed === 1 ? 'was' : 'were'} reversed by the commissioner and ${data.reversed === 1 ? "isn't" : "aren't"} counted. `}
+          Value is points above replacement: what a player scores over the waiver-wire starter you'd play instead.{' '}
+          {faab.rate > 0
+            ? `FAAB counts too: across ${faab.claims} paid claims ($${faab.spent}) a dollar here has bought ${faab.rate.toFixed(2)} points per week of season left, so $10 is worth ${fmt1(10 * faab.rate * (endWeek - currentWeek + 1))} today and was worth ${fmt1(10 * faab.rate * endWeek)} in Week 1.`
+            : 'There is too little FAAB spending in this league to price it, so FAAB in a deal is listed but not counted.'}
+        </p>
+      </div>
+
+      <section>
+        <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+          Rankings{filter !== 'all' && ` · ${nameOf(filter)}'s deals`}
+        </h3>
+        {/* Nine rankings: three rows of three, or pairs on a phone with the last one full width. */}
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
+          {cards.map((c, i) => (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => pick(c.id)}
+              disabled={c.size === 0}
+              aria-pressed={lensId === c.id}
+              className={`flex min-w-0 flex-col justify-start rounded-xl px-3.5 py-3 text-left ring-1 transition disabled:opacity-50 ${
+                cards.length % 2 === 1 && i === cards.length - 1 ? 'col-span-2 lg:col-span-1' : ''
+              } ${
+                lensId === c.id ? 'bg-panel-2 ring-teal' : 'bg-panel ring-line hover:bg-panel-2 hover:ring-faint'
+              }`}
+            >
+              <span className="flex w-full items-baseline justify-between gap-2">
+                <span className="truncate text-[13.5px] font-semibold">{c.label}</span>
+                <span className="tabular shrink-0 text-[10.5px] whitespace-nowrap text-faint">
+                  {c.size} {c.unit}
+                  {c.size === 1 ? '' : 's'}
+                </span>
+              </span>
+              <span className="mt-0.5 block w-full truncate text-[11.5px] text-muted">{CAPTION[c.id]}</span>
+              <span className="mt-2 flex w-full items-baseline justify-between gap-3 border-t border-line/70 pt-2">
+                {c.lead ? (
+                  <>
+                    <span className="min-w-0 truncate text-[12.5px]">
+                      <span className="mr-1.5 text-[10.5px] font-semibold text-faint">#1</span>
+                      {c.lead.who}
+                    </span>
+                    <span className="tabular shrink-0 text-[12.5px] font-semibold whitespace-nowrap">{c.lead.value}</span>
+                  </>
+                ) : (
+                  <span className="text-[12.5px] text-faint">None yet</span>
+                )}
+              </span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <TraderRankings
+        ranks={ranks}
+        teams={byId}
+        meRosterId={meRosterId}
+        active={filter === 'all' ? null : filter}
+        onPick={(id) => setFilter(id ?? 'all')}
+        onJump={jump}
+      />
+
+      <TradeMarket
+        board={board}
+        teams={byId}
+        meRosterId={meRosterId}
+        active={filter === 'all' ? null : filter}
+        onPick={(id) => setFilter(id ?? 'all')}
+      />
+
+      <div id="trade-list" className="scroll-mt-20 space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={lensId}
+            onChange={(e) => setLensId(e.target.value as LensId)}
+            aria-label="Rank trades by"
+            className="rounded-full bg-teal px-3.5 py-2 text-[12.5px] font-semibold text-bg outline-none"
+          >
+            {[...LENSES, ...PLAYER_LENSES].map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.label}
+              </option>
+            ))}
+          </select>
+          <select
+            value={filter}
+            onChange={(e) => setFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))}
+            aria-label="Filter by team"
+            className="rounded-full bg-panel-2 px-3.5 py-2 text-[12.5px] font-semibold outline-none ring-1 ring-line focus:ring-teal"
+          >
+            <option value="all">All teams</option>
+            {teams.map((t) => (
+              <option key={t.rosterId} value={t.rosterId}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+          <span className="text-[12px] text-faint">
+            {lens ? `${shown.length} of ${trades.length} trades` : `${playerRows.length} players`}
+          </span>
+        </div>
+        <p className="text-[12.5px] text-muted">{(lens ?? playerLens)?.blurb}</p>
+      </div>
+
+      {(lens ? shown.length : playerRows.length) === 0 && (
+        <div className="rounded-2xl bg-panel px-5 py-10 text-center text-[13px] text-muted ring-1 ring-line">
+          Nothing on this list{filter !== 'all' ? ` for ${nameOf(filter)}` : ''}.
+        </div>
+      )}
+
+      {playerLens && playerRows.length > 0 && (
+        <ol className="overflow-hidden rounded-2xl bg-panel ring-1 ring-line">
+          {playerRows.map((x, i) => {
+            const p = players.get(x.g.id)
+            return (
+              <li key={`${x.t.id}:${x.g.id}`} className="border-b border-line last:border-b-0">
+                <button
+                  type="button"
+                  onClick={() => jump(x.t.id)}
+                  className="grid w-full grid-cols-[1.75rem_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2.5 text-left transition hover:bg-panel-2 sm:px-4"
+                >
+                  <span className="tabular text-[14px] font-bold text-muted">{i + 1}</span>
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <PlayerAvatar id={x.g.id} pos={p?.pos ?? '?'} size={30} />
+                    <span className="min-w-0">
+                      <span className="block truncate text-[13.5px] font-semibold">
+                        {pname(x.g.id)} <span className="text-[11px]"><PosText pos={p?.pos ?? '?'} /></span>
+                      </span>
+                      <span className="block truncate text-[11px] text-faint">
+                        to {nameOf(x.s.rosterId)} · {dateFmt.format(x.t.when)} · {x.g.games ? `${fmt1(x.g.scored)} pts in ${x.g.games} since` : 'no games since'}
+                      </span>
+                    </span>
+                  </span>
+                  <span className="tabular text-right leading-tight">
+                    <span className={`block text-[14px] font-bold ${x.move > 0 ? 'text-up' : 'text-down'}`}>{signed(x.move, 1)}</span>
+                    <span className="block text-[10.5px] text-faint">
+                      {fmt1(x.g.thenValue)} then · {fmt1(x.g.nowValue)} now
+                    </span>
+                  </span>
+                </button>
+              </li>
+            )
+          })}
+        </ol>
+      )}
+
+      {lens && (
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+          {shown.map((t, i) => (
+            <TradeCard
+              key={t.id}
+              trade={t}
+              players={players}
+              nameOf={nameOf}
+              currentWeek={currentWeek}
+              byId={byId}
+              focused={focus === t.id}
+              rank={lens.id === 'new' ? null : i + 1}
+              metric={lens.metric(t)}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Verdict({ label, winner, margin, nameOf }: { label: string; winner: number | null; margin: number; nameOf: (id: number) => string }) {
+  return (
+    <div className="min-w-0 flex-1 rounded-xl bg-panel-2 px-3 py-2">
+      <div className="text-[10px] font-semibold uppercase tracking-wider text-faint">{label}</div>
+      {winner === null ? (
+        <div className="text-[13px] font-semibold text-muted">Even</div>
+      ) : (
+        <div className="flex items-baseline gap-1.5">
+          <span className="min-w-0 truncate text-[13px] font-semibold">{nameOf(winner)}</span>
+          <span className="tabular shrink-0 text-[12.5px] font-semibold text-up">+{fmt1(margin)}</span>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** The verdict in plain words: who did what to whom, and the player that made the difference. */
+function story(
+  trade: TradeEval,
+  nameOf: (id: number) => string,
+  playerName: (id: string) => string,
+): { headline: string; detail: string } {
+  const others = (winner: number) => trade.sides.filter((s) => s.rosterId !== winner).map((s) => nameOf(s.rosterId)).join(' and ')
+  // The player whose value has moved furthest from what he was dealt for.
+  const mover = trade.sides
+    .flatMap((s) => s.gets.map((g) => ({ g, to: s.rosterId, move: g.nowValue - g.thenValue })))
+    .sort((a, b) => Math.abs(b.move) - Math.abs(a.move))[0]
+  const why =
+    mover && Math.abs(mover.move) >= 10
+      ? ` The big mover: ${playerName(mover.g.id)}, who went to ${nameOf(mover.to)} worth ${fmt1(mover.g.thenValue)} and is ${
+          mover.move > 0 ? 'now worth' : 'down to'
+        } ${fmt1(mover.g.nowValue)}.`
+      : ''
+  const now = trade.winnerNow
+  const then = trade.winnerThen
+  const told = verdict()
+  return { headline: told.headline, detail: told.detail + injuries() + moved() }
+
+  /** Players the side that traded for them has since dropped or traded on. */
+  function moved(): string {
+    return trade.sides
+      .flatMap((x) => x.gets.map((g) => ({ g, to: x.rosterId })))
+      .filter((x) => x.g.dropped || x.g.flip)
+      .map((x) =>
+        x.g.dropped
+          ? ` ${nameOf(x.to)} dropped ${playerName(x.g.id)} in Week ${x.g.dropped}, so he counts here only for the ${x.g.games} game${x.g.games === 1 ? '' : 's'} before that.`
+          : ` ${nameOf(x.to)} traded ${playerName(x.g.id)} on in Week ${x.g.flip!.week}, so he counts here up to then, plus the ${fmt1(x.g.flip!.value)} he was worth that day.`,
+      )
+      .join('')
+  }
+
+  /** How much of the result is players getting hurt after the deal, and what it would be without that. */
+  function injuries(): string {
+    const side = trade.sides.find((x) => x.rosterId === now) ?? [...trade.sides].sort((a, b) => Math.abs(b.injury) - Math.abs(a.injury))[0]
+    if (!side || Math.abs(side.injury) < 10) return ''
+    const hurt = trade.sides
+      .flatMap((x) => x.gets.map((g) => ({ g, to: x.rosterId })))
+      .sort((a, b) => b.g.injuryLoss - a.g.injuryLoss)[0]
+    const who = hurt
+      ? hurt.g.missed > 0
+        ? `${playerName(hurt.g.id)} has missed ${hurt.g.missed} game${hurt.g.missed === 1 ? '' : 's'} (counting the ones he's projected to) since going to ${nameOf(hurt.to)}`
+        : `${nameOf(hurt.to)} sold ${playerName(hurt.g.id)} on while he was hurt`
+      : ''
+    const without = side.nowNet - side.injury
+    const rest =
+      Math.abs(without) < 5
+        ? 'Take the injuries out and this is about even'
+        : `Take the injuries out and ${nameOf(side.rosterId)} is ${without > 0 ? 'still up' : 'behind by'} ${fmt1(Math.abs(without))}`
+    return ` Luck: ${fmt1(Math.abs(side.injury))} points of ${nameOf(side.rosterId)}'s ${signed(side.nowNet, 1)} ${
+      side.injury > 0 ? 'came from' : 'were lost to'
+    } injuries${who ? `; ${who}` : ''}. ${rest}.`
+  }
+
+  function verdict(): { headline: string; detail: string } {
+  switch (trade.kind) {
+    case 'robbery': {
+      const grew = trade.marginNow > trade.marginThen * 1.25
+      const shrank = trade.marginNow < trade.marginThen * 0.75
+      return {
+        headline: `${nameOf(now!)} fleeced ${others(now!)}`,
+        detail: `It was lopsided the day it was made (+${fmt1(trade.marginThen)}) and ${
+          grew ? `has only got worse (+${fmt1(trade.marginNow)})` : shrank ? `still is, by less (+${fmt1(trade.marginNow)})` : `still is (+${fmt1(trade.marginNow)})`
+        }. No luck involved: ${others(now!)} lost this one at the table.${grew || shrank ? why : ''}`,
+      }
+    }
+    case 'held':
+      return {
+        headline: `${nameOf(now!)} got the better of ${others(now!)}`,
+        detail: `${nameOf(now!)} had the edge the day it was made (+${fmt1(trade.marginThen)}) and still has it (+${fmt1(trade.marginNow)}). A lead, not a fleece.${why}`,
+      }
+    case 'flipped':
+      return {
+        headline: `${nameOf(now!)} has turned it around on ${nameOf(then!)}`,
+        detail: `${nameOf(then!)} had the better deal on the day (+${fmt1(trade.marginThen)}); ${nameOf(now!)} is ahead now (+${fmt1(trade.marginNow)}).${why}`,
+      }
+    case 'aged':
+      return {
+        headline: `${nameOf(now!)} pulled ahead of ${others(now!)}`,
+        detail: `A fair deal on the day. It has broken ${nameOf(now!)}'s way since (+${fmt1(trade.marginNow)}).${why}`,
+      }
+    case 'fizzled':
+      return {
+        headline: 'Evened out',
+        detail: `${nameOf(then!)} won it on the day (+${fmt1(trade.marginThen)}), but it has washed out to level.${why}`,
+      }
+    default:
+      return { headline: 'Fair deal', detail: 'Nothing in it on the day, nothing in it now.' }
+  }
+  }
+}
+
+function TradeCard({
+  trade, players, nameOf, currentWeek, byId, focused, rank, metric,
+}: {
+  trade: TradeEval
+  players: Map<string, Player>
+  nameOf: (id: number) => string
+  currentWeek: number
+  byId: Map<number, Team>
+  focused: boolean
+  /** Place on the ranking being shown, and the number it's ranked on; null when the list is just chronological. */
+  rank: number | null
+  metric: string
+}) {
+  const { headline, detail } = story(trade, nameOf, (id) => shortName(players.get(id), id))
+  return (
+    <article
+      id={`trade-${trade.id}`}
+      className={`min-w-0 rounded-2xl bg-panel p-4 ring-1 transition-shadow duration-500 ${focused ? 'ring-2 ring-teal' : 'ring-line'}`}
+    >
+      <header className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2 text-[12px] font-semibold text-muted">
+          {rank !== null && (
+            <span className="tabular shrink-0 rounded-lg bg-teal px-2 py-0.5 text-[13px] font-bold text-bg">#{rank}</span>
+          )}
+          <span className="truncate">
+            {rank !== null && metric ? <span className="text-ink">{metric} · </span> : null}
+            {dateFmt.format(trade.when)} · Week {trade.week}
+          </span>
+        </div>
+        <span className="flex shrink-0 flex-wrap justify-end gap-1.5">
+        {trade.mood && (
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wider ${
+              trade.mood === 'win-win' ? 'bg-up/15 text-up' : 'bg-down/15 text-down'
+            }`}
+          >
+            {trade.mood}
+          </span>
+        )}
+        {trade.kind !== 'even' && (
+          <span
+            className="rounded-full px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wider"
+            style={{ color: KIND_COLOR[trade.kind], background: `color-mix(in srgb, ${KIND_COLOR[trade.kind]} 15%, transparent)` }}
+          >
+            {KIND_LABEL[trade.kind]}
+          </span>
+        )}
+        </span>
+      </header>
+
+      <h4 className="mt-2 text-[16px] leading-snug font-bold tracking-tight">{headline}</h4>
+      <p className="mt-1 text-[12.5px] leading-relaxed text-muted">{detail}</p>
+      {trade.mood && (
+        <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
+          <span className={`font-semibold ${trade.mood === 'win-win' ? 'text-up' : 'text-down'}`}>
+            {trade.mood === 'win-win' ? 'Win-win all the same: ' : 'Lose-lose: '}
+          </span>
+          {trade.mood === 'win-win'
+            ? "both sides' players have beaten what they were dealt for"
+            : "neither side's players have lived up to what they were dealt for"}{' '}
+          ({trade.sides.map((s) => `${nameOf(s.rosterId)} ${signed(s.haulMove, 1)}`).join(', ')}).
+        </p>
+      )}
+
+      <div className="mt-3 flex gap-2">
+        <Verdict label="On the day" winner={trade.winnerThen} margin={trade.marginThen} nameOf={nameOf} />
+        <Verdict label="As it stands" winner={trade.winnerNow} margin={trade.marginNow} nameOf={nameOf} />
+      </div>
+
+      <div className="mt-3 space-y-2">
+        {trade.sides.map((s, i) => (
+          <SideBlock
+            key={s.rosterId}
+            side={s}
+            result={trade.winnerNow === null ? 'even' : trade.winnerNow === s.rosterId ? 'won' : 'lost'}
+            color={SIDE_COLOR[i % SIDE_COLOR.length]}
+            players={players}
+            team={byId.get(s.rosterId)}
+            name={nameOf(s.rosterId)}
+          />
+        ))}
+      </div>
+
+      {trade.weeks.length > 1 && <ValueChart trade={trade} currentWeek={currentWeek} />}
+    </article>
+  )
+}
+
+const RESULT = {
+  won: { label: 'Winning', color: 'var(--color-up)' },
+  lost: { label: 'Losing', color: 'var(--color-down)' },
+  even: { label: 'Level', color: 'var(--color-muted)' },
+}
+
+function SideBlock({
+  side, result, color, players, team, name,
+}: {
+  side: TradeSide
+  result: keyof typeof RESULT
+  color: string
+  players: Map<string, Player>
+  team: Team | undefined
+  name: string
+}) {
+  const money = `${side.faab > 0 ? '+' : '−'}$${Math.abs(side.faab)} FAAB`
+  const extras = [
+    ...(side.faab ? [side.faabValue ? `${money} (worth ${signed(side.faabValue, 1)})` : `${money} (not valued)`] : []),
+    ...side.picks.map((p) => `+ ${p} pick (not valued)`),
+  ]
+  const r = RESULT[result]
+  return (
+    <div
+      className="rounded-xl px-3 py-2.5"
+      style={{
+        background: `color-mix(in srgb, ${r.color} ${result === 'even' ? 0 : 7}%, var(--color-panel-2))`,
+        boxShadow: `inset 3px 0 0 ${r.color}`,
+      }}
+    >
+      <div className="flex items-center gap-2">
+        <TeamAvatar url={team?.avatarUrl ?? null} name={name} size={22} />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            <span className="truncate text-[13.5px] font-semibold">{name}</span>
+            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} title="This side's line on the chart" />
+          </span>
+          <span className="tabular block text-[10.5px] text-faint">
+            on the day {signed(side.thenNet, 1)} · haul {signed(side.haulMove, 1)} vs. expected
+            {Math.abs(side.injury) >= 1 && <span className="text-warn"> · injuries {signed(side.injury, 1)}</span>}
+          </span>
+        </span>
+        <span className="shrink-0 text-right leading-tight">
+          <span className="block text-[9.5px] font-bold uppercase tracking-wider" style={{ color: r.color }}>
+            {r.label}
+          </span>
+          <span className="tabular block text-[15px] font-bold" style={{ color: result === 'even' ? 'var(--color-ink)' : r.color }}>
+            {signed(side.nowNet, 1)}
+          </span>
+        </span>
+      </div>
+      <div className="mt-2 text-[10px] font-semibold uppercase tracking-wider text-faint">Got</div>
+      <ul className="mt-1 space-y-1">
+        {side.gets.map((g) => {
+          const p = players.get(g.id)
+          const move = g.nowValue - g.thenValue
+          return (
+            <li key={g.id} className="flex items-center gap-2 text-[12.5px]">
+              <PlayerAvatar id={g.id} pos={p?.pos ?? '?'} size={24} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">
+                  {shortName(p, g.id)} <span className="text-[10.5px]"><PosText pos={p?.pos ?? '?'} /></span>
+                </span>
+                <span className="tabular block truncate text-[10.5px] text-faint">
+                  {fmt1(g.thenRate)}/wk proj. then · {g.games ? `${fmt1(g.scored)} pts in ${g.games} ${g.flip || g.dropped ? 'while held' : 'since'}` : g.flip || g.dropped ? 'no games while held' : 'no games since'}
+                </span>
+                {(g.flip || g.dropped || g.injuryLoss >= 1) && (
+                  <span className="tabular block truncate text-[10.5px] text-warn">
+                    {[
+                      g.flip ? `flipped Wk ${g.flip.week} worth ${fmt1(g.flip.value)}` : '',
+                      g.dropped ? `dropped Wk ${g.dropped}` : '',
+                      g.missed > 0 ? `missed ${g.missed} game${g.missed === 1 ? '' : 's'}` : '',
+                      g.injuryLoss >= 1 ? `${fmt1(g.injuryLoss)} lost to injury` : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                )}
+              </span>
+              <span className="tabular shrink-0 text-right text-[11px] leading-tight text-muted">
+                then {fmt1(g.thenValue)}
+                <span className={`block font-semibold ${move >= 10 ? 'text-up' : move <= -10 ? 'text-down' : 'text-ink'}`}>
+                  now {fmt1(g.nowValue)}
+                </span>
+              </span>
+            </li>
+          )
+        })}
+        {side.gets.length === 0 && !side.faab && <li className="text-[12px] text-faint">No players</li>}
+      </ul>
+      {extras.length > 0 && <div className="mt-1.5 text-[11.5px] text-muted">{extras.join(' · ')}</div>}
+    </div>
+  )
+}
+
+/** Value each side has received, week by week: solid for games played, dashed for what's still projected. */
+function ValueChart({ trade, currentWeek }: { trade: TradeEval; currentWeek: number }) {
+  const W = 320
+  const H = 96
+  const pad = { l: 6, r: 34, t: 8, b: 16 }
+  const n = trade.weeks.length
+  const max = Math.max(1, ...trade.sides.flatMap((s) => s.curve))
+  // Each point sits at the end of its week; the line starts from zero at the trade.
+  const x = (i: number) => pad.l + ((W - pad.l - pad.r) * i) / n
+  const y = (v: number) => H - pad.b - ((H - pad.t - pad.b) * v) / max
+  const played = Math.min(n, Math.max(0, currentWeek - trade.week))
+  const path = (pts: number[], from: number, to: number) =>
+    pts
+      .slice(from, to + 1)
+      .map((v, k) => `${k ? 'L' : 'M'}${x(from + k).toFixed(1)},${y(v).toFixed(1)}`)
+      .join('')
+
+  // Keep the end labels from sitting on top of each other.
+  const ends = trade.sides
+    .map((s, i) => ({ i, v: s.curve[n - 1], y: y(s.curve[n - 1]) }))
+    .sort((a, b) => a.y - b.y)
+  for (let k = 1; k < ends.length; k++) if (ends[k].y - ends[k - 1].y < 10) ends[k].y = ends[k - 1].y + 10
+
+  return (
+    <figure className="mt-3 rounded-xl bg-panel-2 px-2 pt-2 pb-1">
+      <svg viewBox={`0 0 ${W} ${H}`} className="block w-full" role="img" aria-label="Value received by each side, week by week">
+        <line x1={pad.l} x2={W - pad.r} y1={y(0)} y2={y(0)} stroke="var(--color-line)" />
+        {played > 0 && played < n && (
+          <>
+            <line x1={x(played)} x2={x(played)} y1={pad.t} y2={y(0)} stroke="var(--color-faint)" strokeDasharray="2 3" />
+            <text x={x(played)} y={H - 4} textAnchor="middle" fontSize="8" fill="var(--color-muted)">
+              now
+            </text>
+          </>
+        )}
+        <text x={pad.l} y={H - 4} fontSize="8" fill="var(--color-faint)">
+          Wk {trade.week}
+        </text>
+        <text x={W - pad.r} y={H - 4} textAnchor="end" fontSize="8" fill="var(--color-faint)">
+          Wk {trade.weeks[n - 1]}
+        </text>
+        {trade.sides.map((s, i) => {
+          const pts = [0, ...s.curve]
+          const color = SIDE_COLOR[i % SIDE_COLOR.length]
+          return (
+            <g key={s.rosterId} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round">
+              {played > 0 && <path d={path(pts, 0, played)} />}
+              {played < n && <path d={path(pts, played, n)} strokeDasharray="1 4" opacity="0.85" />}
+              {played > 0 && played < n && <circle cx={x(played)} cy={y(pts[played])} r="2.5" fill={color} stroke="none" />}
+            </g>
+          )
+        })}
+        {ends.map((e) => (
+          <text key={e.i} x={W - pad.r + 4} y={e.y + 3} fontSize="9" fontWeight="600" fill={SIDE_COLOR[e.i % SIDE_COLOR.length]}>
+            {Math.round(e.v)}
+          </text>
+        ))}
+      </svg>
+      <figcaption className="px-1 pb-1 text-[10px] text-faint">
+        Players' value received, running total. Solid: games played. Dotted: still projected.
+      </figcaption>
+    </figure>
+  )
+}

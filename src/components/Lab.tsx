@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { buildBlendCtx, type BlendCtx } from '../lib/blend'
 import { irEligible, rosterLimit, starterSlots } from '../lib/lineup'
-import { loadBlendFeeds } from '../lib/market'
 import { makeScorer, type ProjectionMode } from '../lib/scoring'
 import { LAST_NFL_WEEK, playoffWeeks } from '../lib/season'
 import { getProjectionsFor } from '../lib/sleeper'
@@ -9,11 +7,12 @@ import { emptyPlan, evaluateTeam, type EvalContext, type TeamEnv, type TeamPlan 
 import type { League, Player, PlayerProjections, Team } from '../lib/types'
 import { freeAgentShortlist } from '../lib/waivers'
 import { HorizonPicker, Impact, type Horizon } from './Impact'
-import { LabProjectionsIntro, shouldShowIntro } from './LabProjectionsIntro'
+import { useBlend } from '../lib/useProjections'
 import { playerFlags, type Flag } from '../lib/flags'
 import { DropDock } from './DropDock'
 import { opponentLabel } from './PlayerRow'
 import { PlayerSheet } from './PlayerSheet'
+import { ProjectionToggle } from './ProjectionToggle'
 import { TradeAlerts } from './TradeAlerts'
 import { FA, IR, TeamPanel, type MoveKey } from './TeamPanel'
 import { TradeBar } from './TradeBar'
@@ -25,7 +24,6 @@ export interface LabState {
   send: string[]
   receive: string[]
   horizon: Horizon
-  mode: ProjectionMode
 }
 
 interface Props {
@@ -34,6 +32,8 @@ interface Props {
   players: Map<string, Player>
   currentWeek: number
   initial: LabState
+  mode: ProjectionMode
+  onMode: (m: ProjectionMode) => void
   onStateChange: (s: LabState) => void
 }
 
@@ -45,22 +45,18 @@ const toggle = (list: string[], id: string, on: boolean) =>
   on ? (list.includes(id) ? list : [...list, id]) : list.filter((x) => x !== id)
 const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
 
-export function Lab({ league, teams, players, currentWeek, initial, onStateChange }: Props) {
+export function Lab({ league, teams, players, currentWeek, initial, mode, onMode, onStateChange }: Props) {
   const [meId, setMeId] = useState(initial.me)
   const [partnerId, setPartnerId] = useState(initial.partner)
   const [send, setSend] = useState(initial.send)
   const [receive, setReceive] = useState(initial.receive)
   const [horizon, setHorizon] = useState(initial.horizon)
-  const [mode, setMode] = useState<ProjectionMode>(initial.mode)
   const [viewWeek, setViewWeek] = useState(initial.horizon.start)
   const [moves, setMoves] = useState<Record<number, Moves>>({})
   const [projections, setProjections] = useState<Map<string, PlayerProjections>>(new Map())
   const [loading, setLoading] = useState(true)
-  const [blend, setBlend] = useState<{ ctx: BlendCtx | null; error: string | null }>({ ctx: null, error: null })
+  const blend = useBlend(mode, players)
   const [freeAgents, setFreeAgents] = useState<string[] | null>(null)
-  // A shared link can open straight into Lineup Lab projections; explain them then too.
-  const [blendAttempt, setBlendAttempt] = useState(0)
-  const [intro, setIntro] = useState(() => initial.mode === 'lab' && shouldShowIntro())
 
   const me = teams.find((t) => t.rosterId === meId) ?? teams[0]
   const partner = teams.find((t) => t.rosterId === partnerId) ?? teams.find((t) => t.rosterId !== me.rosterId)!
@@ -74,8 +70,8 @@ export function Lab({ league, teams, players, currentWeek, initial, onStateChang
   }, [me, partner])
 
   useEffect(() => {
-    onStateChange({ me: me.rosterId, partner: partner.rosterId, send, receive, horizon, mode })
-  }, [me.rosterId, partner.rosterId, send, receive, horizon, mode, onStateChange])
+    onStateChange({ me: me.rosterId, partner: partner.rosterId, send, receive, horizon })
+  }, [me.rosterId, partner.rosterId, send, receive, horizon, onStateChange])
 
   const fetchProjections = (ids: string[]) => {
     const missing = ids.filter((id) => !projections.has(id))
@@ -93,40 +89,9 @@ export function Lab({ league, teams, players, currentWeek, initial, onStateChang
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me, partner, league.season])
 
-  // Market feeds: one quiet retry on failure, then a visible error with a Retry button.
-  useEffect(() => {
-    if (mode !== 'lab' || blend.ctx || blend.error) return
-    let live = true
-    let timer = 0
-    loadBlendFeeds()
-      .then(([market, dvp]) => buildBlendCtx(market, dvp, players))
-      .then(
-        (ctx) => live && setBlend({ ctx, error: null }),
-        (e: Error) => {
-          if (!live) return
-          if (blendAttempt === 0) timer = window.setTimeout(() => setBlendAttempt(1), 3000)
-          else setBlend({ ctx: null, error: e.message || 'unknown error' })
-        },
-      )
-    return () => {
-      live = false
-      window.clearTimeout(timer)
-    }
-  }, [mode, blend.ctx, blend.error, blendAttempt, players])
-
-  const retryBlend = () => {
-    setBlend({ ctx: null, error: null })
-    setBlendAttempt((a) => a + 1)
-  }
-
   useEffect(() => {
     if (viewWeek < horizon.start || viewWeek > horizon.end) setViewWeek(horizon.start)
   }, [horizon, viewWeek])
-
-  const switchMode = (m: ProjectionMode) => {
-    setMode(m)
-    if (m === 'lab' && shouldShowIntro()) setIntro(true)
-  }
 
   const scorer = useMemo(
     () => makeScorer(projections, league.scoring_settings, mode === 'lab' && blend.ctx ? { ctx: blend.ctx, players } : null),
@@ -353,14 +318,7 @@ export function Lab({ league, teams, players, currentWeek, initial, onStateChang
           value={horizon}
           onChange={setHorizon}
         />
-        <ProjectionToggle
-          mode={mode}
-          onChange={switchMode}
-          onInfo={() => setIntro(true)}
-          onRetry={retryBlend}
-          ctx={blend.ctx}
-          error={blend.error}
-        />
+        <ProjectionToggle mode={mode} onChange={onMode} blend={blend} />
       </div>
 
       {loading && projections.size === 0 ? (
@@ -428,63 +386,6 @@ export function Lab({ league, teams, players, currentWeek, initial, onStateChang
             </button>
           </div>
         </div>
-      )}
-      {intro && <LabProjectionsIntro ctx={blend.ctx} onClose={() => setIntro(false)} />}
-    </div>
-  )
-}
-
-function ProjectionToggle({
-  mode, onChange, onInfo, onRetry, ctx, error,
-}: {
-  mode: ProjectionMode
-  onChange: (m: ProjectionMode) => void
-  onInfo: () => void
-  onRetry: () => void
-  ctx: BlendCtx | null
-  error: string | null
-}) {
-  const opts: { m: ProjectionMode; label: string }[] = [
-    { m: 'sleeper', label: 'Sleeper' },
-    { m: 'lab', label: 'Lineup Lab' },
-  ]
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">Projections</span>
-      <div className="flex rounded-full bg-panel-2 p-1 ring-1 ring-line">
-        {opts.map((o) => (
-          <button
-            key={o.m}
-            type="button"
-            onClick={() => onChange(o.m)}
-            className={`rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition ${
-              mode === o.m ? (o.m === 'lab' ? 'bg-wr text-bg' : 'bg-teal text-bg') : 'text-muted hover:text-ink'
-            }`}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
-      <button
-        type="button"
-        onClick={onInfo}
-        aria-label="What are Lineup Lab projections?"
-        className="flex h-7 w-7 items-center justify-center rounded-full text-[13px] font-semibold text-muted ring-1 ring-line hover:text-ink"
-      >
-        ?
-      </button>
-      {mode === 'lab' && !ctx && !error && <Spinner />}
-      {mode === 'lab' && error && (
-        <span className="flex items-center gap-2 text-[11.5px] text-down" title={`Couldn't load /api/market: ${error}`}>
-          Couldn't reach market data, showing Sleeper's numbers
-          <button
-            type="button"
-            onClick={onRetry}
-            className="rounded-full bg-down/15 px-2.5 py-1 font-semibold transition hover:bg-down/25 active:scale-95"
-          >
-            Retry
-          </button>
-        </span>
       )}
     </div>
   )

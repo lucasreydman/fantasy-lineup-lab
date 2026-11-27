@@ -1,0 +1,42 @@
+import { useMemo } from 'react'
+import { playerFlags } from '../lib/flags'
+import type { Player, PlayerProjections } from '../lib/types'
+import type { LeagueBoard } from '../lib/useProjections'
+import { PlayerSheet } from './PlayerSheet'
+
+/** "DAL", "BYE", or nothing when the week has no line for him. */
+export function opponentOf(proj: PlayerProjections | undefined, week: number): string {
+  const wk = proj?.[week]
+  return wk === null ? 'BYE' : (wk?.opponent ?? '')
+}
+
+/** The player card, fed from a league-wide board (My team, Player rankings). */
+export function BoardSheet({
+  id, board, players, currentWeek, rosWeeks, onClose,
+}: {
+  id: string
+  board: LeagueBoard
+  players: Map<string, Player>
+  currentWeek: number
+  rosWeeks: number[]
+  onClose: () => void
+}) {
+  const proj = board.projections.get(id)
+  const flags = useMemo(
+    () => playerFlags(players.get(id), { currentWeek, rosWeeks, points: board.scorer.points, proj }),
+    [players, id, currentWeek, rosWeeks, board.scorer, proj],
+  )
+  const opp = opponentOf(proj, currentWeek)
+  return (
+    <PlayerSheet
+      id={id}
+      player={players.get(id)}
+      flags={flags}
+      week={currentWeek}
+      opponent={opp === 'BYE' ? '· Bye' : opp ? `· ${opp}` : ''}
+      points={board.scorer.points(id, currentWeek)}
+      blend={board.scorer.detail(id, currentWeek)}
+      onClose={onClose}
+    />
+  )
+}

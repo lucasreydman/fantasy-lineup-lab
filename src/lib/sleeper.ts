@@ -5,6 +5,7 @@ import type {
   NflState,
   Player,
   PlayerProjections,
+  RawTrade,
   Roster,
   Team,
 } from './types'
@@ -171,6 +172,170 @@ export async function getProjectionsFor(
   return out
 }
 
+const OFFENSE = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map((p) => `position[]=${p}`).join('&')
+
+interface BulkRow {
+  player_id: string
+  stats: Record<string, number> | null
+  opponent: string | null
+  team?: string | null
+  /** A live copy of the player's injury report rides along with every projection row. */
+  player?: {
+    team?: string | null
+    injury_status?: string | null
+    injury_body_part?: string | null
+    injury_notes?: string | null
+    injury_start_date?: string | null
+    news_updated?: number | null
+  } | null
+}
+
+const bulkCache = new Map<string, Promise<BulkRow[]>>()
+
+/** One call for every player's line in a week: projections, or actual stats. A failure isn't cached. */
+function weekRows(kind: 'projections' | 'stats', season: string, week: number): Promise<BulkRow[]> {
+  const key = `${kind}:${season}:${week}`
+  let p = bulkCache.get(key)
+  if (!p) {
+    const host = kind === 'stats' ? 'https://api.sleeper.com' : 'https://api.sleeper.app'
+    p = get<BulkRow[] | null>(`${host}/${kind}/nfl/${season}/${week}?season_type=regular&${OFFENSE}`)
+      .then((rows) => rows ?? [])
+      .catch((e) => {
+        bulkCache.delete(key)
+        throw e
+      })
+    bulkCache.set(key, p)
+  }
+  return p
+}
+
+/**
+ * Projections for every player over a run of weeks, one call per week (a whole league
+ * is ~200 players, far too many for the per-player endpoint). Bye = null, as there.
+ * A player with no game listed while his team plays is hurt, not on bye: that week is
+ * left without a line (0 points) instead.
+ */
+export async function getWeekProjections(season: string, weeks: number[]): Promise<Map<string, PlayerProjections>> {
+  const all = await Promise.all(weeks.map((w) => weekRows('projections', season, w)))
+  const out = new Map<string, PlayerProjections>()
+  all.forEach((rows, i) => {
+    const playing = new Set<string>()
+    for (const r of rows) if (r.opponent && r.team) playing.add(r.team)
+    for (const r of rows) {
+      let p = out.get(r.player_id)
+      if (!p) out.set(r.player_id, (p = {}))
+      if (r.opponent) p[weeks[i]] = { stats: r.stats ?? {}, opponent: r.opponent, away: false }
+      else if (!playing.has(r.team ?? r.player?.team ?? '')) p[weeks[i]] = null
+    }
+  })
+  return out
+}
+
+/**
+ * The player DB is cached for a day, and an injury tag can change in that time (Out last
+ * Sunday, Questionable by Wednesday's report). The week's projection feed carries each
+ * player's current tag, so lay it over the cached copy. On failure the cached tags stand.
+ */
+export async function withLiveInjuries(players: Map<string, Player>, season: string, week: number): Promise<Map<string, Player>> {
+  let rows: BulkRow[]
+  try {
+    rows = await weekRows('projections', season, week)
+  } catch {
+    return players
+  }
+  const out = new Map(players)
+  for (const r of rows) {
+    const p = out.get(r.player_id)
+    const live = r.player
+    if (!p || !live) continue
+    const injury = live.injury_status ?? null
+    const team = live.team ?? p.team
+    if (injury === p.injury && team === p.team) continue
+    out.set(p.id, {
+      ...p,
+      team,
+      injury,
+      bodyPart: live.injury_body_part ?? null,
+      injuryNotes: live.injury_notes ?? null,
+      injuryStart: live.injury_start_date ?? null,
+      newsUpdated: live.news_updated ?? p.newsUpdated,
+      // The cached practice report belonged to the old tag.
+      ...(injury === p.injury ? {} : { practice: null, practiceNote: null }),
+    })
+  }
+  return out
+}
+
+/** What every player actually did in each of these weeks: id -> week -> stat line (only players who played). */
+export async function getWeekStats(season: string, weeks: number[]): Promise<Map<string, Record<number, Record<string, number>>>> {
+  const all = await Promise.all(weeks.map((w) => weekRows('stats', season, w)))
+  const out = new Map<string, Record<number, Record<string, number>>>()
+  all.forEach((rows, i) => {
+    for (const r of rows) {
+      if (!r.stats || !((r.stats.gp ?? 0) > 0)) continue
+      let p = out.get(r.player_id)
+      if (!p) out.set(r.player_id, (p = {}))
+      p[weeks[i]] = r.stats
+    }
+  })
+  return out
+}
+
+/** A week's head-to-head pairings as roster ids; empty when the league has none that week. */
+export async function getPairings(leagueId: string, week: number): Promise<[number, number][]> {
+  const rows = await get<{ roster_id: number; matchup_id: number | null }[] | null>(`${API}/league/${leagueId}/matchups/${week}`)
+  const byMatch = new Map<number, number[]>()
+  for (const r of rows ?? []) if (r.matchup_id != null) byMatch.set(r.matchup_id, [...(byMatch.get(r.matchup_id) ?? []), r.roster_id])
+  return [...byMatch.values()].filter((m) => m.length === 2).map((m) => [m[0], m[1]])
+}
+
+const txCache = new Map<string, Promise<RawTrade[]>>()
+
+/** Every completed transaction in a league this season, oldest first. */
+function getTransactions(leagueId: string): Promise<RawTrade[]> {
+  let p = txCache.get(leagueId)
+  if (!p) {
+    p = Promise.all(
+      Array.from({ length: 18 }, (_, i) => get<RawTrade[] | null>(`${API}/league/${leagueId}/transactions/${i + 1}`)),
+    )
+      .then((rounds) => {
+        const seen = new Set<string>()
+        return rounds
+          .flatMap((r) => r ?? [])
+          .filter((t) => t.status === 'complete' && !seen.has(t.transaction_id) && !!seen.add(t.transaction_id))
+          .sort((a, b) => a.status_updated - b.status_updated)
+      })
+      .catch((e) => {
+        txCache.delete(leagueId)
+        throw e
+      })
+    txCache.set(leagueId, p)
+  }
+  return p
+}
+
+export const getTrades = (leagueId: string) => getTransactions(leagueId).then((all) => all.filter((t) => t.type === 'trade'))
+
+/** Every roster move outside a trade that let a player go: waiver and free-agent swaps, plain drops, commissioner cuts. */
+export const getRosterDrops = (leagueId: string) =>
+  getTransactions(leagueId).then((all) => all.filter((t) => t.type !== 'trade' && t.drops && Object.keys(t.drops).length > 0))
+
+/** Commissioner roster moves, which is how a trade gets reversed. */
+export const getCommissionerMoves = (leagueId: string) =>
+  getTransactions(leagueId).then((all) => all.filter((t) => t.type === 'commissioner'))
+
+/** Waiver claims that cost FAAB: who paid how much for whom. */
+export const getWaiverClaims = (leagueId: string) =>
+  getTransactions(leagueId).then((all) => all.filter((t) => t.type === 'waiver' && (t.settings?.waiver_bid ?? 0) > 0))
+
+/** Who was on each roster in each of these (played) weeks: week -> roster id -> player ids. */
+export async function getRosterWeeks(leagueId: string, weeks: number[]): Promise<Map<number, Map<number, Set<string>>>> {
+  const all = await Promise.all(
+    weeks.map((w) => get<{ roster_id: number; players: string[] | null }[] | null>(`${API}/league/${leagueId}/matchups/${w}`)),
+  )
+  return new Map(weeks.map((w, i) => [w, new Map((all[i] ?? []).map((r) => [r.roster_id, new Set(r.players ?? [])]))]))
+}
+
 export function buildTeams(rosters: Roster[], users: LeagueUser[]): Team[] {
   const byId = new Map(users.map((u) => [u.user_id, u]))
   return rosters
@@ -189,6 +354,13 @@ export function buildTeams(rosters: Roster[], users: LeagueUser[]): Team[] {
         active: (r.players ?? []).filter((id) => !sidelined.has(id)),
         reserve,
         taxi,
+        starters: r.starters ?? [],
+        record: {
+          wins: r.settings?.wins ?? 0,
+          losses: r.settings?.losses ?? 0,
+          ties: r.settings?.ties ?? 0,
+          pf: (r.settings?.fpts ?? 0) + (r.settings?.fpts_decimal ?? 0) / 100,
+        },
       }
     })
     .sort((a, b) => a.rosterId - b.rosterId)

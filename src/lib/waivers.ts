@@ -55,6 +55,26 @@ export async function freeAgentShortlist(
   )
 }
 
+const SIDELINED = new Set(['Out', 'IR', 'PUP', 'Sus'])
+
+/** Free agents worth judging against a roster: the best few available at each position, from players ranked best first. */
+export function pickupCandidates(
+  ranked: { id: string; pos: string }[],
+  owned: Set<string>,
+  players: Map<string, Player>,
+  perPosition = 8,
+): string[] {
+  const count = new Map<string, number>()
+  const out: string[] = []
+  for (const r of ranked) {
+    if (owned.has(r.id) || SIDELINED.has(players.get(r.id)?.injury ?? '')) continue
+    const n = (count.get(r.pos) ?? 0) + 1
+    count.set(r.pos, n)
+    if (n <= perPosition) out.push(r.id)
+  }
+  return out
+}
+
 export interface Pickup {
   id: string
   /** Points added to the optimal lineups over the horizon. */
@@ -79,7 +99,7 @@ export function positionCaps(slots: string[]): Record<string, number> {
 }
 
 /** Starting demand per position: fixed slots, plus an even share of each flex it fits. */
-function demand(slots: string[], pos: string): number {
+export function demand(slots: string[], pos: string): number {
   let d = 0
   for (const s of slots) {
     const ok = SLOT_ELIGIBILITY[s] ?? []
@@ -165,4 +185,50 @@ export function rankPickups(
     if (picked.length >= limit) break
   }
   return picked
+}
+
+export interface Move extends Pickup {
+  /** Who to cut to make room; null when there's an open roster spot. */
+  drop: string | null
+  /** Lineup points gained over the horizon after the cut. */
+  net: number
+}
+
+/**
+ * Pickups as actual moves. With an open roster spot it's a plain add. With a full roster
+ * each pickup is paired with the cut that costs the lineups least, and only kept if the
+ * swap comes out ahead: more lineup points, or (for a depth add) a better player than
+ * the one going out.
+ */
+export function suggestMoves(
+  roster: string[],
+  candidates: string[],
+  ctx: EvalContext,
+  posOf: (id: string) => string,
+  limit = 5,
+): Move[] {
+  const picks = rankPickups(roster, candidates, ctx, posOf, limit + 3)
+  if (roster.length < ctx.limit) return picks.slice(0, limit).map((p) => ({ ...p, drop: null, net: p.gain }))
+
+  const horizon = (ids: string[]) =>
+    ctx.weeks.reduce(
+      (sum, w) => sum + optimizeLineup(ctx.slots, ids.map((id) => ({ id, positions: ctx.positionsOf(id), points: ctx.points(id, w) }))).total,
+      0,
+    )
+  const raw = (id: string) => ctx.weeks.reduce((sum, w) => sum + ctx.points(id, w), 0)
+  const before = horizon(roster)
+  const out: Move[] = []
+  for (const pick of picks) {
+    let best: { id: string; after: number; raw: number } | null = null
+    for (const id of roster) {
+      const after = horizon([...roster.filter((x) => x !== id), pick.id])
+      const r = raw(id)
+      if (!best || after > best.after + 1e-6 || (Math.abs(after - best.after) <= 1e-6 && r < best.raw)) best = { id, after, raw: r }
+    }
+    if (!best) continue
+    const net = Math.round((best.after - before) * 100) / 100
+    if (net < 0.05 && !(net > -0.05 && pick.total > best.raw + 0.5)) continue
+    out.push({ ...pick, drop: best.id, net: Math.max(0, net) })
+  }
+  return out.sort((a, b) => b.net - a.net || b.total - a.total).slice(0, limit)
 }

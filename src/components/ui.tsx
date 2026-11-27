@@ -143,3 +143,39 @@ export function Spinner({ label }: { label?: string }) {
     </div>
   )
 }
+
+const GRADE_TONE = ['var(--color-up)', 'var(--color-teal)', 'var(--color-ink)']
+
+/**
+ * "High-end WR1": the band a player sits in at his position (bands the size of the
+ * league) and which third of it. `compact` drops the shade where there's no room.
+ */
+export function GradeChip({ pos, grade, shade, compact }: { pos: string; grade: number; shade?: string; compact?: boolean }) {
+  const color = GRADE_TONE[grade - 1] ?? 'var(--color-muted)'
+  return (
+    <span
+      className="tabular inline-flex shrink-0 items-baseline gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-bold whitespace-nowrap"
+      style={{ color, background: `color-mix(in srgb, ${color} 13%, transparent)` }}
+      title={shade ? `${shade} ${pos}${grade}` : undefined}
+    >
+      {shade && !compact && <span className="font-semibold opacity-80">{shade}</span>}
+      <span>
+        {pos}
+        {grade}
+      </span>
+    </span>
+  )
+}
+
+/** Phone-width stand-in for the Grade and Position-rank columns: the chip, with "RB7 · high-end" under it. */
+export function GradeStack({ pos, grade, shade, posRank }: { pos: string; grade: number; shade: string; posRank: number }) {
+  return (
+    <span className="flex flex-col items-start gap-0.5">
+      <GradeChip pos={pos} grade={grade} shade={shade} compact />
+      <span className="tabular text-[10px] whitespace-nowrap text-muted">
+        {pos}
+        {posRank} · {shade.toLowerCase()}
+      </span>
+    </span>
+  )
+}

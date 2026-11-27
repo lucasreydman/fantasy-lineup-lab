@@ -1,0 +1,184 @@
+import { projectedBracket, type BracketGame, type PowerResult, type TeamPower } from '../lib/power'
+import type { Team } from '../lib/types'
+import { fmt1, TeamAvatar } from './ui'
+
+const pct = (x: number) => (x >= 0.995 ? '>99%' : x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
+const ROUND_NAME: Record<number, string> = { 2: 'Championship', 4: 'Semifinals', 8: 'Quarterfinals' }
+const weeksLabel = (weeks: number[]) => (weeks.length > 1 ? `Weeks ${weeks[0]}–${weeks[weeks.length - 1]}` : `Week ${weeks[0]}`)
+
+/**
+ * Where the season is headed: the projected final standings with each team's chance of
+ * every finishing place, and the bracket those standings would produce.
+ */
+export function Outlook({ result, teams, meRosterId }: { result: PowerResult; teams: Map<number, Team>; meRosterId: number }) {
+  const bracket = projectedBracket(result)
+  if (!bracket || !result.bracket)
+    return (
+      <div className="rounded-2xl bg-panel px-5 py-10 text-center text-[13px] text-muted ring-1 ring-line">
+        The playoffs are underway, so there's nothing left to project here: the standings are final and the bracket is live in Sleeper.
+      </div>
+    )
+  const { field, size } = result.bracket
+  const byes = size - field
+  const n = bracket.standings.length
+  const nameOf = (id: number) => teams.get(id)?.name ?? `Team ${id}`
+  const byId = new Map(result.teams.map((t) => [t.rosterId, t]))
+  // Two whole class strings, not one built from parts: Tailwind only generates classes it can read in the source.
+  const grid =
+    byes > 0
+      ? 'grid items-center gap-x-3 grid-cols-[1.5rem_minmax(0,1fr)_3.75rem_3.25rem] md:grid-cols-[1.75rem_minmax(0,1fr)_3.5rem_4.5rem_3.75rem_3rem_minmax(9rem,14rem)_3.75rem]'
+      : 'grid items-center gap-x-3 grid-cols-[1.5rem_minmax(0,1fr)_3.75rem_3.25rem] md:grid-cols-[1.75rem_minmax(0,1fr)_3.5rem_4.5rem_3.75rem_minmax(9rem,14rem)_3.75rem]'
+
+  return (
+    <div className="space-y-4">
+      <section className="overflow-hidden rounded-2xl bg-panel ring-1 ring-line">
+        <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-line px-4 py-3">
+          <h3 className="text-[15px] font-bold tracking-tight">Projected final standings</h3>
+          <span className="text-[11.5px] text-muted">
+            Average finish across {result.sims.toLocaleString()} simulated seasons · top {field} make the playoffs
+            {byes > 0 && `, top ${byes} get a bye`}
+          </span>
+        </header>
+        <div className={`${grid} border-b border-line px-3 py-2 text-[10px] font-semibold uppercase tracking-wider whitespace-nowrap text-faint sm:px-4`}>
+          <span>#</span>
+          <span>Team</span>
+          <span className="hidden md:block" title="Record so far">Now</span>
+          <span title="Projected final record">Proj.</span>
+          <span className="hidden text-right md:block" title="Projected points for at the end of the regular season">Proj. PF</span>
+          {byes > 0 && <span className="hidden text-right md:block" title="Chance of a first-round bye">Bye</span>}
+          <span className="hidden md:block" title="Chance of finishing in each place, 1st on the left">Chance of each finish, 1st to {n}th</span>
+          <span className="text-right" title="Chance of making the playoffs">Playoffs</span>
+        </div>
+        {bracket.standings.map((t, i) => {
+          const team = teams.get(t.rosterId)
+          const me = t.rosterId === meRosterId
+          const top = Math.max(...t.seedPct!)
+          return (
+            <div key={t.rosterId}>
+              {(i === field || (byes > 0 && i === byes)) && (
+                <div className={`border-y border-dashed px-3 py-1 text-[10.5px] font-semibold sm:px-4 ${i === field ? 'border-down/40 bg-down/[0.06] text-down' : 'border-up/40 bg-up/[0.06] text-up'}`}>
+                  {i === field ? 'Playoff line: out below here' : 'Bye line: seeds above skip the first round'}
+                </div>
+              )}
+              <div className={`${grid} border-b border-line/50 px-3 py-2 last:border-b-0 sm:px-4 ${me ? 'bg-teal/[0.06]' : ''}`}>
+                <span className={`tabular text-[13.5px] font-bold ${i < field ? 'text-ink' : 'text-faint'}`}>{i + 1}</span>
+                <span className="flex min-w-0 items-center gap-2">
+                  <TeamAvatar url={team?.avatarUrl ?? null} name={nameOf(t.rosterId)} size={26} />
+                  <span className="min-w-0">
+                    <span className={`block truncate text-[13.5px] font-semibold ${me ? 'text-teal' : ''}`}>{nameOf(t.rosterId)}</span>
+                    <span className="tabular block text-[10.5px] text-faint md:hidden">
+                      {team?.record.wins}-{team?.record.losses} now · avg finish {fmt1(t.avgSeed!)}
+                    </span>
+                    <span className="tabular hidden text-[10.5px] text-faint md:block">avg finish {fmt1(t.avgSeed!)}</span>
+                  </span>
+                </span>
+                <span className="tabular hidden text-[13px] text-muted md:block">
+                  {team?.record.wins}-{team?.record.losses}
+                  {team?.record.ties ? `-${team.record.ties}` : ''}
+                </span>
+                <span className="tabular text-[13px] font-semibold">
+                  {fmt1(t.projected!.wins)}-{fmt1(t.projected!.losses)}
+                </span>
+                <span className="tabular hidden text-right text-[13px] text-muted md:block">{Math.round(t.projected!.pf).toLocaleString()}</span>
+                {byes > 0 && <span className="tabular hidden text-right text-[13px] text-muted md:block">{pct(t.byePct!)}</span>}
+                <span className="hidden h-6 items-end gap-px md:flex" role="img" aria-label={`Most likely finish: ${t.seedPct!.indexOf(top) + 1}`}>
+                  {t.seedPct!.map((p, place) => (
+                    <span
+                      key={place}
+                      className="flex-1 rounded-t-[2px]"
+                      title={`${place + 1}${['st', 'nd', 'rd'][place] ?? 'th'}: ${pct(p)}`}
+                      style={{
+                        height: `${Math.max(p > 0.004 ? 8 : 3, (100 * p) / Math.max(top, 0.01))}%`,
+                        background: p <= 0.004 ? 'var(--color-panel-3)' : place < field ? 'var(--color-teal)' : 'var(--color-faint)',
+                        opacity: p <= 0.004 ? 1 : 0.45 + 0.55 * (p / top),
+                      }}
+                    />
+                  ))}
+                </span>
+                <span className="tabular text-right text-[13.5px] font-semibold">{pct(t.playoffPct ?? 0)}</span>
+              </div>
+            </div>
+          )
+        })}
+      </section>
+
+      <section className="rounded-2xl bg-panel ring-1 ring-line">
+        <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-line px-4 py-3">
+          <h3 className="text-[15px] font-bold tracking-tight">Projected playoff bracket</h3>
+          <span className="text-[11.5px] text-muted">If the standings finish as projected · the favourite advances · % is the chance to win that matchup</span>
+        </header>
+        <div className="overflow-x-auto">
+          <div className="flex min-w-max items-stretch gap-4 p-4">
+            {bracket.rounds.map((round, r) => (
+              <div key={r} className="flex w-56 flex-col">
+                <div className="mb-2">
+                  <div className="text-[12px] font-bold">{ROUND_NAME[size / 2 ** r] ?? `Round ${r + 1}`}</div>
+                  <div className="text-[10.5px] text-faint">{round.weeks.length ? weeksLabel(round.weeks) : ''}</div>
+                </div>
+                <div className="flex flex-1 flex-col justify-around gap-3">
+                  {round.games.map((g, i) => (
+                    <Game key={i} game={g} teams={teams} meRosterId={meRosterId} />
+                  ))}
+                </div>
+              </div>
+            ))}
+            {bracket.champion !== null && (
+              <div className="flex w-52 flex-col">
+                <div className="mb-2">
+                  <div className="text-[12px] font-bold text-warn">Projected champion</div>
+                  <div className="text-[10.5px] text-faint">and everyone's title odds</div>
+                </div>
+                <div className="flex flex-1 flex-col justify-center">
+                  <div className="rounded-xl bg-warn/[0.08] px-3 py-3 ring-1 ring-warn/40">
+                    <div className="flex items-center gap-2">
+                      <TeamAvatar url={teams.get(bracket.champion)?.avatarUrl ?? null} name={nameOf(bracket.champion)} size={30} />
+                      <span className={`min-w-0 truncate text-[14px] font-bold ${bracket.champion === meRosterId ? 'text-teal' : ''}`}>{nameOf(bracket.champion)}</span>
+                    </div>
+                  </div>
+                  <ul className="mt-3 space-y-1">
+                    {[...result.teams]
+                      .sort((a, b) => (b.titlePct ?? 0) - (a.titlePct ?? 0))
+                      .slice(0, field)
+                      .map((t: TeamPower) => (
+                        <li key={t.rosterId} className="flex items-baseline justify-between gap-2 text-[12px]">
+                          <span className={`min-w-0 truncate ${t.rosterId === meRosterId ? 'font-semibold text-teal' : 'text-muted'}`}>{nameOf(t.rosterId)}</span>
+                          <span className="tabular shrink-0 font-semibold">{pct(t.titlePct ?? 0)}</span>
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+        <p className="border-t border-line px-4 py-3 text-[11.5px] leading-relaxed text-faint">
+          Seeds are by record, then points for. This is one bracket, the most likely one; the title odds on the right are from every
+          simulated season, so they also count the seasons where the seeding falls differently ({nameOf(bracket.standings[0].rosterId)} takes
+          the top seed in {pct(byId.get(bracket.standings[0].rosterId)?.seedPct?.[0] ?? 0)} of them).
+        </p>
+      </section>
+    </div>
+  )
+}
+
+function Game({ game, teams, meRosterId }: { game: BracketGame; teams: Map<number, Team>; meRosterId: number }) {
+  const bye = game.slots.length === 1
+  return (
+    <div className="overflow-hidden rounded-xl bg-panel-2 ring-1 ring-line">
+      {game.slots.map((s) => {
+        const team = teams.get(s.rosterId)
+        const won = s.rosterId === game.winner
+        return (
+          <div key={s.rosterId} className={`flex items-center gap-2 border-b border-line/60 px-2.5 py-2 last:border-b-0 ${won && !bye ? 'bg-teal/[0.08]' : ''}`}>
+            <span className="tabular w-4 shrink-0 text-center text-[11px] font-bold text-faint">{s.seed}</span>
+            <TeamAvatar url={team?.avatarUrl ?? null} name={team?.name ?? '?'} size={22} />
+            <span className={`min-w-0 flex-1 truncate text-[12.5px] ${won ? 'font-semibold' : 'text-muted'} ${s.rosterId === meRosterId ? 'text-teal' : ''}`}>
+              {team?.name ?? `Team ${s.rosterId}`}
+            </span>
+            <span className={`tabular shrink-0 text-[12px] ${won ? 'font-bold text-ink' : 'text-faint'}`}>{bye ? 'Bye' : pct(s.winPct)}</span>
+          </div>
+        )
+      })}
+    </div>
+  )
+}

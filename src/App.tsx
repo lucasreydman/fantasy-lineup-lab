@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { LogoMark } from './components/LogoMark'
 import { InstallButton, InstallSheet, useInstall } from './components/InstallApp'
 import { Lab, type LabState } from './components/Lab'
+import { MyTeam } from './components/MyTeam'
+import { Players } from './components/Players'
+import { Rankings } from './components/Rankings'
 import { Setup } from './components/Setup'
+import { TradeHistory } from './components/TradeHistory'
 import { Spinner, TeamAvatar } from './components/ui'
 import { buildDemo, DEMO_ID } from './lib/demo'
-import { buildTeams, getLeague, getLeagueUsers, getPlayers, getRosters, getState, leagueAvatar, scoringLabel } from './lib/sleeper'
+import { buildTeams, getLeague, getLeagueUsers, getPlayers, getRosters, getState, leagueAvatar, scoringLabel, withLiveInjuries } from './lib/sleeper'
 import type { ProjectionMode } from './lib/scoring'
 import type { League, NflState, Player, Team } from './lib/types'
 
@@ -17,12 +21,27 @@ interface Loaded {
   initial: LabState
 }
 
+type View = 'team' | 'trade' | 'players' | 'power' | 'history'
+/** `short` is the label on a phone, where five tabs share the width. */
+const VIEWS: { id: View; label: string; short?: string }[] = [
+  { id: 'team', label: 'My team' },
+  { id: 'trade', label: 'Trade lab' },
+  { id: 'players', label: 'Player rankings', short: 'Players' },
+  { id: 'power', label: 'Power rankings', short: 'Power' },
+  { id: 'history', label: 'Trade history', short: 'History' },
+]
+
+/** Lineup Lab projections unless Sleeper's were chosen. (A new key: the old one recorded Sleeper as everyone's default.) */
+const MODE_KEY = 'projMode:v2'
+
 function readParams() {
   const q = new URLSearchParams(location.search)
   const list = (k: string) => (q.get(k) ?? '').split(',').filter(Boolean)
   const num = (k: string) => (q.get(k) ? Number(q.get(k)) : undefined)
   return {
     league: q.get('league'),
+    // Links from before My team existed have no view and carry a trade: they open the lab.
+    view: (VIEWS.find((v) => v.id === q.get('view'))?.id ?? (q.get('send') || q.get('recv') ? 'trade' : 'team')) as View,
     me: num('me'),
     vs: num('vs'),
     send: list('send'),
@@ -48,6 +67,10 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
   const [leagueParam, setLeagueParam] = useState(() => readParams().league)
   const [showInstall, setShowInstall] = useState(false)
+  const [view, setView] = useState<View>(() => readParams().view)
+  const [visited, setVisited] = useState<Set<View>>(() => new Set<View>([readParams().view]))
+  const [mode, setMode] = useState<ProjectionMode>('lab')
+  const labState = useRef<LabState | null>(null)
   const install = useInstall()
 
   useEffect(() => {
@@ -68,7 +91,7 @@ export default function App() {
             : Promise.all([getLeague(leagueId), getRosters(leagueId), getLeagueUsers(leagueId)]).then(
                 ([league, rosters, users]) => ({ league, rosters, users, meId: knownUser }),
               ),
-          getPlayers(),
+          getPlayers().then((all) => withLiveInjuries(all, state.season, weekFor(state, state.season))),
         ])
         const teams = buildTeams(rosters, users)
         if (teams.length < 2) throw new Error('This league needs at least two rosters.')
@@ -83,20 +106,16 @@ export default function App() {
         const currentWeek = weekFor(state, league.season)
         const from = sameLeague && params.from ? params.from : currentWeek
         const to = sameLeague && params.to ? Math.max(from, params.to) : from
-        setLoaded({
-          league,
-          teams,
-          players,
-          currentWeek,
-          initial: {
-            me: me.rosterId,
-            partner: partner.rosterId,
-            send: sameLeague ? params.send : [],
-            receive: sameLeague ? params.recv : [],
-            horizon: { start: from, end: to },
-            mode: params.mode ?? (safeGet('projMode') === 'lab' ? 'lab' : 'sleeper'),
-          },
-        })
+        const initial: LabState = {
+          me: me.rosterId,
+          partner: partner.rosterId,
+          send: sameLeague ? params.send : [],
+          receive: sameLeague ? params.recv : [],
+          horizon: { start: from, end: to },
+        }
+        labState.current = initial
+        setMode(params.mode ?? (safeGet(MODE_KEY) === 'sleeper' ? 'sleeper' : 'lab'))
+        setLoaded({ league, teams, players, currentWeek, initial })
         setLeagueParam(leagueId)
       } catch (e) {
         setError((e as Error).message)
@@ -114,17 +133,19 @@ export default function App() {
     if (state && id && !loaded) open(id, null)
   }, [state, open, loaded])
 
-  const syncUrl = useCallback(
-    (s: LabState) => {
+  // The URL always carries the league, the view and the trade in progress, so a refresh or a shared link lands in the same place.
+  const writeUrl = useCallback(
+    (s: LabState, v: View, m: ProjectionMode) => {
       if (!loaded) return
       const q = new URLSearchParams({ league: loaded.league.league_id, me: String(s.me), vs: String(s.partner) })
+      if (v !== 'team') q.set('view', v)
       if (s.send.length) q.set('send', s.send.join(','))
       if (s.receive.length) q.set('recv', s.receive.join(','))
       q.set('from', String(s.horizon.start))
       q.set('to', String(s.horizon.end))
-      q.set('proj', s.mode)
+      q.set('proj', m)
       try {
-        localStorage.setItem('projMode', s.mode)
+        localStorage.setItem(MODE_KEY, m)
       } catch {
         /* non-essential */
       }
@@ -133,8 +154,28 @@ export default function App() {
     [loaded],
   )
 
+  useEffect(() => {
+    if (loaded) writeUrl(labState.current ?? loaded.initial, view, mode)
+  }, [loaded, view, mode, writeUrl])
+
+  const syncUrl = useCallback(
+    (s: LabState) => {
+      labState.current = s
+      writeUrl(s, view, mode)
+    },
+    [writeUrl, view, mode],
+  )
+
+  const show = (v: View) => {
+    setView(v)
+    setVisited((prev) => (prev.has(v) ? prev : new Set(prev).add(v)))
+  }
+
   const leave = () => {
     setLoaded(null)
+    setView('team')
+    setVisited(new Set<View>(['team']))
+    labState.current = null
     setLeagueParam(null)
     history.replaceState(null, '', location.pathname)
   }
@@ -182,7 +223,84 @@ export default function App() {
             <Spinner label={loading ?? 'Connecting to Sleeper…'} />
           </div>
         ) : loaded ? (
-          <Lab key={loaded.league.league_id} {...loaded} onStateChange={syncUrl} />
+          <>
+            <nav className="mb-5 flex gap-1 overflow-x-auto rounded-full bg-panel-2 p-1 ring-1 ring-line sm:inline-flex" aria-label="Views">
+              {VIEWS.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => show(v.id)}
+                  aria-current={view === v.id ? 'page' : undefined}
+                  className={`flex-1 rounded-full px-2 py-2 text-[12px] font-semibold whitespace-nowrap sm:px-4 sm:text-[13px] transition sm:flex-none ${
+                    view === v.id ? 'bg-teal text-bg' : 'text-muted hover:text-ink'
+                  }`}
+                >
+                  <span className="sm:hidden">{v.short ?? v.label}</span>
+                  <span className="hidden sm:inline">{v.label}</span>
+                </button>
+              ))}
+            </nav>
+            {/* Views mount on first visit and then stay, so a trade in progress survives a look elsewhere. */}
+            {visited.has('team') && (
+              <div className={view === 'team' ? '' : 'hidden'}>
+                <MyTeam
+                  key={loaded.league.league_id}
+                  league={loaded.league}
+                  teams={loaded.teams}
+                  players={loaded.players}
+                  currentWeek={loaded.currentWeek}
+                  meRosterId={loaded.initial.me}
+                  mode={mode}
+                  onMode={setMode}
+                  onNavigate={show}
+                />
+              </div>
+            )}
+            {visited.has('trade') && (
+              <div className={view === 'trade' ? '' : 'hidden'}>
+                <Lab key={loaded.league.league_id} {...loaded} mode={mode} onMode={setMode} onStateChange={syncUrl} />
+              </div>
+            )}
+            {visited.has('players') && (
+              <div className={view === 'players' ? '' : 'hidden'}>
+                <Players
+                  key={loaded.league.league_id}
+                  league={loaded.league}
+                  teams={loaded.teams}
+                  players={loaded.players}
+                  currentWeek={loaded.currentWeek}
+                  meRosterId={loaded.initial.me}
+                  mode={mode}
+                  onMode={setMode}
+                />
+              </div>
+            )}
+            {visited.has('power') && (
+              <div className={view === 'power' ? '' : 'hidden'}>
+                <Rankings
+                  key={loaded.league.league_id}
+                  league={loaded.league}
+                  teams={loaded.teams}
+                  players={loaded.players}
+                  currentWeek={loaded.currentWeek}
+                  meRosterId={loaded.initial.me}
+                />
+              </div>
+            )}
+            {visited.has('history') && (
+              <div className={view === 'history' ? '' : 'hidden'}>
+                <TradeHistory
+                  key={loaded.league.league_id}
+                  league={loaded.league}
+                  teams={loaded.teams}
+                  players={loaded.players}
+                  currentWeek={loaded.currentWeek}
+                  seasonStart={loaded.league.season === state.season ? state.season_start_date : undefined}
+                  meRosterId={loaded.initial.me}
+                />
+              </div>
+            )}
+          </>
         ) : (
           <Setup season={state.season} onPick={open} onInstall={install.installed ? undefined : () => setShowInstall(true)} />
         )}

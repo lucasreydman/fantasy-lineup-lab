@@ -9,7 +9,7 @@ Live: https://fantasy-lineup-lab.vercel.app · installable as an app (PWA) on iP
 ```
 npm install
 npm run dev      # app + /api functions on one dev server
-npm test         # lineup solver, trade evaluation, roster automation, projections, pickups
+npm test         # lineup solver, trade evaluation, roster automation, projections, pickups, rankings, trade grades
 npm run build
 ```
 
@@ -29,6 +29,55 @@ Deploys to Vercel as-is (pushes to `main` deploy automatically): `api/*.ts` are 
   Every automatic move is tagged and reversible (Keep, Remove pickup, Keep on IR), and you can make your own (Drop, Move to IR, Add, Activate).
 - **Pickups** (`src/lib/waivers.ts`): ranked by what each adds to the optimal lineups. Positionally aware by construction, plus hard caps (no third QB in a one-QB league, no third TE, no second K/DEF) and depth targets that favor the thinnest position.
 
+## My team
+
+The first tab (`src/components/MyTeam.tsx`): this week's best lineup against the one set in Sleeper, the matchup and a win chance, where the roster ranks at each position, injury and bye flags, and the free agents that would actually add points to the lineup. Every player carries his grade and rest-of-season value from the player rankings.
+
+## Player rankings
+
+Every player ranked on points over replacement, sized to the league (`src/lib/playerRanks.ts`):
+
+- **Starters.** Each week every team's slots are filled league-wide, best projections first: fixed slots, then each flex from the best players left. The count per position is that week's starters (a 10-team league with 2 RB, 2 WR and 2 flex starts about 26 RBs and 33 WRs; 12 teams start more).
+- **Replacement** is the next man up at the position, averaged over the weeks. A player's value is his points above that in the games he plays, so a bye costs nothing extra.
+- **Grades.** WR1 is the top `teams` receivers, WR2 the next `teams`, and so on.
+- **Tiers** are natural breaks in value (Fisher-Jenks), capped at about a point a game wide at replacement level and wider at the top.
+
+Rank on the rest of the season, per game, or this week; filter by position, free agents or your roster; view as a list or a tier board.
+
+## Power rankings
+
+The Power rankings tab ranks every team in the league for the rest of the season (`src/lib/power.ts`). Each team's season is played out 100,000 times on the same projections as the trade lab (the first 2,000 show at once; the rest run in a background worker and sharpen the numbers as they land):
+
+- **Availability**: every week each player is in or out. A starter who played this week plays next week 91–95% of the time and six weeks out 79–87%, so injuries hit, and persist, at those rates by position.
+- **Lineups**: the manager starts the best projected lineup from who's available, with the second-best free agent at each position on hand as a streamer. Best-ball leagues take the best lineup after the fact and get no streamer.
+- **Scores**: each starter's result is drawn around his projection, scaled by how the position's projections have actually landed (0.94–0.97 at the skill positions), with the position's real spread (wider the bigger the projection).
+- **Odds**: the record so far, the remaining schedule, the weekly median game where the league plays one, and the bracket give playoff and title odds and a projected record.
+
+Points per week is the average simulated score, so depth and durability count, not just the starting nine. The rates were measured on Sleeper projections against results for 2025 Weeks 1–18 and 2026 Weeks 1–11. Blending a player's own season average into the projection was tested on the same data and added nothing, so it isn't done.
+
+The **Standings & bracket** tab on the same page shows where that leaves the season: the projected final standings (projected record and points for, each team's chance of every finishing place, a bye and the playoffs) and the bracket those standings would produce, with the favourite advancing and each matchup's win chance from the two teams' simulated weekly scores.
+
+## Trade history
+
+The Trade history tab lists every completed trade in the league this season, graded twice (`src/lib/history.ts`):
+
+- **On the day**: the projection each player carried into the deal (the two weeks before it and the first week after), over the games he had left. A player dealt while hurt counts from the week he was projected back.
+- **As it stands**: the points he has actually scored since, plus today's projection for the weeks still to come.
+
+Both are in points above replacement (the projection of the player ranked just past what the league starts at the position), so a 2-for-1 isn't won on volume. Each trade gets a week-by-week chart of the value each side has received, and a league table adds up who has come out ahead across all their deals. Around that:
+
+- **What kind of deal it was**: one label per trade. Fleece (lopsided on the day and still lopsided the same way), still ahead (the same side leads, by less than that), turned around (the side that was behind on the day is ahead), broke one way (even on the day, since tilted), evened out, or a fair deal. The sizes scale with how much season the trade covered: a gap is a lead at a point a week (never under 5) and lopsided at four a week (never under 20). Filter and sort by any of it.
+- **Luck vs. sharp**: the games a traded player missed after the deal (and the ones he's projected to miss) are valued at what he was dealt for and counted as injury luck: against the side that got him, for the side that sent him. A player sold on while hurt for less than he was dealt for counts the same way. The league table splits each manager's result three ways: the deal (what it was worth on the day), the read (how the players have done since, healthy, against what they were dealt for, which is where buying before a breakout shows up) and luck (injuries). Byes aren't missed games: the weekly feed tells a team's week off from a player's.
+- **Trader rankings**: managers ranked on sharp points per deal (the deal on the day plus the read, injuries out), graded A to F, with their record now and on the day, fleeces won and lost, and their best and worst deal.
+- **Flipped players**: a player moved on in a later trade counts for the first deal only while he was held, plus what he was worth the day he left. What he does afterwards belongs to the later deal. A player the new team dropped counts only for the weeks it kept him, and the card says he was dropped.
+- **Win-win / lose-lose**: a win-win is a deal where every side's players have beaten what they were dealt for by 15+ points; a lose-lose is one where every side's have fallen that far short. Neither label goes on a deal that's lopsided now.
+- **The verdict in words**: each card leads with who did what to whom ("A fleeced B", "A got the last laugh on B"), whether it was a bad deal or bad luck, and the player whose value moved most. The winning side is marked green and the losing side red.
+- **Rankings**: every angle is a ranked list, not a single highlight: biggest wins, biggest fleeces, most lopsided on the day, unluckiest / sharpest, aged into a win, best win-wins, worst lose-loses, plus best pickups and biggest busts by player. Pick one and the trades below are numbered in that order with the figure they're ranked on; the team filter narrows any of them to one manager's deals.
+- **FAAB**: priced from the league's own waiver wire. Every paid claim's player is credited with the points above replacement he gave the team that paid for him, while it kept him; that total over dollars times weeks of season left is what a dollar buys per week. FAAB in a deal is worth that rate times the weeks left when it changed hands. Leagues with too little spending (under 8 claims or $50) leave FAAB unpriced.
+- **Reversed trades**: a commissioner move that sends every player in a deal straight back is a reversal; those trades are left out.
+
+Draft picks are listed but not valued. Sleeper keeps each past week's final projection, not what it was forecasting for later weeks on a given day, so "on the day" is the projection a player carried into the trade rather than a stored rest-of-season forecast.
+
 ## Player news and trade alerts
 
 - **Player card**: tap a player (or click a name on desktop) for injury and practice detail, this week's projection breakdown, the latest news from Sleeper's feed (Rotowire, FantasyPros, RotoBaller, with analysis), and that player's actions.
@@ -37,7 +86,7 @@ Deploys to Vercel as-is (pushes to `main` deploy automatically): `api/*.ts` are 
 
 ## Projections: Sleeper or Lineup Lab
 
-The toggle switches between Sleeper's projections and Lineup Lab's own (`src/lib/blend.ts`):
+Lineup Lab's own projections are the default (`src/lib/blend.ts`); the toggle switches to Sleeper's. The choice applies to My team, the trade lab and the player rankings:
 
 1. **Sportsbooks lead**: Pinnacle + Underdog player props (median line, de-vigged juice → expected value; anytime-TD → expected TDs via Poisson) set the stats they price, at 70–85% weight.
 2. **Sleeper + ESPN fill the gaps**: books price only some stats for some players (about 210 players this week, few kickers, no defenses), and only the current week. Every other stat comes from Sleeper's and ESPN's projections averaged 50/50.

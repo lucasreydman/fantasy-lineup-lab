@@ -1,0 +1,387 @@
+import { useEffect, useMemo, useState } from 'react'
+import { buildBlendCtx } from '../lib/blend'
+import { starterSlots } from '../lib/lineup'
+import { loadBlendFeeds } from '../lib/market'
+import {
+  hashSeed, mergePower, playoffRounds, powerRankings, replacementLevels, toTables,
+  type PowerInput, type PowerResult, type TeamPower,
+} from '../lib/power'
+import type { PowerJob } from '../lib/power.worker'
+import { makeScorer } from '../lib/scoring'
+import { playoffWeeks } from '../lib/season'
+import { getPairings, getWeekProjections } from '../lib/sleeper'
+import type { League, Player, Team } from '../lib/types'
+import { Outlook } from './Outlook'
+import { shortName } from './PlayerRow'
+import { fmt1, PlayerAvatar, PosText, signed, Spinner, TeamAvatar } from './ui'
+
+interface Props {
+  league: League
+  teams: Team[]
+  players: Map<string, Player>
+  currentWeek: number
+  meRosterId: number
+}
+
+/** Shown at once, then sharpened in the background to this many simulated seasons. */
+const FIRST_SIMS = 2000
+const TARGET_SIMS = 100_000
+const BATCH = 14_000
+
+interface Loaded {
+  result: PowerResult
+  /** More seasons are still being simulated in the background. */
+  refining: boolean
+  /** Sportsbook lines, ESPN and matchup data made it into this week's numbers. */
+  lab: boolean
+}
+
+const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
+const pct = (x: number) => (x >= 0.995 ? '>99%' : x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
+const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`
+
+/** Leagues Sleeper has no pairings for (the demo): everyone plays everyone in turn. */
+function roundRobin(ids: number[], round: number): [number, number][] {
+  const list = ids.length % 2 ? [...ids, -1] : [...ids]
+  const n = list.length
+  const rest = list.slice(1)
+  const turn = round % (n - 1)
+  const rotated = [list[0], ...rest.slice(turn), ...rest.slice(0, turn)]
+  const out: [number, number][] = []
+  for (let i = 0; i < n / 2; i++) if (rotated[i] !== -1 && rotated[n - 1 - i] !== -1) out.push([rotated[i], rotated[n - 1 - i]])
+  return out
+}
+
+const TIER_COLOR: Record<TeamPower['tier'], string> = {
+  Favorite: 'var(--color-up)',
+  Contender: 'var(--color-teal)',
+  Bubble: 'var(--color-warn)',
+  Longshot: 'var(--color-muted)',
+}
+
+export function Rankings({ league, teams, players, currentWeek, meRosterId }: Props) {
+  const [data, setData] = useState<Loaded | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [open, setOpen] = useState<number | null>(meRosterId)
+  const [tab, setTab] = useState<'power' | 'outlook'>('power')
+
+  const playoffs = useMemo(() => playoffWeeks(league.settings), [league.settings])
+  const weeks = useMemo(() => range(currentWeek, Math.max(currentWeek, playoffs.end)), [currentWeek, playoffs.end])
+
+  useEffect(() => {
+    let live = true
+    let worker: Worker | null = null
+    const regular = weeks.filter((w) => w < playoffs.start)
+    Promise.all([
+      getWeekProjections(league.season, weeks),
+      // The books only price this week; without them the rankings still run on Sleeper's numbers.
+      loadBlendFeeds()
+        .then(([market, dvp]) => buildBlendCtx(market, dvp, players))
+        .catch(() => null),
+      Promise.all(regular.map((w) => getPairings(league.league_id, w).catch(() => [] as [number, number][]))),
+      // Let the spinner paint before the simulation takes the thread.
+      new Promise((r) => setTimeout(r, 30)),
+    ])
+      .then(([projections, ctx, pairings]) => {
+        if (!live) return
+        const scorer = makeScorer(projections, league.scoring_settings, ctx ? { ctx, players } : null)
+        const posOf = (id: string) => players.get(id)?.pos ?? '?'
+        const rostered = new Set(teams.flatMap((t) => [...t.active, ...t.reserve, ...t.taxi]))
+        const freeAgents = [...projections.keys()].filter((id) => !rostered.has(id) && players.get(id)?.team)
+        const ids = teams.map((t) => t.rosterId)
+        const scheduled = pairings.some((p) => p.length > 0)
+        const schedule = new Map(regular.map((w, i) => [w, scheduled ? pairings[i] : roundRobin(ids, w)]))
+        const input: PowerInput = {
+          teams,
+          slots: starterSlots(league.roster_positions),
+          weeks,
+          points: scorer.points,
+          posOf,
+          positionsOf: (id) => players.get(id)?.positions ?? [],
+          replacement: replacementLevels(weeks, freeAgents, scorer.points, posOf),
+          schedule,
+          playoffStart: playoffs.start,
+          playoffTeams: Number(league.settings.playoff_teams) || 6,
+          playoffRounds: playoffRounds(league.settings),
+          medianGame: league.settings.league_average_match === 1,
+          bestBall: league.settings.best_ball === 1,
+          sims: FIRST_SIMS,
+          seed: hashSeed(league.league_id),
+        }
+        const first = powerRankings(input)
+        const runs = [first]
+        const batches: number[] = []
+        for (let left = TARGET_SIMS - FIRST_SIMS; left > 0; left -= BATCH) batches.push(Math.min(BATCH, left))
+        // The rest run on a worker so the page stays live; without one, the first answer stands.
+        try {
+          worker = new Worker(new URL('../lib/power.worker.ts', import.meta.url), { type: 'module' })
+          worker.onmessage = (e: MessageEvent<PowerResult>) => {
+            if (!live) return
+            runs.push(e.data)
+            const done = runs.length > batches.length
+            setData({ result: mergePower(runs), lab: !!ctx, refining: !done })
+            if (done) worker?.terminate()
+          }
+          worker.onerror = () => live && setData((d) => (d ? { ...d, refining: false } : d))
+          worker.postMessage({ tables: toTables(input), batches, seed: input.seed! } satisfies PowerJob)
+        } catch {
+          worker = null
+        }
+        setData({ result: first, lab: !!ctx, refining: !!worker })
+      })
+      .catch((e: Error) => live && setError(e.message || 'Could not load projections'))
+    return () => {
+      live = false
+      worker?.terminate()
+    }
+  }, [league, teams, players, weeks, playoffs.start, attempt])
+
+  if (error)
+    return (
+      <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-line">
+        <p className="text-[13px] text-down">Couldn't build the rankings: {error}</p>
+        <button
+          type="button"
+          onClick={() => {
+            setError(null)
+            setAttempt((a) => a + 1)
+          }}
+          className="mt-3 rounded-full bg-panel-3 px-4 py-2 text-[13px] font-semibold hover:bg-line"
+        >
+          Try again
+        </button>
+      </div>
+    )
+  if (!data)
+    return (
+      <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-line">
+        <Spinner label="Playing out the rest of the season…" />
+      </div>
+    )
+
+  const { result } = data
+  const byId = new Map(teams.map((t) => [t.rosterId, t]))
+  const powers = result.teams.map((t) => t.power)
+  const lo = Math.min(...powers)
+  const hi = Math.max(...powers)
+  const mine = result.teams.find((t) => t.rosterId === meRosterId)
+  const hasOdds = result.teams[0]?.playoffPct != null
+  const grid = `grid items-center gap-x-3 grid-cols-[1.75rem_minmax(0,1fr)_4.5rem_3.25rem] ${
+    hasOdds
+      ? 'md:grid-cols-[2rem_minmax(0,1fr)_9rem_minmax(0,11rem)_4rem_4rem_5.5rem]'
+      : 'md:grid-cols-[2rem_minmax(0,1fr)_9rem_minmax(0,11rem)]'
+  }`
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+        <div>
+          <h2 className="text-xl font-bold tracking-tight">Power rankings</h2>
+          <p className="mt-0.5 text-[12.5px] text-muted">
+            Rest of season, Weeks {weeks[0]}
+            {weeks.length > 1 && `–${weeks[weeks.length - 1]}`} · {result.sims.toLocaleString()} simulated seasons
+            {data.refining && <span className="text-teal"> (sharpening to {TARGET_SIMS.toLocaleString()}…)</span>} ·{' '}
+            {data.lab ? 'Lineup Lab projections' : "Sleeper projections (market data didn't load)"}
+          </p>
+        </div>
+        {mine && (
+          <div className="rounded-xl bg-panel px-4 py-2.5 text-[13px] ring-1 ring-line">
+            You're <span className="font-bold text-teal">{ordinal(mine.rank)}</span> of {result.teams.length}
+            {mine.playoffPct != null && (
+              <>
+                {' '}
+                · <span className="tabular font-semibold">{pct(mine.playoffPct)}</span> to make the playoffs ·{' '}
+                <span className="tabular font-semibold">{pct(mine.titlePct ?? 0)}</span> to win it
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="flex max-w-full overflow-x-auto rounded-full bg-panel-2 p-1 ring-1 ring-line sm:inline-flex" role="tablist">
+        {(
+          [
+            ['power', 'Power rankings'],
+            ['outlook', 'Standings & bracket'],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={`flex-1 rounded-full px-4 py-1.5 text-[12.5px] font-semibold whitespace-nowrap transition sm:flex-none ${
+              tab === id ? 'bg-panel-3 text-ink ring-1 ring-faint/60' : 'text-muted hover:text-ink'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'outlook' && <Outlook result={result} teams={byId} meRosterId={meRosterId} />}
+
+      <div className={`overflow-hidden rounded-2xl bg-panel ring-1 ring-line ${tab === 'power' ? '' : 'hidden'}`}>
+        <div className={`${grid} border-b border-line px-3 py-2.5 text-[10.5px] font-semibold uppercase tracking-wider text-muted sm:px-4`}>
+          <span>#</span>
+          <span>Team</span>
+          <span className="text-right md:text-left">Pts / wk</span>
+          <span className="hidden md:block">Position ranks</span>
+          {hasOdds && (
+            <>
+              <span className="text-right">Playoffs</span>
+              <span className="hidden text-right md:block">Title</span>
+              <span className="hidden text-right md:block">Proj. record</span>
+            </>
+          )}
+          {!hasOdds && <span className="md:hidden" />}
+        </div>
+        {result.teams.map((t) => {
+          const team = byId.get(t.rosterId)!
+          const isMe = t.rosterId === meRosterId
+          const isOpen = open === t.rosterId
+          const fill = hi > lo ? 18 + (82 * (t.power - lo)) / (hi - lo) : 100
+          return (
+            <div key={t.rosterId} className={`border-b border-line last:border-b-0 ${isMe ? 'bg-teal/[0.06]' : ''}`}>
+              <button
+                type="button"
+                onClick={() => setOpen(isOpen ? null : t.rosterId)}
+                aria-expanded={isOpen}
+                className={`${grid} w-full px-3 py-3 text-left transition hover:bg-panel-2 sm:px-4`}
+              >
+                <span className="tabular text-[15px] font-bold" style={{ color: TIER_COLOR[t.tier] }}>
+                  {t.rank}
+                </span>
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <TeamAvatar url={team.avatarUrl} name={team.name} size={32} />
+                  <span className="min-w-0">
+                    <span className="flex items-center gap-1.5">
+                      <span className="truncate text-[14px] font-semibold">{team.name}</span>
+                      {isMe && <span className="shrink-0 rounded bg-teal/20 px-1.5 text-[10px] font-bold text-teal">YOU</span>}
+                    </span>
+                    <span className="block truncate text-[11.5px] text-muted">
+                      {team.record.wins}-{team.record.losses}
+                      {team.record.ties ? `-${team.record.ties}` : ''} · <span style={{ color: TIER_COLOR[t.tier] }}>{t.tier}</span>
+                    </span>
+                  </span>
+                </span>
+                <span className="flex items-center justify-end gap-2.5 md:justify-start">
+                  <span className="tabular text-[14px] font-semibold">{fmt1(t.power)}</span>
+                  <span className="hidden h-1.5 flex-1 overflow-hidden rounded-full bg-panel-3 md:block">
+                    <span className="block h-full rounded-full" style={{ width: `${fill}%`, background: TIER_COLOR[t.tier] }} />
+                  </span>
+                </span>
+                <span className="hidden gap-1 md:flex">
+                  {result.positions.map((pos) => (
+                    <RankChip key={pos} pos={pos} rank={t.positions[pos].rank} of={result.teams.length} />
+                  ))}
+                </span>
+                {hasOdds ? (
+                  <>
+                    <span className="tabular text-right text-[13.5px] font-semibold">{pct(t.playoffPct ?? 0)}</span>
+                    <span className="tabular hidden text-right text-[13.5px] font-semibold md:block">{pct(t.titlePct ?? 0)}</span>
+                    <span className="tabular hidden text-right text-[13px] text-muted md:block">
+                      {t.projected ? `${fmt1(t.projected.wins)}-${fmt1(t.projected.losses)}` : '–'}
+                    </span>
+                  </>
+                ) : (
+                  <span className="md:hidden" />
+                )}
+              </button>
+              {isOpen && <TeamDetail t={t} result={result} players={players} />}
+            </div>
+          )
+        })}
+      </div>
+
+      <p className="text-[11.5px] leading-relaxed text-faint">
+        Each season is played out week by week: injuries knock players out (and keep them out) at the rates starters have
+        actually missed games, every team starts its best available lineup with a waiver streamer on hand, and scores
+        land around the projection with each position's real week-to-week swing. Points per week is the average of all
+        of it, so depth counts. Playoff and title odds add the record so far, the remaining schedule
+        {league.settings.league_average_match === 1 ? ', the weekly median game' : ''} and the bracket. Calibrated on
+        Sleeper projections against results for 2025 and 2026.
+      </p>
+    </div>
+  )
+}
+
+function RankChip({ pos, rank, of }: { pos: string; rank: number; of: number }) {
+  const third = Math.max(1, Math.round(of / 3))
+  const color = rank <= third ? 'var(--color-up)' : rank > of - third ? 'var(--color-te)' : 'var(--color-muted)'
+  return (
+    <span
+      className="tabular inline-flex items-baseline gap-1 rounded-md bg-panel-3 px-1.5 py-1 text-[11px] font-semibold"
+      title={`${pos}: ${ordinal(rank)} of ${of}`}
+    >
+      <span className="text-[9.5px] text-faint">{pos}</span>
+      <span style={{ color }}>{rank}</span>
+    </span>
+  )
+}
+
+function TeamDetail({ t, result, players }: { t: TeamPower; result: PowerResult; players: Map<string, Player> }) {
+  const all = result.teams.flatMap((x) => x.weekly)
+  const top = Math.max(...all)
+  const floor = Math.min(...all) * 0.8
+  return (
+    <div className="pop-in grid gap-5 border-t border-line/60 bg-panel-2/50 px-4 py-4 md:grid-cols-3">
+      <div>
+        <div className="mb-2 text-[10.5px] font-semibold uppercase tracking-wider text-muted">Best players, pts / game</div>
+        <ul className="space-y-1.5">
+          {t.core.map((c) => {
+            const p = players.get(c.id)
+            return (
+              <li key={c.id} className="flex items-center gap-2 text-[13px]">
+                <PlayerAvatar id={c.id} pos={p?.pos ?? '?'} size={26} />
+                <span className="min-w-0 flex-1 truncate">
+                  {shortName(p, c.id)} <span className="text-[11px]"><PosText pos={p?.pos ?? '?'} /></span>
+                </span>
+                <span className="tabular font-semibold">{fmt1(c.avg)}</span>
+              </li>
+            )
+          })}
+        </ul>
+      </div>
+      <div>
+        <div className="mb-2 text-[10.5px] font-semibold uppercase tracking-wider text-muted">Starters by position, pts / wk</div>
+        <ul className="space-y-1.5">
+          {result.positions.map((pos) => {
+            const mine = t.positions[pos]
+            const best = Math.max(...result.teams.map((x) => x.positions[pos].value))
+            return (
+              <li key={pos} className="flex items-center gap-2 text-[13px]">
+                <span className="w-7 text-[11.5px]"><PosText pos={pos} /></span>
+                <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-panel-3">
+                  <span className="block h-full rounded-full bg-muted" style={{ width: `${best > 0 ? (100 * mine.value) / best : 0}%` }} />
+                </span>
+                <span className="tabular w-10 text-right font-semibold">{fmt1(mine.value)}</span>
+                <span className="tabular w-9 text-right text-[11.5px] text-muted">{ordinal(mine.rank)}</span>
+              </li>
+            )
+          })}
+        </ul>
+        <p className="mt-3 text-[12px] text-muted">
+          <span className="tabular font-semibold text-ink">{signed(t.vsAvg, 1)}</span> pts a week against the league average
+        </p>
+      </div>
+      <div>
+        <div className="mb-2 text-[10.5px] font-semibold uppercase tracking-wider text-muted">Expected score by week</div>
+        <div className="flex h-24 items-end gap-1.5">
+          {result.weeks.map((w, i) => (
+            <div key={w} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
+              <span className="tabular text-[10.5px] text-muted">{Math.round(t.weekly[i])}</span>
+              <span
+                className="w-full rounded-t bg-teal/70"
+                style={{ height: `${Math.max(6, (100 * (t.weekly[i] - floor)) / Math.max(1, top - floor)) * 0.6}%` }}
+              />
+              <span className="tabular text-[10px] text-faint">W{w}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}

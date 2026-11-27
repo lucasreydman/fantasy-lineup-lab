@@ -60,7 +60,7 @@ describe('evaluateTeam', () => {
   }
   const view: EvalContext = { slots: ['QB', 'RB', 'WR', 'FLEX'], limit: 6, weeks: [1, 2], points, positionsOf: (id) => [pos[id]] }
   const team: Team = {
-    rosterId: 1, name: 'T', ownerName: 'o', avatarUrl: null, ownerIds: [],
+    rosterId: 1, name: 'T', ownerName: 'o', avatarUrl: null, ownerIds: [], record: { wins: 0, losses: 0, ties: 0, pf: 0 },
     active: ['qb', 'rb1', 'rb2', 'rb3', 'wr1', 'wr2'], reserve: [], taxi: [],
   }
   const env = (over: Partial<TeamEnv> = {}): TeamEnv => ({
@@ -128,7 +128,7 @@ describe('IR returns', () => {
   const points = (id: string, week: number) => (id === 'rice' ? (week >= 3 ? 16 : 0) : pts[id] ?? 0)
   const view: EvalContext = { slots: ['QB', 'RB', 'WR', 'FLEX'], limit: 6, weeks: [1, 2, 3, 4], points, positionsOf: (id) => [pos[id]] }
   const team: Team = {
-    rosterId: 1, name: 'T', ownerName: 'o', avatarUrl: null, ownerIds: [],
+    rosterId: 1, name: 'T', ownerName: 'o', avatarUrl: null, ownerIds: [], record: { wins: 0, losses: 0, ties: 0, pf: 0 },
     active: ['qb', 'rb1', 'rb2', 'wr1', 'wr2', 'wr3'], reserve: ['rice'], taxi: [],
   }
   const env = (over: Partial<TeamEnv> = {}): TeamEnv => ({
@@ -193,7 +193,7 @@ describe('playoffWeeks', () => {
 describe('evaluateTeam robustness', () => {
   it('a player already on the roster arriving again is counted once', () => {
     const view: EvalContext = { slots: ['RB'], limit: 3, weeks: [1], points: () => 5, positionsOf: () => ['RB'] }
-    const team: Team = { rosterId: 1, name: 'T', ownerName: 'o', avatarUrl: null, ownerIds: [], active: ['a', 'b'], reserve: [], taxi: [] }
+    const team: Team = { rosterId: 1, name: 'T', ownerName: 'o', avatarUrl: null, ownerIds: [], record: { wins: 0, losses: 0, ties: 0, pf: 0 }, active: ['a', 'b'], reserve: [], taxi: [] }
     const ev = evaluateTeam(team, { ...emptyPlan(), incoming: ['a'] }, {
       view, decide: view, irSlots: 0, irEligible: () => false, pool: [], posOf: () => 'RB',
     })
