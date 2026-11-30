@@ -587,6 +587,15 @@ export interface ClaimResult {
 }
 
 /**
+ * What a dollar of FAAB buys when a league hasn't spent enough to measure its own: points
+ * above replacement per dollar per week of season left, in a league with a $100 budget.
+ * Measured on two 12-team $100 PPR leagues in 2026 (42 and 55 paid claims): 0.018 and
+ * 0.025. A dollar of a bigger budget buys proportionally less.
+ */
+export const FAAB_RATE_PER_100 = 0.02
+export const fallbackFaabRate = (budget: number) => (budget > 0 ? (FAAB_RATE_PER_100 * 100) / budget : 0)
+
+/**
  * What a dollar of FAAB has bought in this league: points above replacement per dollar
  * per week of season left, from every paid waiver claim. A dollar buys a player for the
  * rest of the season, so it's worth more in September than in December. Too little

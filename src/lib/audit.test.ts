@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { MarketSnapshot, PropLine } from '../../shared/market'
-import { firstWeek, gradeTrade, replacementByPosition, traderBoard, traderRankings, type HistoryCtx } from './history'
+import { fallbackFaabRate, firstWeek, gradeTrade, replacementByPosition, traderBoard, traderRankings, type HistoryCtx } from './history'
 import { withPreKick } from './market'
 import { rankPlayers } from './playerRanks'
 import { powerRankings, type PowerInput } from './power'
@@ -100,6 +100,17 @@ describe('verdicts only where they can be backed', () => {
     const money = trade({ waiver_budget: [{ sender: 1, receiver: 2, amount: 30 }] })
     expect(gradeTrade(money, star).ungraded).toBe('faab')
     expect(gradeTrade(money, { ...star, faabValue: () => 0.3 }).ungraded).toBeNull()
+  })
+
+  it('prices a few dollars of FAAB in a thin-spending league instead of holding up the verdict', () => {
+    // $100 budget: 0.02 points a dollar a week. $5 with 6 weeks left is 0.6 points.
+    expect(fallbackFaabRate(100)).toBeCloseTo(0.02, 6)
+    expect(fallbackFaabRate(200)).toBeCloseTo(0.01, 6)
+    expect(fallbackFaabRate(0)).toBe(0)
+    const e = gradeTrade(trade({ waiver_budget: [{ sender: 1, receiver: 2, amount: 5 }] }), { ...star, faabValue: (w) => fallbackFaabRate(100) * (8 - w + 1) })
+    expect(e.ungraded).toBeNull()
+    expect(e.winnerNow).toBe(1)
+    expect(e.sides[1].faabValue).toBe(0.6)
   })
 
   it("doesn't call it a fleece when the lead is the other side's injuries", () => {

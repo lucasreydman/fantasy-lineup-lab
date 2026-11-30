@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  faabRate, firstWeek, gradeTrade, KIND_LABEL, replacementByPosition, splitReversed, traderBoard, traderRankings,
+  fallbackFaabRate, faabRate, firstWeek, gradeTrade, KIND_LABEL, replacementByPosition, splitReversed, traderBoard, traderRankings,
   type HistoryCtx, type TradeEval, type TradeKind, type TradeSide,
 } from '../lib/history'
 import { starterSlots } from '../lib/lineup'
@@ -36,8 +36,8 @@ interface Loaded {
   trades: TradeEval[]
   /** Trades the commissioner reversed, left out of everything. */
   reversed: number
-  /** What FAAB has bought in this league; rate 0 = too little spending to price it. */
-  faab: { rate: number; claims: number; spent: number }
+  /** What a dollar of FAAB is worth here: this league's own claims, or `estimated` from leagues that have spent enough. rate 0 = no budget. */
+  faab: { rate: number; claims: number; spent: number; estimated: boolean }
 }
 
 type LensId = 'new' | 'now' | 'fleece' | 'then' | 'flip' | 'aged' | 'winwin' | 'loselose' | 'pickups' | 'busts'
@@ -129,7 +129,7 @@ export function TradeHistory({ league, teams, players, currentWeek, seasonStart,
   useEffect(() => {
     let live = true
     ;(async (): Promise<Loaded> => {
-      const none = { trades: [], reversed: 0, faab: { rate: 0, claims: 0, spent: 0 } }
+      const none = { trades: [], reversed: 0, faab: { rate: 0, claims: 0, spent: 0, estimated: false } }
       if (!/^\d+$/.test(league.league_id)) return none // the demo league has no history
       const [all, moves, claims, drops] = await Promise.all([
         getTrades(league.league_id),
@@ -218,12 +218,16 @@ export function TradeHistory({ league, teams, players, currentWeek, seasonStart,
           return { bid: c.settings?.waiver_bid ?? 0, weeksLeft: endWeek - from + 1, value }
         }),
       )
-      const rate = faabRate(results)
+      // Too little spending to price FAAB from this league's own claims: use what a dollar
+      // buys in leagues that have, scaled to this budget. A few dollars in a deal then counts
+      // for the point or two it's worth instead of holding up the verdict.
+      const measured = faabRate(results)
+      const rate = measured > 0 ? measured : fallbackFaabRate(Number(league.settings.waiver_budget) || 0)
       const graded = raw.map((t) => gradeTrade(t, { ...ctx, faabValue: (week) => rate * (endWeek - week + 1) }, raw, drops))
       return {
         trades: graded.reverse(),
         reversed: reversed.length,
-        faab: { rate, claims: results.length, spent: results.reduce((s, r) => s + r.bid, 0) },
+        faab: { rate, claims: results.length, spent: results.reduce((s, r) => s + r.bid, 0), estimated: measured <= 0 },
       }
     })().then(
       (loaded) => {
@@ -361,14 +365,18 @@ export function TradeHistory({ league, teams, players, currentWeek, seasonStart,
           have turned around and {count('aged')} were even and have since broken one way. {trades.filter((t) => t.mood === 'win-win').length} are win-wins (both sides' players have beaten what they
           were dealt for) and {trades.filter((t) => t.mood === 'lose-lose').length} are lose-loses.{' '}
           {count('ungraded') > 0 &&
-            `${count('ungraded')} ${count('ungraded') === 1 ? 'has' : 'have'} no verdict because ${count('ungraded') === 1 ? 'it' : 'they'} moved draft picks or FAAB that can't be priced. `}
+            `${count('ungraded')} ${count('ungraded') === 1 ? 'has' : 'have'} no verdict because ${count('ungraded') === 1 ? 'it' : 'they'} moved draft picks, which aren't priced. `}
           {data.reversed > 0 &&
             `${data.reversed} more ${data.reversed === 1 ? 'was' : 'were'} reversed by the commissioner and ${data.reversed === 1 ? "isn't" : "aren't"} counted. `}
           Value is points above replacement: what a player scores over the waiver-wire starter you'd play instead, counted in the
           weeks he was projected to beat that starter (the weeks you'd have played him), good games and bad.{' '}
           {faab.rate > 0
-            ? `FAAB counts too: across ${faab.claims} paid claims ($${faab.spent}) a dollar here has bought ${faab.rate.toFixed(2)} points per week of season left, so $10 is worth ${fmt1(10 * faab.rate * Math.max(0, endWeek - currentWeek + 1))} today and was worth ${fmt1(10 * faab.rate * endWeek)} in Week 1.`
-            : 'There is too little FAAB spending in this league to price it, so FAAB in a deal is listed but not counted.'}
+            ? `FAAB counts too: ${
+                faab.estimated
+                  ? `this league hasn't spent enough to price it from its own claims, so a dollar is valued at what it buys in leagues that have (${faab.rate.toFixed(3)} points per week of season left for this budget)`
+                  : `across ${faab.claims} paid claims ($${faab.spent}) a dollar here has bought ${faab.rate.toFixed(2)} points per week of season left`
+              }, so $10 is worth ${fmt1(10 * faab.rate * Math.max(0, endWeek - currentWeek + 1))} today and was worth ${fmt1(10 * faab.rate * endWeek)} in Week 1.`
+            : 'This league has no FAAB budget to price, so FAAB in a deal is listed but not counted.'}
         </p>
       </div>
 
