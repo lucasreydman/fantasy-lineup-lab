@@ -205,6 +205,16 @@ export default function App() {
         on && setState((cur) => (cur && cur.week === next.week && cur.season === next.season && cur.season_type === next.season_type ? cur : next)),
       () => undefined,
     )
+    // The league itself: Sleeper marks a week as scored (records and points for updated) before it moves to the next one.
+    if (leagueId && leagueId !== DEMO_ID)
+      getLeague(leagueId).then(
+        (league) =>
+          on &&
+          setLoaded((cur) =>
+            cur && cur.league.league_id === league.league_id && JSON.stringify(cur.league.settings) !== JSON.stringify(league.settings) ? { ...cur, league } : cur,
+          ),
+        () => undefined,
+      )
     return () => {
       on = false
     }

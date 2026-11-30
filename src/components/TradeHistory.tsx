@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  faabRate, gradeTrade, KIND_LABEL, replacementByPosition, splitReversed, tradeWeek, traderBoard, traderRankings,
+  faabRate, firstWeek, gradeTrade, KIND_LABEL, replacementByPosition, splitReversed, traderBoard, traderRankings,
   type HistoryCtx, type TradeEval, type TradeKind, type TradeSide,
 } from '../lib/history'
 import { starterSlots } from '../lib/lineup'
-import { gameFor, type LiveWeek } from '../lib/live'
+import { gameFor, getKickoffs, type LiveWeek } from '../lib/live'
+import { leagueStarters } from '../lib/playerRanks'
 import { scoreStats } from '../lib/scoring'
 import { playoffWeeks } from '../lib/season'
 import {
   getCommissionerMoves, getProjectionsFor, getRosterDrops, getRosterWeeks, getTrades, getWaiverClaims, getWeekProjections, getWeekStats,
+  getWeekTeams,
 } from '../lib/sleeper'
 import type { League, Player, Team } from '../lib/types'
 import { shortName } from './PlayerRow'
@@ -59,7 +61,7 @@ const LENSES: Lens[] = [
     keep: (t) => t.winnerNow !== null, score: (t) => t.marginNow, metric: (t) => `+${fmt1(t.marginNow)} now`,
   },
   {
-    id: 'fleece', label: 'Biggest fleeces', blurb: 'Lopsided the day they were made (four points a week or more) and still lopsided the same way, ranked by the smaller of the two gaps: no luck needed.',
+    id: 'fleece', label: 'Biggest fleeces', blurb: 'Lopsided the day they were made (four points a week or more) and still lopsided the same way with the injuries taken out, ranked by the smaller of the two gaps: no luck needed.',
     keep: (t) => t.kind === 'robbery', score: (t) => Math.min(t.marginThen, t.marginNow),
     metric: (t) => `+${fmt1(t.marginThen)} on the day, +${fmt1(t.marginNow)} now`,
   },
@@ -97,6 +99,7 @@ const KIND_COLOR: Record<TradeKind, string> = {
   aged: 'var(--color-teal)',
   fizzled: 'var(--color-muted)',
   even: 'var(--color-muted)',
+  ungraded: 'var(--color-muted)',
 }
 
 const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
@@ -119,7 +122,9 @@ export function TradeHistory({ league, teams, players, currentWeek, seasonStart,
   const [lensId, setLensId] = useState<LensId>('new')
   const [focus, setFocus] = useState<string | null>(null)
 
-  const endWeek = useMemo(() => Math.max(currentWeek, playoffWeeks(league.settings).end), [currentWeek, league.settings])
+  // The league's last week, and not a week more: once the season is past it (Week 18, the
+  // NFL playoffs) every week it covers has been played and nothing is left to project.
+  const endWeek = useMemo(() => playoffWeeks(league.settings).end, [league.settings])
 
   useEffect(() => {
     let live = true
@@ -135,22 +140,36 @@ export function TradeHistory({ league, teams, players, currentWeek, seasonStart,
       const { kept: raw, reversed } = splitReversed(all, moves)
       if (!raw.length) return { ...none, reversed: reversed.length }
       const ids = [...new Set([...raw, ...claims].flatMap((t) => Object.keys(t.adds ?? {})))]
-      const ahead = range(currentWeek, endWeek)
-      const past = range(1, currentWeek - 1)
-      const [projections, stats, field, rosterWeeks] = await Promise.all([
+      const season = range(1, endWeek)
+      const past = range(1, Math.min(currentWeek - 1, endWeek))
+      const [projections, stats, field, rosterWeeks, teamsByWeek, kickoffs] = await Promise.all([
         getProjectionsFor(ids, league.season),
         getWeekStats(league.season, past),
         // Every week, not just the ones ahead: this feed is what tells a bye from a week missed hurt.
-        getWeekProjections(league.season, range(1, endWeek)),
+        getWeekProjections(league.season, season),
         getRosterWeeks(league.league_id, past).catch(() => new Map<number, Map<number, Set<string>>>()),
+        getWeekTeams(league.season, season).catch(() => new Map<string, Record<number, string>>()),
+        // Exact kickoffs for every week so far; without them the Sunday-kickoff rule stands in.
+        getKickoffs(league.season, range(1, Math.min(currentWeek, endWeek))).catch(() => null),
       ])
       const scoring = league.scoring_settings
       const posOf = (id: string) => players.get(id)?.pos ?? '?'
-      // Replacement level from how the whole player pool projects over the weeks left.
-      const rates = [...field.entries()].map(([id, p]) => {
-        const games = ahead.map((w) => (p[w] ? scoreStats(p[w]!.stats, scoring) : 0)).filter((x) => x > 0)
+      // Replacement level from how the whole player pool projects across the whole season:
+      // the archived pre-game numbers for the weeks played, today's for the rest. One bar
+      // for every week of every deal, and one that barely moves from visit to visit.
+      const fieldPoints = (id: string, w: number) => {
+        const wk = field.get(id)?.[w]
+        return wk ? scoreStats(wk.stats, scoring) : 0
+      }
+      const rates = [...field.keys()].map((id) => {
+        const games = season.map((w) => fieldPoints(id, w)).filter((x) => x > 0)
         return { pos: posOf(id), rate: games.length ? games.reduce((s, x) => s + x, 0) / games.length : 0 }
       })
+      const slots = starterSlots(league.roster_positions)
+      // How many of each position the league really starts (flexes go to whoever is best), not an even split of each flex.
+      const starters = new Map(
+        leagueStarters({ teams: teams.length, slots, weeks: season, ids: [...field.keys()], points: fieldPoints, posOf }).map((m) => [m.pos, m.starters]),
+      )
       const ctx: HistoryCtx = {
         currentWeek,
         endWeek,
@@ -172,7 +191,10 @@ export function TradeHistory({ league, teams, players, currentWeek, seasonStart,
           const line = now.stats.get(id)
           return line && (line.gp ?? 0) > 0 ? scoreStats(line, scoring) : null
         },
-        replacement: replacementByPosition(rates, starterSlots(league.roster_positions), teams.length),
+        replacement: replacementByPosition(rates, slots, teams.length, starters),
+        kickoff: kickoffs
+          ? (id, w) => kickoffs.get(w)?.get(teamsByWeek.get(id)?.[w] ?? players.get(id)?.team ?? (posOf(id) === 'DEF' ? id : '')) ?? null
+          : undefined,
         posOf,
         seasonStart: seasonStart ? Date.parse(`${seasonStart}T00:00:00Z`) : null,
       }
@@ -182,13 +204,16 @@ export function TradeHistory({ league, teams, players, currentWeek, seasonStart,
       const holds = new Map(teams.map((t) => [t.rosterId, new Set([...t.active, ...t.reserve, ...t.taxi])]))
       const results = claims.flatMap((c) =>
         Object.entries(c.adds ?? {}).map(([id, rosterId]) => {
-          const from = Math.min(tradeWeek(c, ctx.seasonStart), endWeek)
+          const from = Math.min(firstWeek(c, id, ctx), endWeek)
           const repl = ctx.replacement(posOf(id))
           let value = 0
           for (let w = from; w <= endWeek; w++) {
+            const proj = ctx.projected(id, w) ?? 0
             if (w < currentWeek) {
-              if (rosterWeeks.get(w)?.get(rosterId)?.has(id)) value += Math.max(0, (ctx.actual(id, w) ?? 0) - repl)
-            } else if (holds.get(rosterId)?.has(id)) value += Math.max(0, (ctx.projected(id, w) ?? 0) - repl)
+              // Counted like a traded player: the weeks he was projected to beat replacement, for whatever he scored.
+              const a = ctx.actual(id, w)
+              if (a !== null && proj > repl && rosterWeeks.get(w)?.get(rosterId)?.has(id)) value += a - repl
+            } else if (holds.get(rosterId)?.has(id)) value += Math.max(0, proj - repl)
           }
           return { bid: c.settings?.waiver_bid ?? 0, weeksLeft: endWeek - from + 1, value }
         }),
@@ -332,14 +357,17 @@ export function TradeHistory({ league, teams, players, currentWeek, seasonStart,
         <h2 className="text-xl font-bold tracking-tight">Trade history</h2>
         <p className="mt-0.5 text-[12.5px] leading-relaxed text-muted">
           {trades.length} trades this season, each graded on the day it was made and as it stands now: {count('robbery')}{' '}
-          were fleeces (lopsided on the day and still), {count('held')} have the same side still ahead by less, {count('flipped')}{' '}
+          were fleeces (lopsided on the day and still, injuries aside), {count('held')} have the same side still ahead, {count('flipped')}{' '}
           have turned around and {count('aged')} were even and have since broken one way. {trades.filter((t) => t.mood === 'win-win').length} are win-wins (both sides' players have beaten what they
           were dealt for) and {trades.filter((t) => t.mood === 'lose-lose').length} are lose-loses.{' '}
+          {count('ungraded') > 0 &&
+            `${count('ungraded')} ${count('ungraded') === 1 ? 'has' : 'have'} no verdict because ${count('ungraded') === 1 ? 'it' : 'they'} moved draft picks or FAAB that can't be priced. `}
           {data.reversed > 0 &&
             `${data.reversed} more ${data.reversed === 1 ? 'was' : 'were'} reversed by the commissioner and ${data.reversed === 1 ? "isn't" : "aren't"} counted. `}
-          Value is points above replacement: what a player scores over the waiver-wire starter you'd play instead.{' '}
+          Value is points above replacement: what a player scores over the waiver-wire starter you'd play instead, counted in the
+          weeks he was projected to beat that starter (the weeks you'd have played him), good games and bad.{' '}
           {faab.rate > 0
-            ? `FAAB counts too: across ${faab.claims} paid claims ($${faab.spent}) a dollar here has bought ${faab.rate.toFixed(2)} points per week of season left, so $10 is worth ${fmt1(10 * faab.rate * (endWeek - currentWeek + 1))} today and was worth ${fmt1(10 * faab.rate * endWeek)} in Week 1.`
+            ? `FAAB counts too: across ${faab.claims} paid claims ($${faab.spent}) a dollar here has bought ${faab.rate.toFixed(2)} points per week of season left, so $10 is worth ${fmt1(10 * faab.rate * Math.max(0, endWeek - currentWeek + 1))} today and was worth ${fmt1(10 * faab.rate * endWeek)} in Week 1.`
             : 'There is too little FAAB spending in this league to price it, so FAAB in a deal is listed but not counted.'}
         </p>
       </div>
@@ -503,12 +531,14 @@ export function TradeHistory({ league, teams, players, currentWeek, seasonStart,
   )
 }
 
-function Verdict({ label, winner, margin, nameOf }: { label: string; winner: number | null; margin: number; nameOf: (id: number) => string }) {
+function Verdict({
+  label, winner, margin, nameOf, ungraded,
+}: { label: string; winner: number | null; margin: number; nameOf: (id: number) => string; ungraded: boolean }) {
   return (
     <div className="min-w-0 flex-1 rounded-xl bg-panel-2 px-3 py-2">
       <div className="text-[10px] font-semibold uppercase tracking-wider text-faint">{label}</div>
       {winner === null ? (
-        <div className="text-[13px] font-semibold text-muted">Even</div>
+        <div className="text-[13px] font-semibold text-muted">{ungraded ? 'No verdict' : 'Even'}</div>
       ) : (
         <div className="flex items-baseline gap-1.5">
           <span className="min-w-0 truncate text-[13px] font-semibold">{nameOf(winner)}</span>
@@ -558,13 +588,16 @@ function story(
   function injuries(): string {
     const side = trade.sides.find((x) => x.rosterId === now) ?? [...trade.sides].sort((a, b) => Math.abs(b.injury) - Math.abs(a.injury))[0]
     if (!side || Math.abs(side.injury) < 10) return ''
+    // The injury that explains this side's luck: one of its own players if it lost points to it, one it sent away if it gained.
     const hurt = trade.sides
+      .filter((x) => (side.injury < 0 ? x.rosterId === side.rosterId : x.rosterId !== side.rosterId))
       .flatMap((x) => x.gets.map((g) => ({ g, to: x.rosterId })))
+      .filter((x) => x.g.injuryLoss > 0)
       .sort((a, b) => b.g.injuryLoss - a.g.injuryLoss)[0]
     const who = hurt
       ? hurt.g.missed > 0
         ? `${playerName(hurt.g.id)} has missed ${hurt.g.missed} game${hurt.g.missed === 1 ? '' : 's'} (counting the ones he's projected to) since going to ${nameOf(hurt.to)}`
-        : `${nameOf(hurt.to)} sold ${playerName(hurt.g.id)} on while he was hurt`
+        : `${nameOf(hurt.to)} ${hurt.g.dropped ? 'dropped' : 'sold'} ${playerName(hurt.g.id)}${hurt.g.dropped ? '' : ' on'} while he was hurt`
       : ''
     const without = side.nowNet - side.injury
     const rest =
@@ -591,7 +624,13 @@ function story(
     case 'held':
       return {
         headline: `${nameOf(now!)} got the better of ${others(now!)}`,
-        detail: `${nameOf(now!)} had the edge the day it was made (+${fmt1(trade.marginThen)}) and still has it (+${fmt1(trade.marginNow)}). A lead, not a fleece.${why}`,
+        detail: `${nameOf(now!)} had the edge the day it was made (+${fmt1(trade.marginThen)}) and ${
+          trade.marginNow > trade.marginThen * 1.25 ? 'has stretched it' : 'still has it'
+        } (+${fmt1(trade.marginNow)}). ${
+          trade.marginThen < Math.max(20, 4 * trade.weeks.length)
+            ? "It wasn't lopsided when it was made, so not a fleece."
+            : "It doesn't stand as lopsided once the injuries are taken out, so not a fleece."
+        }${why}`,
       }
     case 'flipped':
       return {
@@ -607,6 +646,14 @@ function story(
       return {
         headline: 'Evened out',
         detail: `${nameOf(then!)} won it on the day (+${fmt1(trade.marginThen)}), but it has washed out to level.${why}`,
+      }
+    case 'ungraded':
+      return {
+        headline: 'No verdict on this one',
+        detail:
+          trade.ungraded === 'picks'
+            ? "Draft picks changed hands, and a pick isn't valued here, so calling a winner from the players alone would be wrong. The players' numbers are below; the deal isn't on anyone's trading record."
+            : "FAAB changed hands, and this league has spent too little of it to say what a dollar buys, so calling a winner from the players alone would be wrong. The players' numbers are below; the deal isn't on anyone's trading record.",
       }
     default:
       return { headline: 'Fair deal', detail: 'Nothing in it on the day, nothing in it now.' }
@@ -679,8 +726,8 @@ function TradeCard({
       )}
 
       <div className="mt-3 flex gap-2">
-        <Verdict label="On the day" winner={trade.winnerThen} margin={trade.marginThen} nameOf={nameOf} />
-        <Verdict label="As it stands" winner={trade.winnerNow} margin={trade.marginNow} nameOf={nameOf} />
+        <Verdict label="On the day" winner={trade.winnerThen} margin={trade.marginThen} nameOf={nameOf} ungraded={!!trade.ungraded} />
+        <Verdict label="As it stands" winner={trade.winnerNow} margin={trade.marginNow} nameOf={nameOf} ungraded={!!trade.ungraded} />
       </div>
 
       <div className="mt-3 space-y-2">
@@ -688,7 +735,8 @@ function TradeCard({
           <SideBlock
             key={s.rosterId}
             side={s}
-            result={trade.winnerNow === null ? 'even' : trade.winnerNow === s.rosterId ? 'won' : 'lost'}
+            result={s.result}
+            ungraded={!!trade.ungraded}
             color={SIDE_COLOR[i % SIDE_COLOR.length]}
             players={players}
             team={byId.get(s.rosterId)}
@@ -709,10 +757,12 @@ const RESULT = {
 }
 
 function SideBlock({
-  side, result, color, players, team, name,
+  side, result, ungraded, color, players, team, name,
 }: {
   side: TradeSide
   result: keyof typeof RESULT
+  /** Part of the deal has no number, so this side's net is only its players. */
+  ungraded: boolean
   color: string
   players: Map<string, Player>
   team: Team | undefined
@@ -746,7 +796,7 @@ function SideBlock({
         </span>
         <span className="shrink-0 text-right leading-tight">
           <span className="block text-[9.5px] font-bold uppercase tracking-wider" style={{ color: r.color }}>
-            {r.label}
+            {ungraded ? 'Players only' : r.label}
           </span>
           <span className="tabular block text-[15px] font-bold" style={{ color: result === 'even' ? 'var(--color-ink)' : r.color }}>
             {signed(side.nowNet, 1)}
@@ -804,9 +854,11 @@ function ValueChart({ trade, currentWeek }: { trade: TradeEval; currentWeek: num
   const pad = { l: 6, r: 34, t: 8, b: 16 }
   const n = trade.weeks.length
   const max = Math.max(1, ...trade.sides.flatMap((s) => s.curve))
+  // A player started on his projection who then duds takes the line below zero.
+  const min = Math.min(0, ...trade.sides.flatMap((s) => s.curve))
   // Each point sits at the end of its week; the line starts from zero at the trade.
   const x = (i: number) => pad.l + ((W - pad.l - pad.r) * i) / n
-  const y = (v: number) => H - pad.b - ((H - pad.t - pad.b) * v) / max
+  const y = (v: number) => H - pad.b - ((H - pad.t - pad.b) * (v - min)) / (max - min)
   const played = Math.min(n, Math.max(0, currentWeek - trade.week))
   const path = (pts: number[], from: number, to: number) =>
     pts

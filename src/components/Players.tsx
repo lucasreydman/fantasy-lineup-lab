@@ -69,8 +69,8 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
     if (!board) return null
     // "This week" is a live board: scores so far, on pace, then final. Rest of season and
     // per game are about what's still to come, so a game already played drops out of them.
-    const points = win === 'week' ? board.scorer.points : board.scorer.ahead
     const proj = board.scorer.proj
+    const points = win === 'week' ? board.scorer.points : proj
     const outNow = (id: string) => proj(id, currentWeek) <= 0 && opponentOf(board.projections.get(id), currentWeek) !== 'BYE'
     return rankPlayers({
       teams: teams.length,
@@ -83,6 +83,7 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
       basis: win === 'game' ? 'game' : 'total',
       reliability: edgeReliability(currentWeek),
       discount: returnDiscount(rosWeeks, proj, outNow, (id) => board.actual.get(id)?.last ?? null),
+      left: win === 'week' ? undefined : board.scorer.left,
     })
   }, [board, teams.length, league.roster_positions, win, currentWeek, rosWeeks, players, ownerOf])
 

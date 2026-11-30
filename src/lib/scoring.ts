@@ -53,6 +53,8 @@ export interface Scorer {
   detail: (playerId: string, week: number) => BlendResult | null
   /** The current week for a player whose team plays in it; null without live data or on a bye. */
   live: (playerId: string) => PlayerLive | null
+  /** Share of a player's game still to be played in a week: 1 unless it's the live week and he's kicked off. */
+  left: (playerId: string, week: number) => number
   /** The week `live` describes, if there is one. */
   liveWeek: number | null
 }
@@ -82,6 +84,7 @@ export function makeScorer(
     ahead: points,
     detail: (id, week) => (blend ? detail(id, week) : null),
     live: () => null,
+    left: () => 1,
     liveWeek: null,
   }
 }
@@ -91,7 +94,8 @@ export function makeScorer(
  * were set in. None in best ball, where the best lineup is picked after the fact.
  */
 export function weekLock(scorer: Scorer, team: Team, bestBall = false): WeekLock | null {
-  if (scorer.liveWeek === null || bestBall) return null
+  // No lineup on file (the demo league): there's nothing to lock anyone into.
+  if (scorer.liveWeek === null || bestBall || !team.starters?.some((id) => id && id !== '0')) return null
   return { week: scorer.liveWeek, set: team.starters ?? [], started: (id) => (scorer.live(id)?.state ?? 'pre') !== 'pre' }
 }
 
@@ -135,6 +139,11 @@ export function withLive(
     points: (id, week) => (week === live.week ? (at(id)?.total ?? base.points(id, week)) : base.points(id, week)),
     ahead: (id, week) => (week === live.week ? (at(id)?.ahead ?? base.points(id, week)) : base.points(id, week)),
     live: at,
+    left: (id, week) => {
+      if (week !== live.week) return 1
+      const now = at(id)
+      return !now || now.state === 'pre' ? 1 : now.state === 'final' ? 0 : now.game.left
+    },
     liveWeek: live.week,
   }
 }

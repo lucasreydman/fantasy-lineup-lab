@@ -245,6 +245,22 @@ export async function getWeekProjections(season: string, weeks: number[]): Promi
   return out
 }
 
+/** The NFL team each player was on in each of these weeks (the weekly feed's own record): id -> week -> team. */
+export async function getWeekTeams(season: string, weeks: number[]): Promise<Map<string, Record<number, string>>> {
+  const all = await Promise.all(weeks.map((w) => weekRows('projections', season, w)))
+  const out = new Map<string, Record<number, string>>()
+  all.forEach((rows, i) => {
+    for (const r of rows) {
+      const team = r.team ?? r.player?.team
+      if (!team) continue
+      let p = out.get(r.player_id)
+      if (!p) out.set(r.player_id, (p = {}))
+      p[weeks[i]] = team
+    }
+  })
+  return out
+}
+
 /**
  * The player DB is cached for a day, and an injury tag can change in that time (Out last
  * Sunday, Questionable by Wednesday's report). The week's projection feed carries each

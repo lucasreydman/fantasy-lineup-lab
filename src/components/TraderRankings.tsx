@@ -180,7 +180,8 @@ export function TraderRankings({
       <p className="mt-3 border-t border-line pt-3 text-[11.5px] leading-relaxed text-faint">
         Grades run on sharp points a deal: A is +15 or better, B +5 or better, C within 5 either way, D down to −15, F below
         that. Per deal, so making more trades doesn't rank you higher, and with injuries taken out, so bad luck doesn't rank
-        you lower. A deal is won or lost at 5 points; a fleece is one that was lopsided the day it was made and still is.
+        you lower. A deal is won or lost at a point for every week it covers (never under 5); a fleece is one that was lopsided
+        the day it was made and still is with the injuries taken out. Deals with draft picks or unpriced FAAB in them aren't graded.
         Tap a best or worst deal to see it.
       </p>
     </section>

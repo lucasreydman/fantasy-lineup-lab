@@ -1,5 +1,42 @@
 import type { DvpSnapshot, MarketSnapshot } from '../../shared/market'
 
+/**
+ * Books pull a game's lines and props the moment it kicks off, and the projection they
+ * fed would change with them: a player's "projected before kickoff" number, and what he's
+ * expected to add in the time left, would drift mid-game. So the last prices seen before
+ * each kickoff are kept (on this device, for the week) and laid back in once the books
+ * have dropped them. First opened after a kickoff, there's nothing to restore and that
+ * game's players fall back to the Sleeper + ESPN consensus.
+ */
+const KEEP_KEY = 'market:prekick:v1'
+const pairOf = (x: { home: string; away: string }) => `${x.home}|${x.away}`
+
+export function withPreKick(fresh: MarketSnapshot, kept: MarketSnapshot | null, now = Date.now()): MarketSnapshot {
+  if (!kept || kept.season !== fresh.season || kept.week !== fresh.week) return fresh
+  const kickoff = new Map<string, number>()
+  for (const g of [...kept.games, ...fresh.games]) if (g.kickoff) kickoff.set(pairOf(g), g.kickoff)
+  const started = (x: { home: string; away: string }) => (kickoff.get(pairOf(x)) ?? Infinity) <= now
+  const haveGame = new Set(fresh.games.map(pairOf))
+  const haveProp = new Set(fresh.props.map((p) => `${p.name}|${p.market}|${pairOf(p)}`))
+  return {
+    ...fresh,
+    games: [...fresh.games, ...kept.games.filter((g) => started(g) && !haveGame.has(pairOf(g)))],
+    props: [...fresh.props, ...kept.props.filter((p) => started(p) && !haveProp.has(`${p.name}|${p.market}|${pairOf(p)}`))],
+  }
+}
+
+function remember(snap: MarketSnapshot): MarketSnapshot {
+  try {
+    const raw = localStorage.getItem(KEEP_KEY)
+    const merged = withPreKick(snap, raw ? (JSON.parse(raw) as MarketSnapshot) : null)
+    // ESPN's projections ride along in the snapshot but never go away: no need to keep a copy.
+    localStorage.setItem(KEEP_KEY, JSON.stringify({ ...merged, espn: [] }))
+    return merged
+  } catch {
+    return snap
+  }
+}
+
 let market: Promise<MarketSnapshot> | null = null
 let dvp: Promise<DvpSnapshot | null> | null = null
 let marketAt = 0
@@ -22,10 +59,12 @@ export function loadBlendFeeds(): Promise<[MarketSnapshot, DvpSnapshot | null]> 
   const now = Date.now()
   if (!market || now - marketAt > MARKET_TTL) {
     marketAt = now
-    const p: Promise<MarketSnapshot> = getJson<MarketSnapshot>('/api/market').catch((e) => {
-      if (market === p) market = null
-      throw e
-    })
+    const p: Promise<MarketSnapshot> = getJson<MarketSnapshot>('/api/market')
+      .then(remember)
+      .catch((e) => {
+        if (market === p) market = null
+        throw e
+      })
     market = p
   }
   if (!dvp || now - dvpAt > DVP_TTL) {

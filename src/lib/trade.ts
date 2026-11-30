@@ -309,7 +309,9 @@ function settle(team: Team, plan: TeamPlan, env: TeamEnv): Settled {
  */
 export function evaluateTeam(team: Team, plan: TeamPlan, env: TeamEnv): TeamEval {
   const { view } = env
-  const base = settle(team, { ...emptyPlan(), keeps: plan.keeps, declined: plan.declined }, { ...env, pool: [] })
+  // The baseline can fill an open roster spot from the same wire: a pickup that was there
+  // for the taking before the trade isn't something the trade earned.
+  const base = settle(team, { ...emptyPlan(), keeps: plan.keeps, declined: plan.declined }, env)
   const after = settle(team, plan, env)
 
   const weeks = view.weeks.map((week) => ({

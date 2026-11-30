@@ -87,6 +87,13 @@ function drawScore(rng: () => number, mean: number, pos: string): number {
   return gammaK(rng, (mean * mean) / (sd * sd)) * ((sd * sd) / mean)
 }
 
+/** A score with a given mean and spread (the rest of a game in progress): never negative, long right tail. */
+function drawAround(rng: () => number, mean: number, sd: number): number {
+  if (mean <= 0) return 0
+  if (sd <= 0) return mean
+  return gammaK(rng, (mean * mean) / (sd * sd)) * ((sd * sd) / mean)
+}
+
 // ── inputs and outputs ──────────────────────────────────────────────────────
 
 export interface PowerInput {
@@ -110,11 +117,21 @@ export interface PowerInput {
   /** Lineups are set by the results, not the projections, and there are no pickups. */
   bestBall: boolean
   /**
-   * The week in progress. Points from starters whose games have kicked off are on the
-   * board (`banked`, by roster id, taken as they stand); only the slots still open
-   * (`open`) are played out, by players who haven't started yet.
+   * The week in progress, by roster id. `banked` is what locked starters have on the board,
+   * taken as it stands. `inPlay` is each locked starter still on the field: what he's
+   * expected to add and how wide that still is, drawn like any other score. Only the slots
+   * still `open` are played out from scratch, by players who haven't `started`. In best
+   * ball nobody is locked; `fixed` instead pins each kicked-off player to where he stands,
+   * so a finished game isn't played again.
    */
-  live?: { week: number; banked: Record<number, number>; open: Record<number, string[]>; started: string[] } | null
+  live?: {
+    week: number
+    banked: Record<number, number>
+    open: Record<number, string[]>
+    started: string[]
+    inPlay?: Record<number, { mean: number; sd: number }[]>
+    fixed?: Record<string, number>
+  } | null
   sims?: number
   seed?: number
 }
@@ -219,6 +236,8 @@ interface SimPlayer {
   /** The same, with the locked week left in: what his position is worth, whoever has already played. */
   shown: number[]
   streamer: boolean
+  /** Best ball, the week in progress: his score as it stands, not to be drawn again. */
+  fixed?: number
 }
 
 export function powerRankings(input: PowerInput): PowerResult {
@@ -233,12 +252,16 @@ export function powerRankings(input: PowerInput): PowerResult {
   const kickedOff = new Set(liveAt >= 0 ? input.live!.started : [])
   const slotsAt = teams.map((t) => weeks.map((_, wi) => (wi === liveAt ? (input.live!.open[t.rosterId] ?? slots) : slots)))
   const bankedAt = teams.map((t) => (liveAt >= 0 ? (input.live!.banked[t.rosterId] ?? 0) : 0))
+  const inPlayAt = teams.map((t) => (liveAt >= 0 ? (input.live!.inPlay?.[t.rosterId] ?? []) : []))
 
   const rosters: SimPlayer[][] = teams.map((t) => {
     const own: SimPlayer[] = [...new Set([...t.active, ...t.reserve])].map((id) => {
       const pos = input.posOf(id)
       const shown = weeks.map((w) => calibrated(input.points(id, w), pos))
-      return { pos, positions: input.positionsOf(id), mean: shown.map((x, wi) => (wi === liveAt && kickedOff.has(id) ? 0 : x)), shown, streamer: false }
+      return {
+        pos, positions: input.positionsOf(id), mean: shown.map((x, wi) => (wi === liveAt && kickedOff.has(id) ? 0 : x)), shown, streamer: false,
+        fixed: liveAt >= 0 ? input.live!.fixed?.[id] : undefined,
+      }
     })
     const streamers: SimPlayer[] = input.bestBall
       ? []
@@ -306,10 +329,13 @@ export function powerRankings(input: PowerInput): PowerResult {
           avail[i] = avail[i] ? rng() >= (MISS[roster[i].pos] ?? 0.07) : rng() < RETURN
         }
         let total = wi === liveAt ? bankedAt[t] : 0
+        if (wi === liveAt) for (const p of inPlayAt[t]) total += drawAround(rng, p.mean, p.sd)
         if (input.bestBall) {
           const cands = []
           for (let i = 0; i < roster.length; i++)
-            if (avail[i] && roster[i].mean[wi] > 0)
+            if (wi === liveAt && roster[i].fixed !== undefined) {
+              if (roster[i].fixed! > 0) cands.push({ id: String(i), positions: roster[i].positions, points: roster[i].fixed! })
+            } else if (avail[i] && roster[i].mean[wi] > 0)
               cands.push({ id: String(i), positions: roster[i].positions, points: drawScore(rng, roster[i].mean[wi], roster[i].pos) })
           total += optimizeLineup(slotsAt[t][wi], cands).total
         } else {

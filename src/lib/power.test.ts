@@ -213,8 +213,9 @@ describe('trade history', () => {
     const fade: HistoryCtx = { ...ctx, projected: () => 18, actual: (id, w) => (id === 'star' ? (w < 5 ? 22 : 2) : 18) }
     const alone = gradeTrade(first, fade).sides[0].gets[0]
     const chained = gradeTrade(first, fade, [first, flip]).sides[0].gets[0]
-    // Without the flip he's charged with the collapse: 14 + 14 banked, nothing in Week 5, 10 a week ahead.
-    expect(alone.nowValue).toBe(58)
+    // Without the flip he's charged with the collapse: 14 + 14 banked, a dud in Week 5 that
+    // counts against him (he was projected to start: 2 - 8 = -6), 10 a week ahead.
+    expect(alone.nowValue).toBe(52)
     // With it: 28 banked while held, plus the 40 he was worth on the way out (10 a week x 4).
     expect(chained.flip).toEqual({ week: 5, value: 40 })
     expect(chained.nowValue).toBe(68)

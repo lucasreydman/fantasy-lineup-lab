@@ -60,7 +60,10 @@ export async function GET(req: Request) {
       week = wk.week
     }
     const snap = await cached(`live-${season}-${week}`, 8_000, () => build(season, week))
-    return Response.json(snap, { headers: { 'cache-control': 'public, s-maxage=10, stale-while-revalidate=20' } })
+    // A week that's over doesn't change: let the CDN keep it (trade history reads every past week's kickoffs).
+    const over = snap.games.length > 0 && snap.games.every((g) => g.state === 'final')
+    const cache = over ? 'public, s-maxage=3600, stale-while-revalidate=86400' : 'public, s-maxage=10, stale-while-revalidate=20'
+    return Response.json(snap, { headers: { 'cache-control': cache } })
   } catch (e) {
     return Response.json({ error: String((e as Error).message ?? e) }, { status: 502 })
   }

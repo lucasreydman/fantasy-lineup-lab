@@ -73,7 +73,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
   // League-wide numbers: every team's best lineup each week, position strength, and player ranks.
   const leagueView = useMemo(() => {
     if (!board) return null
-    const { points, proj, ahead } = board.scorer
+    const { points, proj } = board.scorer
     const posOf = (id: string) => players.get(id)?.pos ?? '?'
     const positionsOf = (id: string) => players.get(id)?.positions ?? []
     // This week a player whose game has kicked off is locked where his manager had him.
@@ -102,7 +102,8 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       weeks: rosWeeks,
       ids: [...board.projections.keys()].filter((id) => players.get(id)?.team || owned.has(id)),
       // Value is what a player still has to give: a game already played isn't part of it.
-      points: ahead,
+      points: proj,
+      left: board.scorer.left,
       posOf,
       reliability: edgeReliability(currentWeek),
       discount: returnDiscount(rosWeeks, proj, (id) => proj(id, currentWeek) <= 0 && opponentOf(board.projections.get(id), currentWeek) !== 'BYE', (id) => board.actual.get(id)?.last ?? null),

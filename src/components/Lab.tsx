@@ -58,7 +58,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
   const [horizon, setHorizon] = useState(initial.horizon)
   const [viewWeek, setViewWeek] = useState(initial.horizon.start)
   const [moves, setMoves] = useState<Record<number, Moves>>({})
-  const [projections, setProjections] = useState<Map<string, PlayerProjections>>(new Map())
+  const [fetched, setProjections] = useState<Map<string, PlayerProjections>>(new Map())
   const [loading, setLoading] = useState(true)
   const blend = useBlend(mode, players, refresh)
   const [freeAgents, setFreeAgents] = useState<string[] | null>(null)
@@ -79,7 +79,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
   }, [me.rosterId, partner.rosterId, send, receive, horizon, onStateChange])
 
   const fetchProjections = (ids: string[]) => {
-    const missing = ids.filter((id) => !projections.has(id))
+    const missing = ids.filter((id) => !fetched.has(id))
     if (!missing.length) return Promise.resolve()
     return getProjectionsFor(missing, league.season).then((got) => setProjections((prev) => new Map([...prev, ...got])))
   }
@@ -94,10 +94,10 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me, partner, league.season])
 
-  const known = useRef(projections)
+  const known = useRef(fetched)
   useEffect(() => {
-    known.current = projections
-  }, [projections])
+    known.current = fetched
+  }, [fetched])
   // The slow beat: projections for later weeks move with the news, so fetch everyone on screen again.
   useEffect(() => {
     if (!refresh) return
@@ -112,12 +112,31 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
     if (viewWeek < horizon.start || viewWeek > horizon.end) setViewWeek(horizon.start)
   }, [horizon, viewWeek])
 
+  const liveNow = live && live.week === currentWeek && live.season === league.season ? live : null
+  // The per-player feed has no line both for a bye and for a player it doesn't project
+  // (hurt, usually). This week's slate settles which: if his team has a game, it's no bye.
+  const slateKey = liveNow ? [...liveNow.games.entries()].map(([team, g]) => `${team}:${g.home}`).sort().join() : ''
+  const projections = useMemo(() => {
+    if (!slateKey) return fetched
+    const homeOf = new Map(slateKey.split(',').map((x) => x.split(':') as [string, string]))
+    let out: Map<string, PlayerProjections> | null = null
+    for (const [id, byWeek] of fetched) {
+      if (byWeek[currentWeek] !== null) continue
+      const team = players.get(id)?.team ?? (players.get(id)?.pos === 'DEF' ? id : null)
+      const home = team ? homeOf.get(team) : undefined
+      if (!team || !home) continue
+      const opponent = home === team ? ([...homeOf].find(([t, h]) => h === home && t !== team)?.[0] ?? null) : home
+      out ??= new Map(fetched)
+      out.set(id, { ...byWeek, [currentWeek]: { stats: {}, opponent, away: home !== team } })
+    }
+    return out ?? fetched
+  }, [fetched, slateKey, players, currentWeek])
+
   // The projection model is rebuilt only when its inputs change; the live week is a thin layer on top.
   const base = useMemo(
     () => makeScorer(projections, league.scoring_settings, mode === 'lab' && blend.ctx ? { ctx: blend.ctx, players } : null),
     [projections, league.scoring_settings, mode, blend.ctx, players],
   )
-  const liveNow = live && live.week === currentWeek && live.season === league.season ? live : null
   const scorer = useMemo(() => withLive(base, liveNow, players, league.scoring_settings), [base, liveNow, players, league.scoring_settings])
   const bestBall = league.settings.best_ball === 1
 
@@ -351,7 +370,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
         <ProjectionToggle mode={mode} onChange={onMode} blend={blend} />
       </div>
 
-      {loading && projections.size === 0 ? (
+      {loading && fetched.size === 0 ? (
         <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-line">
           <Spinner label="Loading projections…" />
         </div>

@@ -5,6 +5,14 @@
 //   now   what each side actually got: real points since the trade, plus today's
 //         projection for the weeks still to come
 //
+// The two are counted the same way, so a deal can't look better or worse with hindsight
+// just from how it's measured. On the day a player is worth his projected edge over
+// replacement for every week he's expected to start (nothing when he projects under it:
+// you'd play the streamer). Since then he counts for every week he was projected to beat
+// replacement, whatever he actually scored, good or bad, and not at all for the weeks he
+// wasn't. Counting only the good weeks (as this once did) hands every bench player about a
+// point and a half a game he was never dealt for, and a 2-for-1 to whoever got more bodies.
+//
 // Both are counted in points above replacement, the points a player adds over the
 // streamer you'd start instead, so a 2-for-1 isn't won just by getting more bodies and a
 // QB counts for more where the league starts two.
@@ -40,6 +48,13 @@ export interface HistoryCtx {
    * didn't play). undefined while his game is still to come or in progress.
    */
   settled?: (id: string) => number | null | undefined
+  /**
+   * When a player's game kicked off in a given week (ms), null if he had none. With it a
+   * move counts for each player from his next game, exactly: a deal on Friday doesn't hand
+   * the buyer Thursday's score, and one on Sunday night still gets Monday's player this
+   * week. Without it, the Sunday-kickoff rule in `tradeWeek` stands in for everyone.
+   */
+  kickoff?: (id: string, week: number) => number | null
   /** Replacement level, points a week, at a position. */
   replacement: (pos: string) => number
   posOf: (id: string) => string
@@ -85,6 +100,9 @@ export interface TradeSide {
   /** Value received minus value sent. */
   thenNet: number
   nowNet: number
+  /** Where this side stands on its own net, as things are and on the day: ahead, behind or level. */
+  result: SideResult
+  resultThen: SideResult
   /** How the players this side received have done against what they were dealt for: value now minus value then. */
   haulMove: number
   /** Points of `nowNet` that are injuries: lost to its own players missing games, gained from the ones it sent away missing them. */
@@ -92,6 +110,8 @@ export interface TradeSide {
   /** Running total of value received, week by week from the trade to the end of the season. */
   curve: number[]
 }
+
+export type SideResult = 'won' | 'lost' | 'even'
 
 export interface TradeEval {
   id: string
@@ -116,6 +136,12 @@ export interface TradeEval {
    * when every side's have fallen short. Never set on a deal that's lopsided now.
    */
   mood: 'win-win' | 'lose-lose' | null
+  /**
+   * Why there's no verdict: the deal moved draft picks, or FAAB in a league with too
+   * little spending to price it. Part of what changed hands has no number, so calling a
+   * winner from the players alone would be wrong. Null for a deal that's graded.
+   */
+  ungraded: 'picks' | 'faab' | null
 }
 
 /** A haul has to move this many points either way to count as beating (or missing) expectations. */
@@ -125,15 +151,16 @@ const HAUL_MOVE = 15
  * One label per deal, from who was ahead on the day and who is ahead now. The sizes scale
  * with how much season the deal covered: a gap counts as a lead at a point a week, and as
  * lopsided at four.
- *   robbery  lopsided on the day and still lopsided the same way: a fleece
+ *   robbery  lopsided on the day and still lopsided the same way, injuries aside: a fleece
  *   held     the same side was ahead on the day and is ahead now, by less than that
  *   flipped  the side that was behind on the day is ahead now
  *   aged     about even on the day, one side has pulled clear since
  *   fizzled  one side was ahead on the day, it has washed out to even
  *   even     nothing in it either time
  */
-export type TradeKind = 'robbery' | 'held' | 'flipped' | 'aged' | 'fizzled' | 'even'
+export type TradeKind = 'robbery' | 'held' | 'flipped' | 'aged' | 'fizzled' | 'even' | 'ungraded'
 export const KIND_LABEL: Record<TradeKind, string> = {
+  ungraded: 'Not graded',
   robbery: 'Fleece',
   held: 'Still ahead',
   flipped: 'Turned around',
@@ -157,9 +184,26 @@ export function tradeWeek(trade: RawTrade, seasonStart: number | null): number {
   if (seasonStart == null) return Math.max(1, trade.leg)
   const at = trade.status_updated || trade.created
   if (at < seasonStart) return 1
-  const week = Math.floor((at - seasonStart) / WEEK_MS) + 1
+  const week = calendarWeek(at, seasonStart)
   const sundayKickoff = seasonStart + (week - 1) * WEEK_MS + (4 * 24 + 17) * 3600 * 1000
   return at >= sundayKickoff ? week + 1 : week
+}
+
+/** The NFL week (Wednesday to Tuesday) a moment falls in. */
+const calendarWeek = (at: number, seasonStart: number) => Math.floor((at - seasonStart) / WEEK_MS) + 1
+
+/**
+ * The first week a player counts for the roster a move sent him to. With kickoff times
+ * that's exact, player by player: this week if his game hadn't kicked off when the move
+ * went through, next week if it had. Without them, `tradeWeek`.
+ */
+export function firstWeek(move: RawTrade, id: string, ctx: Pick<HistoryCtx, 'seasonStart' | 'kickoff'>): number {
+  if (ctx.seasonStart == null || !ctx.kickoff) return tradeWeek(move, ctx.seasonStart)
+  const at = move.status_updated || move.created
+  if (at < ctx.seasonStart) return 1
+  const week = calendarWeek(at, ctx.seasonStart)
+  const kick = ctx.kickoff(id, week)
+  return kick !== null && at >= kick ? week + 1 : week
 }
 
 /**
@@ -170,12 +214,18 @@ export function replacementByPosition(
   rates: { pos: string; rate: number }[],
   slots: string[],
   teams: number,
+  /**
+   * How many of each position the league actually starts in a typical week (see
+   * `leagueStarters`). Without it each flex is split evenly between the positions it
+   * takes, which puts far too many tight ends in flexes and their bar far too low.
+   */
+  starters?: Map<string, number>,
 ): (pos: string) => number {
   const byPos = new Map<string, number[]>()
   for (const r of rates) if (r.rate > 0) byPos.set(r.pos, [...(byPos.get(r.pos) ?? []), r.rate])
   const table = new Map<string, number>()
   for (const [pos, list] of byPos) {
-    const n = Math.round(teams * demand(slots, pos) * 1.5)
+    const n = Math.round((starters?.get(pos) ?? teams * demand(slots, pos)) * 1.5)
     if (n > 0) table.set(pos, list.sort((a, b) => b - a)[n] ?? 0)
   }
   return (pos) => table.get(pos) ?? 0
@@ -196,14 +246,15 @@ function gradePlayer(
   // Nothing projected for the first two weeks after it means he was already out (one blank week is a bye).
   const out = proj(from) <= 0 && proj(from + 1) <= 0
   const around = out ? [] : [from - 2, from - 1, from].filter((w) => w >= 1).map(proj).filter((x) => x > 0)
+  // The weeks he could count: from his first game for the new team. A week he was already
+  // known to be out for when the deal was made isn't one of them: nobody paid for it, so
+  // missing it isn't bad luck.
+  const mine = weeks.filter((w) => w >= from)
+  const back = mine.find((w) => proj(w) > 0)
   let thenRate = around.length ? around.reduce((s, x) => s + x, 0) / around.length : 0
-  let counted = weeks.filter((w) => ctx.projected(id, w) !== null)
-  if (!around.length) {
-    // Traded while hurt: he was dealt for what he'd be once back.
-    const back = weeks.find((w) => proj(w) > 0)
-    thenRate = back ? proj(back) : 0
-    counted = back ? counted.filter((w) => w >= back) : []
-  }
+  // Traded while hurt: he was dealt for what he'd be once back.
+  if (!around.length) thenRate = back ? proj(back) : 0
+  const counted = back ? mine.filter((w) => w >= back && ctx.projected(id, w) !== null) : []
 
   const edge = Math.max(0, thenRate - repl)
   const expected = new Set(counted)
@@ -216,7 +267,7 @@ function gradePlayer(
     if (left!.dropped) dropped = exit
     else {
       // What he fetched on the way out: his value that day, graded the same way.
-      exitValue = gradePlayer(id, exit, weeks.filter((w) => w >= exit), ctx).line.thenValue
+      exitValue = gradePlayer(id, exit, weeks, ctx).line.thenValue
       flip = { week: exit, value: exitValue }
     }
     // Sold (or cut) while hurt for less than he was dealt for: the markdown is the injury's doing.
@@ -229,6 +280,7 @@ function gradePlayer(
   let ahead = 0
   let missed = 0
   const perWeek = weeks.map((w) => {
+    if (w < from) return 0
     if (exit !== null && w >= exit) return w === exit ? exitValue : 0
     const done = w === ctx.currentWeek ? ctx.settled?.(id) : undefined
     if (w < ctx.currentWeek || done !== undefined) {
@@ -239,7 +291,10 @@ function gradePlayer(
       }
       scored += a
       games++
-      const over = Math.max(0, a - repl)
+      // He counts when he was projected to beat replacement that week, the weeks you'd
+      // have started him, and then for whatever he did, a dud included. That's the same
+      // footing as the day's value, which is his projected edge in exactly those weeks.
+      const over = proj(w) > repl ? a - repl : 0
       banked += over
       return over
     }
@@ -275,7 +330,7 @@ function exitOf(
   rosterId: number,
   all: RawTrade[],
   drops: RawTrade[],
-  seasonStart: number | null,
+  ctx: Pick<HistoryCtx, 'seasonStart' | 'kickoff'>,
 ): { week: number; dropped: boolean } | undefined {
   const when = (t: RawTrade) => t.status_updated || t.created
   const at = when(trade)
@@ -286,7 +341,8 @@ function exitOf(
   })
   const cut = later(drops).filter((t) => t.type !== 'trade' && t.drops?.[id] === rosterId)
   const first = [...sent.map((t) => ({ t, dropped: false })), ...cut.map((t) => ({ t, dropped: true }))].sort((a, b) => when(a.t) - when(b.t))[0]
-  return first ? { week: tradeWeek(first.t, seasonStart), dropped: first.dropped } : undefined
+  // If he'd already played that week when he left, the week was this roster's.
+  return first ? { week: firstWeek(first.t, id, ctx), dropped: first.dropped } : undefined
 }
 
 /**
@@ -294,10 +350,12 @@ function exitOf(
  * go, so a player flipped or dropped later stops counting for this deal when he left.
  */
 export function gradeTrade(trade: RawTrade, ctx: HistoryCtx, all: RawTrade[] = [], drops: RawTrade[] = []): TradeEval {
-  const from = Math.min(tradeWeek(trade, ctx.seasonStart), ctx.endWeek)
-  const weeks = Array.from({ length: ctx.endWeek - from + 1 }, (_, i) => from + i)
   const adds = Object.entries(trade.adds ?? {})
-  const graded = new Map(adds.map(([id, to]) => [id, gradePlayer(id, from, weeks, ctx, exitOf(trade, id, to, all, drops, ctx.seasonStart))]))
+  // Each player counts from his own next game; the deal is dated to the earliest of them.
+  const starts = new Map(adds.map(([id]) => [id, Math.min(firstWeek(trade, id, ctx), ctx.endWeek)]))
+  const from = adds.length ? Math.min(...starts.values()) : Math.min(tradeWeek(trade, ctx.seasonStart), ctx.endWeek)
+  const weeks = Array.from({ length: ctx.endWeek - from + 1 }, (_, i) => from + i)
+  const graded = new Map(adds.map(([id, to]) => [id, gradePlayer(id, starts.get(id)!, weeks, ctx, exitOf(trade, id, to, all, drops, ctx))]))
   // Whoever dropped the player in this trade is who sent him.
   const sentBy = (id: string, to: number) =>
     trade.drops?.[id] ?? (trade.roster_ids.length === 2 ? trade.roster_ids.find((r) => r !== to) : undefined)
@@ -318,6 +376,8 @@ export function gradeTrade(trade: RawTrade, ctx: HistoryCtx, all: RawTrade[] = [
     const faabValue = round1(faab * (ctx.faabValue?.(from) ?? 0))
     return {
       rosterId,
+      result: 'even' as SideResult,
+      resultThen: 'even' as SideResult,
       gets: got.map((g) => g.line).sort((a, b) => b.nowValue - a.nowValue),
       faab,
       faabValue,
@@ -332,15 +392,30 @@ export function gradeTrade(trade: RawTrade, ctx: HistoryCtx, all: RawTrade[] = [
 
   const even = Math.max(EVEN, weeks.length)
   const lopsided = Math.max(20, LOPSIDED_PER_WEEK * weeks.length)
+  // Part of this deal has no number on it: no winner can be called from the players alone.
+  const moneyMoved = (trade.waiver_budget ?? []).some((f) => f.amount > 0)
+  const ungraded: TradeEval['ungraded'] = (trade.draft_picks ?? []).length
+    ? 'picks'
+    : moneyMoved && !((ctx.faabValue?.(from) ?? 0) > 0)
+      ? 'faab'
+      : null
+  // Every side is judged on its own net (what it got minus what it gave). In a two-team
+  // deal one side's net is the other's mirrored; with three teams, two can both be ahead.
+  const standing = (net: number): SideResult => (ungraded ? 'even' : net >= even ? 'won' : net <= -even ? 'lost' : 'even')
+  for (const s of sides) {
+    s.result = standing(s.nowNet)
+    s.resultThen = standing(s.thenNet)
+  }
   const top = (key: 'thenNet' | 'nowNet') => {
-    const sorted = [...sides].sort((a, b) => b[key] - a[key])
-    const margin = sorted.length > 1 ? round1(sorted[0][key] - sorted[1][key]) : 0
-    // Two-team trades: the winner's net is the loser's, mirrored, so the gap is one side's net.
-    const lead = sides.length === 2 ? round1(sorted[0][key]) : margin
-    return { winner: lead >= even ? sorted[0].rosterId : null, margin: lead }
+    const best = [...sides].sort((a, b) => b[key] - a[key])[0]
+    const lead = best ? round1(best[key]) : 0
+    return { winner: !ungraded && best && lead >= even ? best.rosterId : null, margin: ungraded ? 0 : lead }
   }
   const then = top('thenNet')
   const now = top('nowNet')
+  // What the current winner's lead is with the injuries taken out: a fleece has to stand without them.
+  const winnerSide = sides.find((s) => s.rosterId === now.winner)
+  const sharpLead = winnerSide ? winnerSide.nowNet - winnerSide.injury : 0
   return {
     id: trade.transaction_id,
     when: trade.status_updated || trade.created,
@@ -352,17 +427,19 @@ export function gradeTrade(trade: RawTrade, ctx: HistoryCtx, all: RawTrade[] = [
     marginThen: then.margin,
     marginNow: now.margin,
     flipped: then.winner !== null && now.winner !== null && then.winner !== now.winner,
-    kind:
-      then.winner === null
+    ungraded,
+    kind: ungraded
+      ? 'ungraded'
+      : then.winner === null
         ? now.winner === null ? 'even' : 'aged'
         : now.winner === null
           ? 'fizzled'
           : then.winner !== now.winner
             ? 'flipped'
-            : Math.min(then.margin, now.margin) >= lopsided ? 'robbery' : 'held',
+            : Math.min(then.margin, now.margin, sharpLead) >= lopsided ? 'robbery' : 'held',
     // A deal one side is running away with isn't a win-win (or a lose-lose), whatever the hauls did.
     mood:
-      now.margin >= lopsided
+      ungraded || now.margin >= lopsided
         ? null
         : sides.every((s) => s.gets.length > 0 && s.haulMove >= HAUL_MOVE)
           ? 'win-win'
@@ -399,11 +476,13 @@ export interface TraderLine {
 /** Who has come out ahead across the whole season's dealing. */
 export function traderBoard(trades: TradeEval[]): TraderLine[] {
   const board = new Map<number, TraderLine>()
-  for (const t of trades)
+  for (const t of trades) {
+    // A deal with picks or unpriced FAAB in it has no verdict, so it's on nobody's record.
+    if (t.ungraded) continue
     for (const s of t.sides) {
       const line = board.get(s.rosterId) ?? { rosterId: s.rosterId, trades: 0, won: 0, nowNet: 0, thenNet: 0, injury: 0, sharp: 0, read: 0 }
       line.trades++
-      if (t.winnerNow === s.rosterId) line.won++
+      if (s.result === 'won') line.won++
       line.nowNet = round1(line.nowNet + s.nowNet)
       line.thenNet = round1(line.thenNet + s.thenNet)
       line.injury = round1(line.injury + s.injury)
@@ -411,6 +490,7 @@ export function traderBoard(trades: TradeEval[]): TraderLine[] {
       line.read = round1(line.sharp - line.thenNet)
       board.set(s.rosterId, line)
     }
+  }
   return [...board.values()].sort((a, b) => b.nowNet - a.nowNet)
 }
 
@@ -440,13 +520,13 @@ export interface TraderRank extends TraderLine {
  * or lucky. Records, fleeces and the best and worst deal come along as the evidence.
  */
 export function traderRankings(trades: TradeEval[]): TraderRank[] {
-  const tally = (winner: (t: TradeEval) => number | null, rosterId: number, mine: TradeEval[]) => ({
-    won: mine.filter((t) => winner(t) === rosterId).length,
-    lost: mine.filter((t) => winner(t) !== null && winner(t) !== rosterId).length,
-    even: mine.filter((t) => winner(t) === null).length,
-  })
+  const tally = (key: 'result' | 'resultThen', rosterId: number, mine: TradeEval[]) => {
+    const each = mine.map((t) => t.sides.find((s) => s.rosterId === rosterId)![key])
+    return { won: each.filter((r) => r === 'won').length, lost: each.filter((r) => r === 'lost').length, even: each.filter((r) => r === 'even').length }
+  }
   const out = traderBoard(trades).map((line): TraderRank => {
-    const mine = trades.filter((t) => t.sides.some((s) => s.rosterId === line.rosterId))
+    const mine = trades.filter((t) => !t.ungraded && t.sides.some((s) => s.rosterId === line.rosterId))
+    const lostIn = (t: TradeEval) => t.sides.find((s) => s.rosterId === line.rosterId)!.result === 'lost'
     const sharpIn = (t: TradeEval) => {
       const side = t.sides.find((s) => s.rosterId === line.rosterId)!
       return round1(side.nowNet - side.injury)
@@ -458,10 +538,11 @@ export function traderRankings(trades: TradeEval[]): TraderRank[] {
       rank: 0,
       perDeal,
       grade: perDeal >= 15 ? 'A' : perDeal >= 5 ? 'B' : perDeal > -5 ? 'C' : perDeal > -15 ? 'D' : 'F',
-      now: tally((t) => t.winnerNow, line.rosterId, mine),
-      day: tally((t) => t.winnerThen, line.rosterId, mine),
+      now: tally('result', line.rosterId, mine),
+      day: tally('resultThen', line.rosterId, mine),
       fleeces: mine.filter((t) => t.kind === 'robbery' && t.winnerNow === line.rosterId).length,
-      fleeced: mine.filter((t) => t.kind === 'robbery' && t.winnerNow !== line.rosterId).length,
+      // On the wrong end of a fleece: behind in it yourself, not merely another party to it.
+      fleeced: mine.filter((t) => t.kind === 'robbery' && lostIn(t)).length,
       best: byValue.length && byValue[0].value > 0 ? byValue[0] : null,
       worst: byValue.length && byValue[byValue.length - 1].value < 0 ? byValue[byValue.length - 1] : null,
     }

@@ -4,7 +4,7 @@ import { lineupAt, starterSlots } from '../lib/lineup'
 import type { LiveWeek } from '../lib/live'
 import { loadBlendFeeds } from '../lib/market'
 import {
-  hashSeed, mergePower, playoffRounds, powerRankings, replacementLevels, toTables,
+  hashSeed, mergePower, playoffRounds, powerRankings, replacementLevels, scoreSd, toTables,
   type PowerInput, type PowerResult, type TeamPower,
 } from '../lib/power'
 import type { PowerJob } from '../lib/power.worker'
@@ -81,7 +81,11 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
   const [tab, setTab] = useState<'power' | 'outlook'>('power')
 
   const playoffs = useMemo(() => playoffWeeks(league.settings), [league.settings])
-  const weeks = useMemo(() => range(currentWeek, Math.max(currentWeek, playoffs.end)), [currentWeek, playoffs.end])
+  // Sleeper posts a week's results (records, points for) a little before it moves on to the
+  // next week. Once it has, the week is in the standings already and isn't played again here.
+  const scored = Number(league.settings.last_scored_leg) || 0
+  const firstWeek = scored >= currentWeek ? currentWeek + 1 : currentWeek
+  const weeks = useMemo(() => range(firstWeek, Math.max(firstWeek, playoffs.end)), [firstWeek, playoffs.end])
 
   useEffect(() => {
     let live = true
@@ -111,16 +115,31 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
         const slots = starterSlots(league.roster_positions)
         const bestBall = league.settings.best_ball === 1
         const kickedOff = (id: string) => (scorer.live(id)?.state ?? 'pre') !== 'pre'
-        // This week: what each team's locked starters have on the board, and the slots it can still fill.
+        // This week: what each team's locked starters have on the board, what the ones still
+        // on the field are expected to add (and how wide that is), and the slots it can still fill.
+        const liveWeekNow = scorer.liveWeek !== null && weeks.includes(currentWeek)
         const banked: Record<number, number> = {}
         const openSlots: Record<number, string[]> = {}
-        if (scorer.liveWeek !== null && !bestBall)
+        const inPlay: Record<number, { mean: number; sd: number }[]> = {}
+        if (liveWeekNow && !bestBall)
           for (const t of teams) {
             const lu = lineupAt(t.active, currentWeek, { slots, points: scorer.points, positionsOf, lock: weekLock(scorer, t) })
             const locked = lu.slots.filter((s) => s.playerId && kickedOff(s.playerId))
-            banked[t.rosterId] = locked.reduce((sum, s) => sum + s.points, 0)
+            banked[t.rosterId] = 0
+            inPlay[t.rosterId] = []
+            for (const s of locked) {
+              const lv = scorer.live(s.playerId!)!
+              // Still to come: the gap between where he stands and where he's on pace to finish.
+              const toCome = lv.state === 'live' ? Math.max(0, s.points - lv.actual) : 0
+              banked[t.rosterId] += s.points - toCome
+              if (toCome > 0) inPlay[t.rosterId].push({ mean: toCome, sd: scoreSd(lv.proj, posOf(s.playerId!)) * Math.sqrt(lv.game.left) })
+            }
             openSlots[t.rosterId] = lu.slots.filter((s) => !locked.includes(s)).map((s) => s.slot)
           }
+        // Best ball has no locks, but a game that's been played is a fact: pin it.
+        const fixed: Record<string, number> = {}
+        if (liveWeekNow && bestBall)
+          for (const id of teams.flatMap((t) => [...t.active, ...t.reserve])) if (kickedOff(id)) fixed[id] = scorer.points(id, currentWeek)
         // A streamer has to have a game left to play.
         const available: typeof scorer.points = (id, w) => (w === scorer.liveWeek && kickedOff(id) ? 0 : scorer.points(id, w))
         const rostered = new Set(teams.flatMap((t) => [...t.active, ...t.reserve, ...t.taxi]))
@@ -142,10 +161,11 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
           playoffRounds: playoffRounds(league.settings),
           medianGame: league.settings.league_average_match === 1,
           bestBall,
-          live:
-            scorer.liveWeek !== null && !bestBall
-              ? { week: currentWeek, banked, open: openSlots, started: teams.flatMap((t) => [...t.active, ...t.reserve]).filter(kickedOff) }
-              : null,
+          live: !liveWeekNow
+            ? null
+            : bestBall
+              ? { week: currentWeek, banked: {}, open: {}, started: [], fixed }
+              : { week: currentWeek, banked, open: openSlots, inPlay, started: teams.flatMap((t) => [...t.active, ...t.reserve]).filter(kickedOff) },
           sims: FIRST_SIMS,
           seed: hashSeed(league.league_id),
         }

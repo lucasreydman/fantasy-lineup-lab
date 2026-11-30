@@ -82,6 +82,25 @@ export async function loadLive(season: string, week: number): Promise<LiveWeek> 
   return buildLive(season, week, games, rows)
 }
 
+/**
+ * When every team kicked off in each of these weeks: week -> team -> ms. All or nothing,
+ * so a caller never mixes exact kickoffs for some weeks with a guess for others.
+ */
+export async function getKickoffs(season: string, weeks: number[]): Promise<Map<number, Map<string, number>>> {
+  const all = await Promise.all(weeks.map((w) => getJson<LiveSnapshot>(`/api/live?season=${season}&week=${w}`)))
+  return new Map(
+    weeks.map((w, i) => {
+      const byTeam = new Map<string, number>()
+      for (const g of all[i].games) {
+        if (!g.kickoff) continue
+        byTeam.set(g.home, g.kickoff)
+        byTeam.set(g.away, g.kickoff)
+      }
+      return [w, byTeam]
+    }),
+  )
+}
+
 /** The game a player's week belongs to: where his stat line came from, else his current team. */
 export function gameFor(live: LiveWeek, id: string, team: string | null | undefined): LiveGame | null {
   return live.games.get(live.statTeam.get(id) ?? team ?? '') ?? live.games.get(team ?? '') ?? null
