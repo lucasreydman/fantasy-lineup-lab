@@ -1,5 +1,7 @@
 import { blendPlayer, type BlendCtx, type BlendResult } from './blend'
-import type { Player, PlayerProjections } from './types'
+import { gameFor, type GameState, type LiveGame, type LiveWeek } from './live'
+import type { WeekLock } from './lineup'
+import type { Player, PlayerProjections, Team } from './types'
 
 /**
  * Score a stat line with a league's scoring settings. Sleeper projection stat
@@ -22,10 +24,37 @@ export type PointsFn = (playerId: string, week: number) => number
 
 export type ProjectionMode = 'sleeper' | 'lab'
 
+/** Where a player's current week stands. */
+export interface PlayerLive {
+  state: GameState
+  game: LiveGame
+  /** Points scored so far. */
+  actual: number
+  /** What he was projected for before kickoff. */
+  proj: number
+  /** Points still expected from the part of the game left to play. */
+  ahead: number
+  /** Where the week is expected to end: scored so far plus what's still to come. */
+  total: number
+}
+
 export interface Scorer {
+  /**
+   * A player's points for a week. For the week in progress that's live: the projection
+   * until kickoff, points so far plus the projection for the time left during the game,
+   * and the actual score once it's final.
+   */
   points: PointsFn
+  /** The pre-game projection, whatever has happened since. */
+  proj: PointsFn
+  /** Points still to come: the same as `points`, minus whatever is already on the board this week. */
+  ahead: PointsFn
   /** Blend breakdown for one player-week; null in Sleeper mode. */
   detail: (playerId: string, week: number) => BlendResult | null
+  /** The current week for a player whose team plays in it; null without live data or on a bye. */
+  live: (playerId: string) => PlayerLive | null
+  /** The week `live` describes, if there is one. */
+  liveWeek: number | null
 }
 
 export function makeScorer(
@@ -46,8 +75,66 @@ export function makeScorer(
     }
     return r
   }
+  const points: PointsFn = (id, week) => detail(id, week).points
   return {
-    points: (id, week) => detail(id, week).points,
+    points,
+    proj: points,
+    ahead: points,
     detail: (id, week) => (blend ? detail(id, week) : null),
+    live: () => null,
+    liveWeek: null,
+  }
+}
+
+/**
+ * A team's lock for the week in progress: who's already kicked off, and the lineup they
+ * were set in. None in best ball, where the best lineup is picked after the fact.
+ */
+export function weekLock(scorer: Scorer, team: Team, bestBall = false): WeekLock | null {
+  if (scorer.liveWeek === null || bestBall) return null
+  return { week: scorer.liveWeek, set: team.starters ?? [], started: (id) => (scorer.live(id)?.state ?? 'pre') !== 'pre' }
+}
+
+const r2 = (x: number) => Math.round(x * 100) / 100
+
+/**
+ * Lay the week in progress over a scorer. Before kickoff nothing changes. During a game a
+ * player has what he's scored plus his projection for the share of the game left; at the
+ * final whistle he has what he scored, and a player who never got on the field has zero.
+ * A defense starts with its shutout points and gives them back, so its live number leans
+ * from the projection to the scoreboard as the clock runs instead of adding the two.
+ */
+export function withLive(
+  base: Scorer,
+  live: LiveWeek | null | undefined,
+  players: Map<string, Player>,
+  scoring: Record<string, number>,
+): Scorer {
+  if (!live) return base
+  const cache = new Map<string, PlayerLive | null>()
+  const at = (id: string): PlayerLive | null => {
+    let hit = cache.get(id)
+    if (hit !== undefined) return hit
+    const p = players.get(id)
+    const game = gameFor(live, id, p?.team ?? (p?.pos === 'DEF' ? id : null))
+    if (!game) hit = null
+    else {
+      const proj = base.proj(id, live.week)
+      const line = live.stats.get(id)
+      const actual = game.state === 'pre' || !line ? 0 : scoreStats(line, scoring)
+      const left = game.state === 'pre' ? 1 : game.state === 'final' ? 0 : game.left
+      const ahead = r2(proj * left)
+      const total = game.state === 'pre' ? proj : p?.pos === 'DEF' ? r2(actual * (1 - left) + proj * left) : r2(actual + ahead)
+      hit = { state: game.state, game, actual, proj, ahead, total }
+    }
+    cache.set(id, hit)
+    return hit
+  }
+  return {
+    ...base,
+    points: (id, week) => (week === live.week ? (at(id)?.total ?? base.points(id, week)) : base.points(id, week)),
+    ahead: (id, week) => (week === live.week ? (at(id)?.ahead ?? base.points(id, week)) : base.points(id, week)),
+    live: at,
+    liveWeek: live.week,
   }
 }

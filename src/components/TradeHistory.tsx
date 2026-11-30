@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   faabRate, gradeTrade, KIND_LABEL, replacementByPosition, splitReversed, tradeWeek, traderBoard, traderRankings,
   type HistoryCtx, type TradeEval, type TradeKind, type TradeSide,
 } from '../lib/history'
 import { starterSlots } from '../lib/lineup'
+import { gameFor, type LiveWeek } from '../lib/live'
 import { scoreStats } from '../lib/scoring'
 import { playoffWeeks } from '../lib/season'
 import {
@@ -23,6 +24,10 @@ interface Props {
   /** First day of Week 1 (YYYY-MM-DD), when Sleeper gave it. */
   seasonStart?: string
   meRosterId: number
+  /** The week in progress: game states and stat lines so far. */
+  live?: LiveWeek | null
+  /** Changes when the slow feeds (projections, new trades) should be fetched again. */
+  refresh?: number
 }
 
 interface Loaded {
@@ -98,7 +103,15 @@ const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a +
 const SIDE_COLOR = ['var(--color-teal)', 'var(--color-wr)', 'var(--color-te)', 'var(--color-k)']
 const dateFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 
-export function TradeHistory({ league, teams, players, currentWeek, seasonStart, meRosterId }: Props) {
+export function TradeHistory({ league, teams, players, currentWeek, seasonStart, meRosterId, live: liveWeek, refresh = 0 }: Props) {
+  // Trades are graded again when a game goes final (and on the slow beat): a finished
+  // game this week counts as points scored, not as a projection.
+  const liveRef = useRef(liveWeek)
+  useEffect(() => {
+    liveRef.current = liveWeek
+  }, [liveWeek])
+  const finals = liveWeek?.finals ?? 0
+  const gradedOnce = useRef(false)
   const [data, setData] = useState<Loaded | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -152,6 +165,13 @@ export function TradeHistory({ league, teams, players, currentWeek, seasonStart,
           const line = stats.get(id)?.[w]
           return line ? scoreStats(line, scoring) : null
         },
+        settled: (id) => {
+          const now = liveRef.current
+          if (!now || now.week !== currentWeek || now.season !== league.season) return undefined
+          if (gameFor(now, id, players.get(id)?.team)?.state !== 'final') return undefined
+          const line = now.stats.get(id)
+          return line && (line.gp ?? 0) > 0 ? scoreStats(line, scoring) : null
+        },
         replacement: replacementByPosition(rates, starterSlots(league.roster_positions), teams.length),
         posOf,
         seasonStart: seasonStart ? Date.parse(`${seasonStart}T00:00:00Z`) : null,
@@ -181,13 +201,18 @@ export function TradeHistory({ league, teams, players, currentWeek, seasonStart,
         faab: { rate, claims: results.length, spent: results.reduce((s, r) => s + r.bid, 0) },
       }
     })().then(
-      (loaded) => live && setData(loaded),
-      (e: Error) => live && setError(e.message || 'Could not load trades'),
+      (loaded) => {
+        if (!live) return
+        gradedOnce.current = true
+        setData(loaded)
+      },
+      // A re-grade that fails leaves the trades on screen alone.
+      (e: Error) => live && !gradedOnce.current && setError(e.message || 'Could not load trades'),
     )
     return () => {
       live = false
     }
-  }, [league, teams, players, currentWeek, endWeek, seasonStart, attempt])
+  }, [league, teams, players, currentWeek, endWeek, seasonStart, attempt, finals, refresh])
 
   const trades = data?.trades
   const board = useMemo(() => traderBoard(trades ?? []), [trades])

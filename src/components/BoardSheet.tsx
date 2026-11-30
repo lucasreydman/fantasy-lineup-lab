@@ -23,7 +23,7 @@ export function BoardSheet({
 }) {
   const proj = board.projections.get(id)
   const flags = useMemo(
-    () => playerFlags(players.get(id), { currentWeek, rosWeeks, points: board.scorer.points, proj }),
+    () => playerFlags(players.get(id), { currentWeek, rosWeeks, points: board.scorer.proj, proj }),
     [players, id, currentWeek, rosWeeks, board.scorer, proj],
   )
   const opp = opponentOf(proj, currentWeek)
@@ -36,6 +36,7 @@ export function BoardSheet({
       opponent={opp === 'BYE' ? '· Bye' : opp ? `· ${opp}` : ''}
       points={board.scorer.points(id, currentWeek)}
       blend={board.scorer.detail(id, currentWeek)}
+      live={board.scorer.live(id)}
       onClose={onClose}
     />
   )

@@ -1,4 +1,4 @@
-import { optimizeLineup, type Lineup } from './lineup'
+import { lineupAt, type Lineup, type WeekLock } from './lineup'
 import type { PointsFn } from './scoring'
 import type { Team } from './types'
 import { rankPickups, type Pickup } from './waivers'
@@ -9,6 +9,8 @@ export interface EvalContext {
   weeks: number[]
   points: PointsFn
   positionsOf: (id: string) => string[]
+  /** The week in progress for this team: players whose games have kicked off are locked. */
+  lock?: WeekLock | null
 }
 
 export interface WeekResult {
@@ -93,10 +95,7 @@ export interface TeamEval {
 }
 
 function lineupFor(ids: string[], week: number, ctx: EvalContext): Lineup {
-  return optimizeLineup(
-    ctx.slots,
-    ids.map((id) => ({ id, positions: ctx.positionsOf(id), points: ctx.points(id, week) })),
-  )
+  return lineupAt(ids, week, ctx)
 }
 
 function horizonTotal(ids: string[], ctx: EvalContext): number {

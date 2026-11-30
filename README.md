@@ -9,7 +9,7 @@ Live: https://fantasy-lineup-lab.vercel.app · installable as an app (PWA) on iP
 ```
 npm install
 npm run dev      # app + /api functions on one dev server
-npm test         # lineup solver, trade evaluation, roster automation, projections, pickups, rankings, trade grades
+npm test         # lineup solver, trade evaluation, roster automation, projections, live scoring and locks, pickups, rankings, trade grades
 npm run build
 ```
 
@@ -28,6 +28,15 @@ Deploys to Vercel as-is (pushes to `main` deploy automatically): `api/*.ts` are 
   Before and after the trade are played out the same way, so a return you'd get anyway isn't credited to the trade, and trading away a player on IR costs every week he'd have started.
   Every automatic move is tagged and reversible (Keep, Remove pickup, Keep on IR), and you can make your own (Drop, Move to IR, Add, Activate).
 - **Pickups** (`src/lib/waivers.ts`): ranked by what each adds to the optimal lineups. Positionally aware by construction, plus hard caps (no third QB in a one-QB league, no third TE, no second K/DEF) and depth targets that favor the thinnest position.
+
+## Live
+
+The week in progress is live everywhere (`src/lib/live.ts`, layered onto the projections in `src/lib/scoring.ts`):
+
+- **Before kickoff** a player is his projection. **During the game** he's the points he has plus his projection for the share of the game left (a defense leans from its projection to the scoreboard instead, since it starts with its shutout points and gives them back). **At the final whistle** he's what he scored, and a player who never got on the field is zero.
+- **Locks** (`lineupAt` in `src/lib/lineup.ts`): once a player's game kicks off he's locked where his manager had him. A locked starter keeps his slot and his points on the team that started him, even if he's traded afterwards; a player who played from the bench can't be started; a player traded for after his game can't be started by his new team this week. Only the open slots are optimized, from players yet to play. Best-ball leagues have no locks.
+- **What follows from it**: My team shows the score so far, the pace, and a win chance that tightens as games finish. The trade lab values this week by what can still change. Rest-of-season player values and waiver targets count only games still to be played. Season averages, power rankings (playoff and title odds) and trade history take a game in the moment it goes final.
+- **How often**: scores and game clocks every 30 seconds while a game is on, waking at the next kickoff otherwise; rosters and the lineups set in Sleeper every minute during games and every five otherwise (Sleeper itself serves rosters up to five minutes behind); projections, sportsbook lines, injury tags and the NFL week every ten minutes. Polling stops while the tab is hidden and catches up the moment it's back.
 
 ## My team
 
@@ -100,6 +109,7 @@ The market feeds come from this app's own functions, no keys needed:
 
 - `GET /api/market`: game lines (Pinnacle, ESPN backup), consensus props, ESPN projections for the week being priced (5–10 min cache).
 - `GET /api/dvp`: stat totals allowed per defense × position, this season and last (hourly).
+- `GET /api/live?season=&week=`: every game of the week as it stands (not started, quarter and clock, or final) from ESPN's scoreboard (10 second cache). If it can't be reached the app falls back to Sleeper's schedule, which knows started and finished but not the clock.
 
 ## Phones
 

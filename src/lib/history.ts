@@ -35,6 +35,11 @@ export interface HistoryCtx {
   projected: (id: string, week: number) => number | null
   /** Points actually scored; null = didn't play. */
   actual: (id: string, week: number) => number | null
+  /**
+   * The current week, for a player whose game is already over: what he scored (null =
+   * didn't play). undefined while his game is still to come or in progress.
+   */
+  settled?: (id: string) => number | null | undefined
   /** Replacement level, points a week, at a position. */
   replacement: (pos: string) => number
   posOf: (id: string) => string
@@ -225,8 +230,9 @@ function gradePlayer(
   let missed = 0
   const perWeek = weeks.map((w) => {
     if (exit !== null && w >= exit) return w === exit ? exitValue : 0
-    if (w < ctx.currentWeek) {
-      const a = ctx.actual(id, w)
+    const done = w === ctx.currentWeek ? ctx.settled?.(id) : undefined
+    if (w < ctx.currentWeek || done !== undefined) {
+      const a = done !== undefined ? done : ctx.actual(id, w)
       if (a === null) {
         if (expected.has(w)) missed++
         return 0

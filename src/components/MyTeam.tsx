@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { playerFlags, type Flag } from '../lib/flags'
-import { optimizeLineup, rosterLimit, starterSlots, type Lineup } from '../lib/lineup'
+import { lineupAt, rosterLimit, starterSlots, type Lineup } from '../lib/lineup'
+import { gameLabel, type LiveWeek } from '../lib/live'
 import { edgeReliability, rankPlayers, returnDiscount } from '../lib/playerRanks'
 import { positionDepth, scoreSd } from '../lib/power'
-import type { ProjectionMode } from '../lib/scoring'
+import { weekLock, type ProjectionMode } from '../lib/scoring'
 import { playoffWeeks } from '../lib/season'
 import { getPairings } from '../lib/sleeper'
 import type { League, Player, Team } from '../lib/types'
@@ -24,9 +25,15 @@ interface Props {
   mode: ProjectionMode
   onMode: (m: ProjectionMode) => void
   onNavigate: (view: 'trade' | 'players' | 'power') => void
+  /** The week in progress: game states and stat lines so far. */
+  live?: LiveWeek | null
+  /** Changes when the slow feeds (projections, lines) should be fetched again. */
+  refresh?: number
 }
 
 const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
+/** Never 100% or 0% while there's football left to play. */
+const winPctLabel = (p: number) => (p >= 0.995 ? '>99%' : p < 0.005 ? '<1%' : `${Math.round(p * 100)}%`)
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`
 const rankOf = (values: number[], i: number) => 1 + values.filter((v) => v > values[i] + 1e-9).length
 
@@ -37,7 +44,7 @@ function phi(x: number) {
   return 0.5 * (1 + (x < 0 ? -erf : erf))
 }
 
-export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, onMode, onNavigate }: Props) {
+export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, onMode, onNavigate, live, refresh }: Props) {
   const [teamId, setTeamId] = useState(meRosterId)
   const [pairings, setPairings] = useState<[number, number][]>([])
   const [card, setCard] = useState<string | null>(null)
@@ -45,8 +52,9 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
 
   const lastWeek = Math.max(currentWeek, playoffWeeks(league.settings).end)
   const rosWeeks = useMemo(() => range(currentWeek, lastWeek), [currentWeek, lastWeek])
-  const { board, error, retry } = useLeagueBoard(league, players, currentWeek, lastWeek, mode)
+  const { board, error, retry } = useLeagueBoard(league, players, currentWeek, lastWeek, mode, live, refresh)
   const slots = useMemo(() => starterSlots(league.roster_positions), [league.roster_positions])
+  const bestBall = league.settings.best_ball === 1
 
   useEffect(() => {
     let live = true
@@ -65,10 +73,12 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
   // League-wide numbers: every team's best lineup each week, position strength, and player ranks.
   const leagueView = useMemo(() => {
     if (!board) return null
-    const points = board.scorer.points
+    const { points, proj, ahead } = board.scorer
     const posOf = (id: string) => players.get(id)?.pos ?? '?'
-    const lineup = (t: Team, w: number) =>
-      optimizeLineup(slots, t.active.map((id) => ({ id, positions: players.get(id)?.positions ?? [], points: points(id, w) })))
+    const positionsOf = (id: string) => players.get(id)?.positions ?? []
+    // This week a player whose game has kicked off is locked where his manager had him.
+    const lockOf = (t: Team) => weekLock(board.scorer, t, bestBall)
+    const lineup = (t: Team, w: number) => lineupAt(t.active, w, { slots, points, positionsOf, lock: lockOf(t) })
     const thisWeek = teams.map((t) => lineup(t, currentWeek))
     const rosAvg = teams.map((t) => rosWeeks.reduce((sum, w) => sum + lineup(t, w).total, 0) / rosWeeks.length)
     const depth = positionDepth(slots)
@@ -91,13 +101,14 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       slots,
       weeks: rosWeeks,
       ids: [...board.projections.keys()].filter((id) => players.get(id)?.team || owned.has(id)),
-      points,
+      // Value is what a player still has to give: a game already played isn't part of it.
+      points: ahead,
       posOf,
       reliability: edgeReliability(currentWeek),
-      discount: returnDiscount(rosWeeks, points, (id) => points(id, currentWeek) <= 0 && opponentOf(board.projections.get(id), currentWeek) !== 'BYE', (id) => board.actual.get(id)?.last ?? null),
+      discount: returnDiscount(rosWeeks, proj, (id) => proj(id, currentWeek) <= 0 && opponentOf(board.projections.get(id), currentWeek) !== 'BYE', (id) => board.actual.get(id)?.last ?? null),
     })
-    return { thisWeek, rosAvg, strength, ranks, owned, posOf }
-  }, [board, players, slots, teams, currentWeek, rosWeeks])
+    return { thisWeek, rosAvg, strength, ranks, owned, posOf, positionsOf, lockOf }
+  }, [board, players, slots, teams, currentWeek, rosWeeks, bestBall])
 
   const mine = useMemo(() => {
     if (!board || !leagueView) return null
@@ -105,9 +116,9 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
     const i = teams.indexOf(team)
     const lineup = leagueView.thisWeek[i]
     const flagsOf = (id: string): Flag[] =>
-      playerFlags(players.get(id), { currentWeek, rosWeeks, points, proj: board.projections.get(id) })
+      playerFlags(players.get(id), { currentWeek, rosWeeks, points: board.scorer.proj, proj: board.projections.get(id) })
 
-    // The lineup set in Sleeper against the best one on these projections.
+    // The lineup set in Sleeper against the best one still possible: locked starters are in both.
     const set = (team.starters ?? []).filter((id) => id !== '0' && team.active.includes(id))
     const best = lineup.slots.flatMap((s) => (s.playerId ? [s.playerId] : []))
     const setTotal = set.reduce((sum, id) => sum + points(id, currentWeek), 0)
@@ -115,6 +126,32 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       set.length > 0
         ? { gain: lineup.total - setTotal, start: best.filter((id) => !set.includes(id)), sit: set.filter((id) => !best.includes(id)) }
         : null
+
+    // Where the week stands: points on the board, starters still to play, and how wide the rest can swing.
+    const standing = (lu: Lineup) => {
+      let scored = 0
+      let variance = 0
+      let toPlay = 0
+      let playing = 0
+      for (const s of lu.slots) {
+        if (!s.playerId) continue
+        const lv = board.scorer.live(s.playerId)
+        const pos = leagueView.posOf(s.playerId)
+        if (!lv || lv.state === 'pre') {
+          variance += scoreSd(s.points, pos) ** 2
+          if (s.points > 0) toPlay++
+          continue
+        }
+        scored += lv.actual
+        if (lv.state === 'live') {
+          playing++
+          // The spread of a full game, shrunk to the share of it still to play.
+          variance += scoreSd(lv.proj, pos) ** 2 * lv.game.left
+        }
+      }
+      return { scored, variance, toPlay, playing, started: lu.slots.some((s) => s.playerId && (board.scorer.live(s.playerId)?.state ?? 'pre') !== 'pre') }
+    }
+    const now = standing(lineup)
 
     const alerts = [...best, ...lineup.bench, ...team.reserve]
       .map((id) => ({ id, starting: best.includes(id), flags: flagsOf(id).filter((f) => f.level !== 'info') }))
@@ -125,33 +162,39 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
     const pickups = suggestMoves(
       team.active,
       candidates,
-      { slots, limit: rosterLimit(league.roster_positions), weeks: rosWeeks, points, positionsOf: (id) => players.get(id)?.positions ?? [] },
+      { slots, limit: rosterLimit(league.roster_positions), weeks: rosWeeks, points, positionsOf: leagueView.positionsOf, lock: leagueView.lockOf(team) },
       leagueView.posOf,
       5,
     )
 
     const pair = pairings.find((p) => p.includes(team.rosterId))
     const oppIdx = pair ? teams.findIndex((t) => t.rosterId === pair.find((id) => id !== team.rosterId)) : -1
-    const variance = (lu: Lineup) =>
-      lu.slots.reduce((sum, s) => sum + (s.playerId ? scoreSd(s.points, leagueView.posOf(s.playerId)) ** 2 : 0), 0)
+    const oppNow = oppIdx >= 0 ? standing(leagueView.thisWeek[oppIdx]) : null
     const opp =
-      oppIdx >= 0
-        ? {
-            team: teams[oppIdx],
-            total: leagueView.thisWeek[oppIdx].total,
-            winPct: phi((lineup.total - leagueView.thisWeek[oppIdx].total) / Math.sqrt(variance(lineup) + variance(leagueView.thisWeek[oppIdx]) || 1)),
-          }
+      oppIdx >= 0 && oppNow
+        ? (() => {
+            const gap = lineup.total - leagueView.thisWeek[oppIdx].total
+            const spread = Math.sqrt(now.variance + oppNow.variance)
+            return {
+              team: teams[oppIdx],
+              total: leagueView.thisWeek[oppIdx].total,
+              now: oppNow,
+              // Nothing left to play on either side: the result is in.
+              winPct: spread > 0.01 ? phi(gap / spread) : gap > 0 ? 1 : gap < 0 ? 0 : 0.5,
+              over: spread <= 0.01 && (now.started || oppNow.started),
+            }
+          })()
         : null
 
-    const standing = [...teams].sort(
+    const table = [...teams].sort(
       (a, b) => b.record.wins + b.record.ties / 2 - (a.record.wins + a.record.ties / 2) || b.record.pf - a.record.pf,
     )
     return {
-      lineup, check, alerts, pickups, opp,
+      lineup, check, alerts, pickups, opp, now,
       weekRank: rankOf(leagueView.thisWeek.map((l) => l.total), i),
       rosAvg: leagueView.rosAvg[i],
       rosRank: rankOf(leagueView.rosAvg, i),
-      standing: standing.indexOf(team) + 1,
+      standing: table.indexOf(team) + 1,
       strength: Object.entries(leagueView.strength).map(([pos, values]) => ({
         pos, value: values[i], rank: rankOf(values, i), best: Math.max(...values), avg: values.reduce((s, x) => s + x, 0) / values.length,
       })),
@@ -177,6 +220,10 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
   const n = teams.length
   const rankTone = (rank: number) => (rank <= Math.max(1, Math.round(n / 3)) ? 'text-up' : rank > n - Math.max(1, Math.round(n / 3)) ? 'text-te' : 'text-ink')
   const playedThisSeason = team.record.wins + team.record.losses + team.record.ties > 0
+  // Every starter's game is over: the number on the board is the week's score.
+  const weekDone = mine.now.started && mine.now.toPlay === 0 && mine.now.playing === 0
+  const leftNote = (s: { toPlay: number; playing: number }) =>
+    [s.playing ? `${s.playing} playing now` : '', s.toPlay ? `${s.toPlay} still to play` : ''].filter(Boolean).join(', ') || 'everyone has played'
 
   const row = (id: string, slot: string) => {
     const p = players.get(id)
@@ -184,6 +231,8 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
     const pts = board.scorer.points(id, currentWeek)
     const opp = opponentOf(board.projections.get(id), currentWeek)
     const r = leagueView.ranks.byId.get(id)
+    const lv = board.scorer.live(id)
+    const when = lv ? gameLabel(lv.game) : ''
     return (
       <button
         key={id}
@@ -201,6 +250,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
           <span className="block truncate text-[11px] text-muted">
             <PosText pos={pos} /> {p?.team ?? 'FA'}
             {opp && <span className="text-faint"> · {opp === 'BYE' ? 'bye' : opp}</span>}
+            {when && <span className={lv?.state === 'live' ? 'font-semibold text-up' : 'text-faint'}> · {when}</span>}
           </span>
         </span>
         <span className="md:hidden">{r && <GradeStack pos={r.pos} grade={r.grade} shade={r.shade} posRank={r.posRank} />}</span>
@@ -216,9 +266,23 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
         <span className="tabular hidden text-right text-[11.5px] text-muted md:block" title="Points over replacement, rest of season">
           {r ? signed(r.vor, 1) : '–'}
         </span>
-        <span className="tabular text-right text-[14px] font-semibold" style={{ color: tierColor(pos, pts, opp === 'BYE') }}>
-          {fmt1(pts)}
-        </span>
+        {lv?.state === 'live' ? (
+          // Mid-game: what he has, over where he's headed.
+          <span className="tabular text-right leading-tight">
+            <span className="block text-[14px] font-semibold">{fmt1(lv.actual)}</span>
+            <span className="block text-[10.5px] text-faint" title="Projected finish: points so far plus the projection for the time left">
+              proj {fmt1(pts)}
+            </span>
+          </span>
+        ) : (
+          <span
+            className="tabular text-right text-[14px] font-semibold"
+            style={{ color: lv?.state === 'final' ? 'var(--color-ink)' : tierColor(pos, pts, opp === 'BYE') }}
+            title={lv?.state === 'final' ? `Final. Projected ${fmt1(lv.proj)}` : undefined}
+          >
+            {fmt1(pts)}
+          </span>
+        )}
       </button>
     )
   }
@@ -264,7 +328,19 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       </div>
 
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-        <Tile label={`Week ${currentWeek} projection`} value={fmt1(mine.lineup.total)} note={`${ordinal(mine.weekRank)} of ${n} this week`} tone={rankTone(mine.weekRank)} />
+        {!mine.now.started ? (
+          <Tile label={`Week ${currentWeek} projection`} value={fmt1(mine.lineup.total)} note={`${ordinal(mine.weekRank)} of ${n} this week`} tone={rankTone(mine.weekRank)} />
+        ) : weekDone ? (
+          <Tile label={`Week ${currentWeek} final`} value={fmt1(mine.now.scored)} note={`${ordinal(mine.weekRank)} of ${n} this week`} tone={rankTone(mine.weekRank)} />
+        ) : (
+          <Tile
+            label={`Week ${currentWeek} so far`}
+            value={fmt1(mine.now.scored)}
+            unit={`on pace for ${fmt1(mine.lineup.total)}`}
+            note={`${leftNote(mine.now)} · ${ordinal(mine.weekRank)} of ${n} on pace`}
+            tone={rankTone(mine.weekRank)}
+          />
+        )}
         <Tile
           label="Rest of season"
           value={fmt1(mine.rosAvg)}
@@ -274,9 +350,17 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
         />
         <Tile
           label={mine.opp ? `vs ${mine.opp.team.name}` : 'This week'}
-          value={mine.opp ? `${Math.round(mine.opp.winPct * 100)}%` : '–'}
-          unit={mine.opp ? 'to win' : undefined}
-          note={mine.opp ? `${fmt1(mine.lineup.total)} to ${fmt1(mine.opp.total)} projected` : 'No matchup on the schedule'}
+          value={!mine.opp ? '–' : mine.opp.over ? (mine.opp.winPct > 0.5 ? 'Won' : mine.opp.winPct < 0.5 ? 'Lost' : 'Tied') : winPctLabel(mine.opp.winPct)}
+          unit={mine.opp && !mine.opp.over ? 'to win' : undefined}
+          note={
+            !mine.opp
+              ? 'No matchup on the schedule'
+              : mine.opp.over
+                ? `${fmt1(mine.now.scored)} to ${fmt1(mine.opp.now.scored)}`
+                : mine.now.started || mine.opp.now.started
+                  ? `${fmt1(mine.now.scored)} to ${fmt1(mine.opp.now.scored)} now · ${fmt1(mine.lineup.total)} to ${fmt1(mine.opp.total)} on pace`
+                  : `${fmt1(mine.lineup.total)} to ${fmt1(mine.opp.total)} projected`
+          }
           tone={mine.opp ? (mine.opp.winPct >= 0.55 ? 'text-up' : mine.opp.winPct <= 0.45 ? 'text-te' : 'text-ink') : 'text-muted'}
         />
         <Tile
@@ -297,8 +381,13 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         <div className="space-y-4">
           <Card
-            title={`Best lineup · Week ${currentWeek}`}
-            aside={<span className="tabular text-[15px] font-bold">{fmt1(mine.lineup.total)}</span>}
+            title={`${weekDone ? 'Lineup' : 'Best lineup'} · Week ${currentWeek}`}
+            aside={
+              <span className="tabular text-[15px] font-bold">
+                {mine.now.started && !weekDone && <span className="mr-2 text-[11.5px] font-medium text-muted">{fmt1(mine.now.scored)} so far ·</span>}
+                {fmt1(mine.lineup.total)}
+              </span>
+            }
           >
             {mine.check && mine.check.gain > 0.05 && (
               <div className="border-b border-warn/30 bg-warn/[0.07] px-4 py-2.5 text-[12.5px] leading-relaxed text-warn">

@@ -9,12 +9,14 @@ import { Setup } from './components/Setup'
 import { TradeHistory } from './components/TradeHistory'
 import { Spinner, TeamAvatar } from './components/ui'
 import { buildDemo, DEMO_ID } from './lib/demo'
+import { gameLabel, useLive, type LiveWeek } from './lib/live'
 import { buildTeams, getLeague, getLeagueUsers, getPlayers, getRosters, getState, leagueAvatar, scoringLabel, withLiveInjuries } from './lib/sleeper'
 import type { ProjectionMode } from './lib/scoring'
-import type { League, NflState, Player, Team } from './lib/types'
+import type { League, LeagueUser, NflState, Player, Team } from './lib/types'
 
 interface Loaded {
   league: League
+  users: LeagueUser[]
   teams: Team[]
   players: Map<string, Player>
   currentWeek: number
@@ -115,7 +117,7 @@ export default function App() {
         }
         labState.current = initial
         setMode(params.mode ?? (safeGet(MODE_KEY) === 'sleeper' ? 'sleeper' : 'lab'))
-        setLoaded({ league, teams, players, currentWeek, initial })
+        setLoaded({ league, users, teams, players, currentWeek, initial })
         setLeagueParam(leagueId)
       } catch (e) {
         setError((e as Error).message)
@@ -132,6 +134,98 @@ export default function App() {
     const id = readParams().league
     if (state && id && !loaded) open(id, null)
   }, [state, open, loaded])
+
+  // ── keeping it current ────────────────────────────────────────────────────
+  // Three beats while a league is open: the week in progress (scores and game clocks,
+  // every 30 seconds with a game on), the rosters and lineups set in Sleeper (every
+  // minute with a game on, otherwise every five), and the slow feeds (projections,
+  // sportsbook lines, injury tags, the NFL week itself) every ten minutes.
+  const leagueId = loaded?.league.league_id ?? null
+  const liveSeason = loaded && state && loaded.league.season === state.season && state.season_type === 'regular' ? state.season : null
+  const live = useLive(liveSeason, loaded?.currentWeek ?? 1)
+  const anyLive = live?.anyLive ?? false
+  const [refresh, setRefresh] = useState(0)
+
+  useEffect(() => {
+    if (!leagueId) return
+    let last = Date.now()
+    const due = () => {
+      if (document.hidden || Date.now() - last < SLOW_BEAT) return
+      last = Date.now()
+      setRefresh((r) => r + 1)
+    }
+    const timer = window.setInterval(due, 60_000)
+    document.addEventListener('visibilitychange', due)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', due)
+    }
+  }, [leagueId])
+
+  useEffect(() => {
+    if (!leagueId || leagueId === DEMO_ID) return
+    let on = true
+    let last = Date.now()
+    const every = anyLive ? 60_000 : 5 * 60_000
+    const pull = async () => {
+      if (document.hidden || Date.now() - last < every - 5_000) return
+      last = Date.now()
+      try {
+        const rosters = await getRosters(leagueId)
+        if (!on) return
+        setLoaded((cur) => {
+          if (!cur || cur.league.league_id !== leagueId) return cur
+          const teams = buildTeams(rosters, cur.users)
+          // Same rosters, same object: nothing downstream recomputes.
+          return JSON.stringify(teams) === JSON.stringify(cur.teams) ? cur : { ...cur, teams }
+        })
+      } catch {
+        // Next beat.
+      }
+    }
+    const timer = window.setInterval(pull, every)
+    document.addEventListener('visibilitychange', pull)
+    return () => {
+      on = false
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', pull)
+    }
+  }, [leagueId, anyLive])
+
+  const playersNow = loaded?.players
+  const weekNow = loaded?.currentWeek
+  useEffect(() => {
+    if (!refresh || !playersNow || !liveSeason || !weekNow) return
+    let on = true
+    withLiveInjuries(playersNow, liveSeason, weekNow).then(
+      (players) => on && players !== playersNow && setLoaded((cur) => (cur && cur.players === playersNow ? { ...cur, players } : cur)),
+    )
+    getState().then(
+      (next) =>
+        on && setState((cur) => (cur && cur.week === next.week && cur.season === next.season && cur.season_type === next.season_type ? cur : next)),
+      () => undefined,
+    )
+    return () => {
+      on = false
+    }
+    // Runs on the slow beat only; the values it reads are whatever is current then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refresh])
+
+  // The NFL week turned over with the app open: load the league again on the new week.
+  const rolled = useRef<NflState | null>(null)
+  useEffect(() => {
+    if (!state || !loaded || loading) return
+    if (weekFor(state, loaded.league.season) === loaded.currentWeek) return
+    // Once per turnover: a reload that fails must not be retried in a loop.
+    if (rolled.current === state) return
+    rolled.current = state
+    const q = new URLSearchParams(location.search)
+    q.delete('from')
+    q.delete('to')
+    history.replaceState(null, '', `${location.pathname}?${q}`)
+    void open(loaded.league.league_id, null)
+  }, [state, loaded, loading, open])
 
   // The URL always carries the league, the view and the trade in progress, so a refresh or a shared link lands in the same place.
   const writeUrl = useCallback(
@@ -200,6 +294,7 @@ export default function App() {
                 <div className="truncate text-[13px] font-semibold">{loaded.league.name}</div>
                 <div className="truncate text-[11px] text-muted">
                   {loaded.teams.length} teams · {scoringLabel(loaded.league.scoring_settings)} · Week {loaded.currentWeek}
+                  <LiveNote live={live} />
                 </div>
               </div>
               <button
@@ -253,12 +348,26 @@ export default function App() {
                   mode={mode}
                   onMode={setMode}
                   onNavigate={show}
+                  live={live}
+                  refresh={refresh}
                 />
               </div>
             )}
             {visited.has('trade') && (
               <div className={view === 'trade' ? '' : 'hidden'}>
-                <Lab key={loaded.league.league_id} {...loaded} mode={mode} onMode={setMode} onStateChange={syncUrl} />
+                <Lab
+                  key={loaded.league.league_id}
+                  league={loaded.league}
+                  teams={loaded.teams}
+                  players={loaded.players}
+                  currentWeek={loaded.currentWeek}
+                  initial={loaded.initial}
+                  mode={mode}
+                  onMode={setMode}
+                  onStateChange={syncUrl}
+                  live={live}
+                  refresh={refresh}
+                />
               </div>
             )}
             {visited.has('players') && (
@@ -272,6 +381,8 @@ export default function App() {
                   meRosterId={loaded.initial.me}
                   mode={mode}
                   onMode={setMode}
+                  live={live}
+                  refresh={refresh}
                 />
               </div>
             )}
@@ -284,6 +395,8 @@ export default function App() {
                   players={loaded.players}
                   currentWeek={loaded.currentWeek}
                   meRosterId={loaded.initial.me}
+                  live={live}
+                  refresh={refresh}
                 />
               </div>
             )}
@@ -297,6 +410,8 @@ export default function App() {
                   currentWeek={loaded.currentWeek}
                   seasonStart={loaded.league.season === state.season ? state.season_start_date : undefined}
                   meRosterId={loaded.initial.me}
+                  live={live}
+                  refresh={refresh}
                 />
               </div>
             )}
@@ -308,11 +423,31 @@ export default function App() {
 
       <footer className="safe-bottom mx-auto max-w-6xl px-4 pb-10 text-[11px] leading-relaxed text-faint">
         Projections from Sleeper, or Lineup Lab's (sportsbook props, game lines, ESPN, matchup, health), scored with your league's exact scoring settings. Lineups are the optimal
-        projected lineup for each week; full-week projections include games already played. Not affiliated with Sleeper.
+        projected lineup for each week. The current week is live: a game in progress counts the points scored so far plus the projection for the time left, a finished game
+        counts what was actually scored, and a player whose game has kicked off is locked where his manager had him. Not affiliated with Sleeper.
       </footer>
       {showInstall && <InstallSheet onClose={() => setShowInstall(false)} />}
     </div>
   )
+}
+
+/** Projections, sportsbook lines and injury tags are fetched again this often. */
+const SLOW_BEAT = 10 * 60_000
+
+/** In the header: the game that's on right now, or that the week's scores are all in. */
+function LiveNote({ live }: { live: LiveWeek | null }) {
+  if (!live) return null
+  const games = [...new Set(live.games.values())]
+  const on = games.filter((g) => g.state === 'live')
+  if (on.length)
+    return (
+      <span className="font-semibold text-up" title={`Scores updated ${new Date(live.at).toLocaleTimeString()}`}>
+        {' '}
+        · Live{on.length === 1 ? `: ${on[0].away} ${on[0].awayScore}, ${on[0].home} ${on[0].homeScore} · ${gameLabel(on[0])}` : ` · ${on.length} games`}
+      </span>
+    )
+  if (games.length && live.finals === games.length) return <span> · all games final</span>
+  return null
 }
 
 function safeGet(key: string) {

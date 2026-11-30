@@ -1,7 +1,8 @@
 import { Fragment, useCallback, useMemo, useState, type ReactNode } from 'react'
 import { rosterLimit, starterSlots } from '../lib/lineup'
 import { edgeReliability, rankPlayers, returnDiscount, type PlayerRank, type PlayerRankings, type PositionMath } from '../lib/playerRanks'
-import type { ProjectionMode } from '../lib/scoring'
+import { gameLabel, type LiveWeek } from '../lib/live'
+import { weekLock, type ProjectionMode } from '../lib/scoring'
 import { playoffWeeks } from '../lib/season'
 import type { League, Player, Team } from '../lib/types'
 import { useLeagueBoard } from '../lib/useProjections'
@@ -19,6 +20,10 @@ interface Props {
   meRosterId: number
   mode: ProjectionMode
   onMode: (m: ProjectionMode) => void
+  /** The week in progress: game states and stat lines so far. */
+  live?: LiveWeek | null
+  /** Changes when the slow feeds (projections, lines) should be fetched again. */
+  refresh?: number
 }
 
 type Window = 'ros' | 'game' | 'week'
@@ -41,7 +46,7 @@ function gradeBands(m: PositionMath, teams: number) {
   return out
 }
 
-export function Players({ league, teams, players, currentWeek, meRosterId, mode, onMode }: Props) {
+export function Players({ league, teams, players, currentWeek, meRosterId, mode, onMode, live, refresh }: Props) {
   const [win, setWin] = useState<Window>('ros')
   const [pos, setPos] = useState('ALL')
   const [owned, setOwned] = useState<Owned>('all')
@@ -52,7 +57,7 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
 
   const lastWeek = Math.max(currentWeek, playoffWeeks(league.settings).end)
   const rosWeeks = useMemo(() => range(currentWeek, lastWeek), [currentWeek, lastWeek])
-  const { board, error, retry } = useLeagueBoard(league, players, currentWeek, lastWeek, mode)
+  const { board, error, retry } = useLeagueBoard(league, players, currentWeek, lastWeek, mode, live, refresh)
 
   const ownerOf = useMemo(() => {
     const m = new Map<string, Team>()
@@ -62,19 +67,22 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
 
   const rankings: PlayerRankings | null = useMemo(() => {
     if (!board) return null
-    const points = board.scorer.points
-    const outNow = (id: string) => points(id, currentWeek) <= 0 && opponentOf(board.projections.get(id), currentWeek) !== 'BYE'
+    // "This week" is a live board: scores so far, on pace, then final. Rest of season and
+    // per game are about what's still to come, so a game already played drops out of them.
+    const points = win === 'week' ? board.scorer.points : board.scorer.ahead
+    const proj = board.scorer.proj
+    const outNow = (id: string) => proj(id, currentWeek) <= 0 && opponentOf(board.projections.get(id), currentWeek) !== 'BYE'
     return rankPlayers({
       teams: teams.length,
       slots: starterSlots(league.roster_positions),
       weeks: win === 'week' ? [currentWeek] : rosWeeks,
       // Anyone on an NFL team, plus anyone a manager is holding.
       ids: [...board.projections.keys()].filter((id) => players.get(id)?.team || ownerOf.has(id)),
-      points: board.scorer.points,
+      points,
       posOf: (id) => players.get(id)?.pos ?? '?',
       basis: win === 'game' ? 'game' : 'total',
       reliability: edgeReliability(currentWeek),
-      discount: returnDiscount(rosWeeks, points, outNow, (id) => board.actual.get(id)?.last ?? null),
+      discount: returnDiscount(rosWeeks, proj, outNow, (id) => board.actual.get(id)?.last ?? null),
     })
   }, [board, teams.length, league.roster_positions, win, currentWeek, rosWeeks, players, ownerOf])
 
@@ -91,11 +99,12 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
         weeks: rosWeeks,
         points: board.scorer.points,
         positionsOf: (id) => players.get(id)?.positions ?? [],
+        lock: weekLock(board.scorer, myTeam, league.settings.best_ball === 1),
       },
       (id) => players.get(id)?.pos ?? '?',
       5,
     )
-  }, [board, rankings, myTeam, ownerOf, players, league.roster_positions, rosWeeks])
+  }, [board, rankings, myTeam, ownerOf, players, league.roster_positions, league.settings.best_ball, rosWeeks])
 
   if (error)
     return (
@@ -131,8 +140,8 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
   const math = new Map(rankings.positions.map((m) => [m.pos, m]))
   // A player with nothing projected this week who isn't on bye is out: the week his projection resumes, if it does.
   const backWeek = (id: string) => {
-    if (board.scorer.points(id, currentWeek) > 0 || opponentOf(board.projections.get(id), currentWeek) === 'BYE') return null
-    return rosWeeks.find((w) => board.scorer.points(id, w) > 0) ?? null
+    if (board.scorer.proj(id, currentWeek) > 0 || opponentOf(board.projections.get(id), currentWeek) === 'BYE') return null
+    return rosWeeks.find((w) => board.scorer.proj(id, w) > 0) ?? null
   }
 
   return (
@@ -425,6 +434,7 @@ function RankList({
         const opp = opponentOf(board.projections.get(r.id), currentWeek)
         const season = board.actual.get(r.id)
         const back = backWeek(r.id)
+        const lv = board.scorer.live(r.id)
         return (
           <Fragment key={r.id}>
             {header}
@@ -445,7 +455,13 @@ function RankList({
                   <span className="block truncate text-[11px] text-muted">
                     {p?.team ?? 'FA'}
                     {opp && <span className="text-faint"> · {opp === 'BYE' ? 'bye' : opp}</span>}
-                    {back && <span className="font-semibold text-warn"> · out, projected back Wk {back}</span>}
+                    {lv && lv.state !== 'pre' && (
+                      <span className={lv.state === 'live' ? 'font-semibold text-up' : 'text-faint'}>
+                        {' '}
+                        · {gameLabel(lv.game)} {fmt1(lv.actual)}
+                      </span>
+                    )}
+                    {back &&<span className="font-semibold text-warn"> · out, projected back Wk {back}</span>}
                     <span className="lg:hidden">
                       {' '}
                       · {team ? (me ? <span className="text-teal">You</span> : team.name) : <span className="text-up">Free agent</span>}

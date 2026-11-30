@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { BLEND_LABEL, type BlendPart, type BlendResult } from '../lib/blend'
+import { gameLabel } from '../lib/live'
+import type { PlayerLive } from '../lib/scoring'
 import type { Player, PlayerProjections } from '../lib/types'
 import { useDraggable } from '../lib/touchDrag'
 import type { Flag } from '../lib/flags'
@@ -121,12 +123,16 @@ interface Props {
   flags?: Flag[]
   /** The week on screen (for the player card) */
   week?: number
+  /** Where his game stands, when the week on screen is the one in progress */
+  live?: PlayerLive | null
 }
 
 export function PlayerRow({
   id, player, slot, points, horizonPoints, opponent, tag, replaces, dragData, draggable = true, dimmed, blend, note, actions,
-  flags = [], week = 0,
+  flags = [], week = 0, live,
 }: Props) {
+  // Kicked off: the number is points on the board (plus the rest of his projection mid-game), and he's locked.
+  const playing = live && live.state !== 'pre' ? live : null
   const pos = player?.pos ?? '?'
   const name = player ? `${player.first} ${player.last}`.trim() : `Player ${id}`
   const bye = opponent === 'BYE'
@@ -197,17 +203,24 @@ export function PlayerRow({
         <div className="truncate text-[11.5px] text-muted">
           <PosText pos={pos} /> <span>{player?.team ?? 'FA'}</span>
           <span className={`ml-1.5 ${bye ? 'font-semibold text-warn' : ''}`}>{opponent}</span>
+          {live && gameLabel(live.game) && (
+            <span className={`ml-1.5 ${live.state === 'live' ? 'font-semibold text-up' : 'text-faint'}`}>· {gameLabel(live.game)}</span>
+          )}
           {aside && <span className="ml-2 text-faint max-sm:hidden">{aside}</span>}
         </div>
         {/* Phones: its own line, so the name it's about isn't truncated away. */}
         {aside && <div className="truncate text-[11px] text-faint sm:hidden">{aside}</div>}
       </div>
       <RowActionsInline actions={acts} onMore={() => setSheet(true)} />
-      <PointsCell blend={blend ?? null}>
-        <div className="tabular text-[14.5px] font-semibold" style={{ color: tierColor(pos, points, bye) }}>
+      <PointsCell blend={playing ? null : (blend ?? null)}>
+        <div className="tabular text-[14.5px] font-semibold" style={{ color: playing ? 'var(--color-ink)' : tierColor(pos, points, bye) }}>
           {fmt(points)}
         </div>
-        {blend && Math.abs(diff) >= 0.05 ? (
+        {playing ? (
+          <div className="tabular whitespace-nowrap text-[10px] text-faint sm:text-[10.5px]" title="Locked: his game has kicked off">
+            {playing.state === 'final' ? 'final' : `${fmt(playing.actual)} now`}
+          </div>
+        ) : blend && Math.abs(diff) >= 0.05 ? (
           <div className="tabular whitespace-nowrap text-[10px] text-faint sm:text-[10.5px]">
             <span className="max-sm:hidden">SLP </span>
             {fmt(blend.sleeper)}
@@ -230,6 +243,7 @@ export function PlayerRow({
           opponent={opponent}
           points={points}
           blend={blend ?? null}
+          live={live}
           actions={acts}
           onClose={closeSheet}
         />

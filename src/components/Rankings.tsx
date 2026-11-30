@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { buildBlendCtx } from '../lib/blend'
-import { starterSlots } from '../lib/lineup'
+import { lineupAt, starterSlots } from '../lib/lineup'
+import type { LiveWeek } from '../lib/live'
 import { loadBlendFeeds } from '../lib/market'
 import {
   hashSeed, mergePower, playoffRounds, powerRankings, replacementLevels, toTables,
   type PowerInput, type PowerResult, type TeamPower,
 } from '../lib/power'
 import type { PowerJob } from '../lib/power.worker'
-import { makeScorer } from '../lib/scoring'
+import { makeScorer, weekLock, withLive } from '../lib/scoring'
 import { playoffWeeks } from '../lib/season'
 import { getPairings, getWeekProjections } from '../lib/sleeper'
 import type { League, Player, Team } from '../lib/types'
@@ -21,6 +22,10 @@ interface Props {
   players: Map<string, Player>
   currentWeek: number
   meRosterId: number
+  /** The week in progress: game states and stat lines so far. */
+  live?: LiveWeek | null
+  /** Changes when the slow feeds (projections, lines) should be fetched again. */
+  refresh?: number
 }
 
 /** Shown at once, then sharpened in the background to this many simulated seasons. */
@@ -59,7 +64,16 @@ const TIER_COLOR: Record<TeamPower['tier'], string> = {
   Longshot: 'var(--color-muted)',
 }
 
-export function Rankings({ league, teams, players, currentWeek, meRosterId }: Props) {
+export function Rankings({ league, teams, players, currentWeek, meRosterId, live: liveWeek, refresh = 0 }: Props) {
+  // The seasons are simulated again when a game goes final (and on the slow beat), not on
+  // every tick of a game in progress; each run reads the scores as they stand right then.
+  const liveRef = useRef(liveWeek)
+  useEffect(() => {
+    liveRef.current = liveWeek
+  }, [liveWeek])
+  const finals = liveWeek?.finals ?? 0
+  const haveLive = !!liveWeek
+  const shown = useRef(false)
   const [data, setData] = useState<Loaded | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -85,8 +99,30 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId }: Pr
     ])
       .then(([projections, ctx, pairings]) => {
         if (!live) return
-        const scorer = makeScorer(projections, league.scoring_settings, ctx ? { ctx, players } : null)
+        const now = liveRef.current
+        const scorer = withLive(
+          makeScorer(projections, league.scoring_settings, ctx ? { ctx, players } : null),
+          now && now.week === currentWeek && now.season === league.season ? now : null,
+          players,
+          league.scoring_settings,
+        )
         const posOf = (id: string) => players.get(id)?.pos ?? '?'
+        const positionsOf = (id: string) => players.get(id)?.positions ?? []
+        const slots = starterSlots(league.roster_positions)
+        const bestBall = league.settings.best_ball === 1
+        const kickedOff = (id: string) => (scorer.live(id)?.state ?? 'pre') !== 'pre'
+        // This week: what each team's locked starters have on the board, and the slots it can still fill.
+        const banked: Record<number, number> = {}
+        const openSlots: Record<number, string[]> = {}
+        if (scorer.liveWeek !== null && !bestBall)
+          for (const t of teams) {
+            const lu = lineupAt(t.active, currentWeek, { slots, points: scorer.points, positionsOf, lock: weekLock(scorer, t) })
+            const locked = lu.slots.filter((s) => s.playerId && kickedOff(s.playerId))
+            banked[t.rosterId] = locked.reduce((sum, s) => sum + s.points, 0)
+            openSlots[t.rosterId] = lu.slots.filter((s) => !locked.includes(s)).map((s) => s.slot)
+          }
+        // A streamer has to have a game left to play.
+        const available: typeof scorer.points = (id, w) => (w === scorer.liveWeek && kickedOff(id) ? 0 : scorer.points(id, w))
         const rostered = new Set(teams.flatMap((t) => [...t.active, ...t.reserve, ...t.taxi]))
         const freeAgents = [...projections.keys()].filter((id) => !rostered.has(id) && players.get(id)?.team)
         const ids = teams.map((t) => t.rosterId)
@@ -94,18 +130,22 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId }: Pr
         const schedule = new Map(regular.map((w, i) => [w, scheduled ? pairings[i] : roundRobin(ids, w)]))
         const input: PowerInput = {
           teams,
-          slots: starterSlots(league.roster_positions),
+          slots,
           weeks,
           points: scorer.points,
           posOf,
-          positionsOf: (id) => players.get(id)?.positions ?? [],
-          replacement: replacementLevels(weeks, freeAgents, scorer.points, posOf),
+          positionsOf,
+          replacement: replacementLevels(weeks, freeAgents, available, posOf),
           schedule,
           playoffStart: playoffs.start,
           playoffTeams: Number(league.settings.playoff_teams) || 6,
           playoffRounds: playoffRounds(league.settings),
           medianGame: league.settings.league_average_match === 1,
-          bestBall: league.settings.best_ball === 1,
+          bestBall,
+          live:
+            scorer.liveWeek !== null && !bestBall
+              ? { week: currentWeek, banked, open: openSlots, started: teams.flatMap((t) => [...t.active, ...t.reserve]).filter(kickedOff) }
+              : null,
           sims: FIRST_SIMS,
           seed: hashSeed(league.league_id),
         }
@@ -128,14 +168,16 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId }: Pr
         } catch {
           worker = null
         }
+        shown.current = true
         setData({ result: first, lab: !!ctx, refining: !!worker })
       })
-      .catch((e: Error) => live && setError(e.message || 'Could not load projections'))
+      // A re-run that fails leaves the rankings on screen alone.
+      .catch((e: Error) => live && !shown.current && setError(e.message || 'Could not load projections'))
     return () => {
       live = false
       worker?.terminate()
     }
-  }, [league, teams, players, weeks, playoffs.start, attempt])
+  }, [league, teams, players, weeks, currentWeek, playoffs.start, attempt, finals, haveLive, refresh])
 
   if (error)
     return (

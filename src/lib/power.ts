@@ -109,6 +109,12 @@ export interface PowerInput {
   medianGame: boolean
   /** Lineups are set by the results, not the projections, and there are no pickups. */
   bestBall: boolean
+  /**
+   * The week in progress. Points from starters whose games have kicked off are on the
+   * board (`banked`, by roster id, taken as they stand); only the slots still open
+   * (`open`) are played out, by players who haven't started yet.
+   */
+  live?: { week: number; banked: Record<number, number>; open: Record<number, string[]>; started: string[] } | null
   sims?: number
   seed?: number
 }
@@ -208,8 +214,10 @@ export function replacementLevels(
 interface SimPlayer {
   pos: string
   positions: string[]
-  /** Calibrated projection per week index. */
+  /** Calibrated projection per week index: what he can still score, so 0 for a week he's already locked into. */
   mean: number[]
+  /** The same, with the locked week left in: what his position is worth, whoever has already played. */
+  shown: number[]
   streamer: boolean
 }
 
@@ -221,16 +229,25 @@ export function powerRankings(input: PowerInput): PowerResult {
   const W = weeks.length
   const startable = new Set(slots.flatMap((s) => SLOT_ELIGIBILITY[s] ?? []))
 
+  const liveAt = input.live ? weeks.indexOf(input.live.week) : -1
+  const kickedOff = new Set(liveAt >= 0 ? input.live!.started : [])
+  const slotsAt = teams.map((t) => weeks.map((_, wi) => (wi === liveAt ? (input.live!.open[t.rosterId] ?? slots) : slots)))
+  const bankedAt = teams.map((t) => (liveAt >= 0 ? (input.live!.banked[t.rosterId] ?? 0) : 0))
+
   const rosters: SimPlayer[][] = teams.map((t) => {
     const own: SimPlayer[] = [...new Set([...t.active, ...t.reserve])].map((id) => {
       const pos = input.posOf(id)
-      return { pos, positions: input.positionsOf(id), mean: weeks.map((w) => calibrated(input.points(id, w), pos)), streamer: false }
+      const shown = weeks.map((w) => calibrated(input.points(id, w), pos))
+      return { pos, positions: input.positionsOf(id), mean: shown.map((x, wi) => (wi === liveAt && kickedOff.has(id) ? 0 : x)), shown, streamer: false }
     })
     const streamers: SimPlayer[] = input.bestBall
       ? []
       : ['QB', 'RB', 'WR', 'TE', 'K', 'DEF']
           .filter((pos) => startable.has(pos))
-          .map((pos) => ({ pos, positions: [pos], mean: weeks.map((w) => calibrated(input.replacement(w, pos), pos)), streamer: true }))
+          .map((pos) => {
+            const mean = weeks.map((w) => calibrated(input.replacement(w, pos), pos))
+            return { pos, positions: [pos], mean, shown: mean, streamer: true }
+          })
     return [...own, ...streamers]
   })
 
@@ -247,7 +264,7 @@ export function powerRankings(input: PowerInput): PowerResult {
     }
     let hit = lineupMemo[t][wi].get(key)
     if (!hit) {
-      const lu = optimizeLineup(slots, idx.map((i) => ({ id: String(i), positions: roster[i].positions, points: roster[i].mean[wi] })))
+      const lu = optimizeLineup(slotsAt[t][wi], idx.map((i) => ({ id: String(i), positions: roster[i].positions, points: roster[i].mean[wi] })))
       hit = lu.slots.filter((s) => s.playerId !== null).map((s) => Number(s.playerId))
       lineupMemo[t][wi].set(key, hit)
     }
@@ -288,13 +305,13 @@ export function powerRankings(input: PowerInput): PowerResult {
           if (roster[i].streamer) continue
           avail[i] = avail[i] ? rng() >= (MISS[roster[i].pos] ?? 0.07) : rng() < RETURN
         }
-        let total = 0
+        let total = wi === liveAt ? bankedAt[t] : 0
         if (input.bestBall) {
           const cands = []
           for (let i = 0; i < roster.length; i++)
             if (avail[i] && roster[i].mean[wi] > 0)
               cands.push({ id: String(i), positions: roster[i].positions, points: drawScore(rng, roster[i].mean[wi], roster[i].pos) })
-          total = optimizeLineup(slots, cands).total
+          total += optimizeLineup(slotsAt[t][wi], cands).total
         } else {
           for (const i of starters(t, wi, avail)) total += drawScore(rng, roster[i].mean[wi], roster[i].pos)
         }
@@ -368,7 +385,7 @@ export function powerRankings(input: PowerInput): PowerResult {
         const group = rosters[t].filter((p) => !p.streamer && p.pos === pos)
         const perWeek = weeks.map((_, wi) =>
           group
-            .map((p) => p.mean[wi])
+            .map((p) => p.shown[wi])
             .sort((a, b) => b - a)
             .slice(0, depth[pos])
             .reduce((sum, x) => sum + x, 0),

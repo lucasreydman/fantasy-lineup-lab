@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { buildBlendCtx, type BlendCtx } from './blend'
 import { loadBlendFeeds } from './market'
-import { makeScorer, scoreStats, type ProjectionMode, type Scorer } from './scoring'
+import type { LiveWeek } from './live'
+import { makeScorer, scoreStats, withLive, type ProjectionMode, type Scorer } from './scoring'
 import { getWeekProjections, getWeekStats } from './sleeper'
 import type { League, Player, PlayerProjections } from './types'
 
@@ -11,8 +12,12 @@ export interface BlendState {
   retry: () => void
 }
 
-/** Market feeds for Lineup Lab projections: one quiet retry on failure, then a visible error with a Retry button. */
-export function useBlend(mode: ProjectionMode, players: Map<string, Player>): BlendState {
+/**
+ * Market feeds for Lineup Lab projections: one quiet retry on failure, then a visible error
+ * with a Retry button. When `refresh` changes the feeds are fetched again in the background
+ * and swapped in once they arrive, so the numbers on screen never blank.
+ */
+export function useBlend(mode: ProjectionMode, players: Map<string, Player>, refresh = 0): BlendState {
   const [blend, setBlend] = useState<{ ctx: BlendCtx | null; error: string | null }>({ ctx: null, error: null })
   const [attempt, setAttempt] = useState(0)
 
@@ -36,6 +41,23 @@ export function useBlend(mode: ProjectionMode, players: Map<string, Player>): Bl
     }
   }, [mode, blend.ctx, blend.error, attempt, players])
 
+  const have = !!blend.ctx
+  useEffect(() => {
+    if (mode !== 'lab' || !have || refresh === 0) return
+    let live = true
+    loadBlendFeeds()
+      .then(([market, dvp]) => buildBlendCtx(market, dvp, players))
+      .then(
+        (ctx) => live && setBlend({ ctx, error: null }),
+        () => undefined, // the copy on screen stands
+      )
+    return () => {
+      live = false
+    }
+    // `players` changes only with an injury update, which the same refresh carries.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refresh, mode, have])
+
   return {
     ...blend,
     retry: () => {
@@ -51,7 +73,7 @@ export interface LeagueBoard {
   /** Every player's projections for `weeks`. */
   projections: Map<string, PlayerProjections>
   scorer: Scorer
-  /** What each player has averaged in the games he's played this season (league scoring), and the last week he played. */
+  /** What each player has averaged in the games he's played this season (league scoring, finished games of the current week included), and the last week he played. */
   actual: Map<string, { avg: number; games: number; last: number }>
   blend: BlendState
   /** Lineup Lab numbers are in use (asked for, and the market data arrived). */
@@ -68,44 +90,67 @@ export function useLeagueBoard(
   from: number,
   to: number,
   mode: ProjectionMode,
+  /** The week in progress (`from`), when there is one. */
+  live?: LiveWeek | null,
+  /** Changes when projections and market feeds should be fetched again. */
+  refresh = 0,
 ): { board: LeagueBoard | null; error: string | null; retry: () => void } {
   const [projections, setProjections] = useState<Map<string, PlayerProjections> | null>(null)
   const [stats, setStats] = useState<Map<string, Record<number, Record<string, number>>> | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const blend = useBlend(mode, players)
+  const blend = useBlend(mode, players, refresh)
+  const loaded = useRef(false)
 
   useEffect(() => {
-    let live = true
+    let on = true
     getWeekProjections(league.season, range(from, to)).then(
-      (p) => live && setProjections(p),
-      (e: Error) => live && setError(e.message || 'Could not load projections'),
+      (p) => {
+        if (!on) return
+        loaded.current = true
+        setProjections(p)
+      },
+      // A background refresh that fails leaves the copy on screen alone.
+      (e: Error) => on && !loaded.current && setError(e.message || 'Could not load projections'),
     )
     // Season averages are a nice-to-have: the page works without them.
     getWeekStats(league.season, range(1, from - 1)).then(
-      (s) => live && setStats(s),
-      () => live && setStats(new Map()),
+      (s) => on && setStats(s),
+      () => on && setStats((have) => have ?? new Map()),
     )
     return () => {
-      live = false
+      on = false
     }
-  }, [league.season, from, to, attempt])
+  }, [league.season, from, to, attempt, refresh])
 
   const lab = mode === 'lab' && !!blend.ctx
-  const scorer = useMemo(
+  // The projection model is rebuilt only when its inputs change; the live week is a thin layer on top.
+  const base = useMemo(
     () => (projections ? makeScorer(projections, league.scoring_settings, lab ? { ctx: blend.ctx!, players } : null) : null),
     [projections, league.scoring_settings, lab, blend.ctx, players],
   )
+  const liveNow = live && live.week === from && live.season === league.season ? live : null
+  const scorer = useMemo(
+    () => (base ? withLive(base, liveNow, players, league.scoring_settings) : null),
+    [base, liveNow, players, league.scoring_settings],
+  )
+  // Finished games of the current week join the season numbers the moment they're final.
+  const finals = liveNow?.finals ?? 0
   const actual = useMemo(() => {
     const out = new Map<string, { avg: number; games: number; last: number }>()
-    for (const [id, byWeek] of stats ?? []) {
-      const lines = Object.values(byWeek)
-      if (!lines.length) continue
-      const total = lines.reduce((sum, line) => sum + scoreStats(line, league.scoring_settings), 0)
-      out.set(id, { avg: total / lines.length, games: lines.length, last: Math.max(...Object.keys(byWeek).map(Number)) })
+    const lines = new Map<string, { total: number; games: number; last: number }>()
+    const add = (id: string, week: number, line: Record<string, number>) => {
+      const cur = lines.get(id) ?? { total: 0, games: 0, last: 0 }
+      lines.set(id, { total: cur.total + scoreStats(line, league.scoring_settings), games: cur.games + 1, last: Math.max(cur.last, week) })
     }
+    for (const [id, byWeek] of stats ?? []) for (const [week, line] of Object.entries(byWeek)) add(id, Number(week), line)
+    if (liveNow && scorer)
+      for (const [id, line] of liveNow.stats) if ((line.gp ?? 0) > 0 && scorer.live(id)?.state === 'final') add(id, liveNow.week, line)
+    for (const [id, x] of lines) out.set(id, { avg: x.total / x.games, games: x.games, last: x.last })
     return out
-  }, [stats, league.scoring_settings])
+    // Recomputed when a game goes final, not on every tick of a game in progress.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stats, league.scoring_settings, finals])
 
   // Hold the page until Lineup Lab's numbers are in (or have failed), so it doesn't
   // render Sleeper's ranks and then reshuffle a second later.
