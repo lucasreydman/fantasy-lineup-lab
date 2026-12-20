@@ -26,3 +26,6 @@ dist-ssr
 # Vercel
 .vercel
 .env*.local
+
+# private league chat exports
+sleeper-chats*.md
