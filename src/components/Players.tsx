@@ -59,8 +59,8 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
 
   const lastWeek = Math.max(currentWeek, playoffWeeks(league.settings).end)
   const rosWeeks = useMemo(() => range(currentWeek, lastWeek), [currentWeek, lastWeek])
-  // Rankings rate everyone on the same games: every remaining week, this one included at its
-  // pre-game projection whether his game has been played yet or not.
+  // Rankings rate everyone on the same games (see rankPlayers' `left`): a rate per game from what's
+  // still to be played, over every game from this week on.
   const rankWeeks = rosWeeks
   const { board, error, retry } = useLeagueBoard(league, players, currentWeek, lastWeek, mode, live, refresh)
 
@@ -73,7 +73,7 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
   const rankings: PlayerRankings | null = useMemo(() => {
     if (!board) return null
     // "This week" is a live board: scores so far, on pace, then final. Rest of season and per
-    // game use pre-game projections over weeks nobody has started, so everyone has the same games.
+    // game rate what's still to be played, over the same games for everyone.
     const proj = board.scorer.proj
     const points = win === 'week' ? board.scorer.points : proj
     const outNow = (id: string) => proj(id, currentWeek) <= 0 && opponentOf(board.projections.get(id), currentWeek) !== 'BYE'
@@ -88,6 +88,7 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
       basis: win === 'game' ? 'game' : 'total',
       reliability: edgeReliability(currentWeek),
       discount: returnDiscount(rankWeeks, proj, outNow, (id) => board.actual.get(id)?.last ?? null),
+      left: win === 'week' ? undefined : board.scorer.left,
     })
   }, [board, teams.length, league.roster_positions, win, currentWeek, rankWeeks, players, ownerOf])
 

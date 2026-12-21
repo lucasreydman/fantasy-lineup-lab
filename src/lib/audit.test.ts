@@ -171,17 +171,28 @@ describe('player values while a week is under way', () => {
     expect(after.positions[0]).toEqual(before.positions[0])
   })
 
-  it('counts a player for the part of his game still to come, against the same part of replacement', () => {
+  it('rates a player on what is still to be played, over the same games as everyone else', () => {
     const before = rankPlayers(input).byId.get('p0')!
     const half = rankPlayers({ ...input, left: (id, w) => (id === 'p0' && w === 12 ? 0.5 : 1) }).byId.get('p0')!
     const done = rankPlayers({ ...input, left: (id, w) => (id === 'p0' && w === 12 ? 0 : 1) }).byId.get('p0')!
-    // 20 over replacement a week: two weeks, a week and a half, one week.
+    // Two games each, whether the first has kicked off or not: kickoff times don't add or remove a game.
+    expect(before.games).toBe(2)
+    expect(half.games).toBe(2)
+    expect(done.games).toBe(2)
+    // 20 over replacement a game, from whatever is left to play: the same player throughout.
     expect(before.vor).toBe(40)
-    expect(half.vor).toBe(30)
-    expect(done.vor).toBe(20)
-    // Per game he's the same player throughout.
+    expect(half.vor).toBe(40)
+    expect(done.vor).toBe(40)
     expect(half.vorPerGame).toBe(before.vorPerGame)
     expect(done.vorPerGame).toBe(before.vorPerGame)
+  })
+
+  it('a game already played does not move the rate, however big it was', () => {
+    const done = (points: (id: string, w: number) => number) =>
+      rankPlayers({ ...input, points, left: (id, w) => (id === 'p0' && w === 12 ? 0 : 1) }).byId.get('p0')!
+    const normal = (id: string) => input.points(id)
+    const big = (id: string, w: number) => (id === 'p0' && w === 12 ? 60 : input.points(id))
+    expect(done(big).vorPerGame).toBe(done(normal).vorPerGame)
   })
 })
 

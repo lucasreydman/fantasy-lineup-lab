@@ -78,9 +78,8 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
   const lastWeek = Math.max(currentWeek, playoffWeeks(league.settings).end)
   const firstWeek = Math.min(currentWeek, Number(league.settings.start_week) || 1)
   const rosWeeks = useMemo(() => range(currentWeek, lastWeek), [currentWeek, lastWeek])
-  // Rankings rate everyone on the same games: every remaining week, this one included at its
-  // pre-game projection whether his game has been played yet or not. Counting only what's left
-  // would rank a Monday-night player over a Thursday one for having a game still to go.
+  // Rankings rate everyone on the same games (see rankPlayers' `left`): a rate per game from what's
+  // still to be played, over every game from this week on.
   const rankWeeks = rosWeeks
   const { board, error, retry } = useLeagueBoard(league, players, currentWeek, lastWeek, mode, live, refresh)
   const slots = useMemo(() => starterSlots(league.roster_positions), [league.roster_positions])
@@ -139,8 +138,8 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       slots,
       weeks: rankWeeks,
       ids: [...board.projections.keys()].filter((id) => players.get(id)?.team || owned.has(id)),
-      // Pre-game projections over weeks nobody has started: the same games for everyone.
       points: proj,
+      left: board.scorer.left,
       posOf,
       reliability: edgeReliability(currentWeek),
       discount: returnDiscount(rankWeeks, proj, (id) => proj(id, currentWeek) <= 0 && opponentOf(board.projections.get(id), currentWeek) !== 'BYE', (id) => board.actual.get(id)?.last ?? null),

@@ -45,8 +45,10 @@ export interface RankInput {
   /**
    * Share of a player's game in a given week that's still to be played (default: all of
    * it): 1 before kickoff, 0 once it's final. `points` stays the full-game projection, so
-   * who starts and what replacement scores are worked out on whole games; a player then
-   * counts for the part of his own game that's left, against the same part of replacement.
+   * who starts and what replacement scores are worked out on whole games. A player's rate
+   * per game comes from what's still to be played (a finished game says nothing about the
+   * games ahead, however big it was), and his total is that rate over every game he has from
+   * the first week on, played yet or not: kickoff times don't give anyone an extra game.
    */
   left?: (id: string, week: number) => number
 }
@@ -301,21 +303,31 @@ export function rankPlayers(input: RankInput): PlayerRankings {
     const pos = posOf(id)
     const m = math.get(pos)
     if (!m) continue
-    let total = 0
-    let games = 0
-    let vor = 0
+    // `still`: the rate from what's left to play. `whole`: every game, as the fallback when
+    // nothing is left (the last week, his game over) and for the count of games he has.
+    const still = { total: 0, games: 0, vor: 0 }
+    const whole = { total: 0, games: 0, vor: 0 }
     for (const w of weeks) {
       const pts = points(id, w)
+      if (pts <= 0) continue
       const left = input.left?.(id, w) ?? 1
-      if (pts > 0 && left > 0) {
-        total += pts * left
-        games += left
-        vor += (pts * (input.discount?.(id, w) ?? 1) - m.replacement) * (input.reliability?.(pos, w) ?? 1) * left
+      const edge = (pts * (input.discount?.(id, w) ?? 1) - m.replacement) * (input.reliability?.(pos, w) ?? 1)
+      whole.total += pts
+      whole.games += 1
+      whole.vor += edge
+      if (left > 0) {
+        still.total += pts * left
+        still.games += left
+        still.vor += edge * left
       }
     }
-    if (games <= 0) continue
-    const ppg = total / games
-    const vorPerGame = vor / games
+    if (whole.games <= 0) continue
+    const rate = still.games > 0 ? still : whole
+    const ppg = rate.total / rate.games
+    const vorPerGame = rate.vor / rate.games
+    const games = whole.games
+    const total = ppg * games
+    const vor = vorPerGame * games
     all.push({
       id, pos, total: r2(total), games, ppg: r2(ppg), vor: r2(vor), vorPerGame: r2(vorPerGame),
       value: r2(basis === 'total' ? vor : vorPerGame),
