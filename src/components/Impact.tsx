@@ -132,7 +132,7 @@ function ImpactCard({
       <TeamAvatar url={avatarUrl} name={name} size={36} />
       <div className="min-w-0 flex-1">
         <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">{label}</div>
-        <div className="truncate text-[14px] font-medium">{name}</div>
+        <div className="break-words text-[14px] font-medium">{name}</div>
       </div>
       <div className="text-right">
         <div className="tabular text-[12px] text-muted">
@@ -219,7 +219,7 @@ function WeekBars({
         </span>
         <span className="flex min-w-0 items-center gap-1.5 text-ink">
           <i className="inline-block h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: THEM }} />
-          <span className="truncate">{partnerName}</span>
+          <span className="break-words">{partnerName}</span>
         </span>
       </div>
 

@@ -450,8 +450,8 @@ function TeamSelect({
       <TeamAvatar url={t.avatarUrl} name={t.name} />
       <div className="min-w-0 flex-1">
         <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">{label}</div>
-        <div className="truncate text-[15px] font-semibold">{t.name}</div>
-        {t.ownerName !== t.name && <div className="truncate text-[11.5px] text-faint">@{t.ownerName}</div>}
+        <div className="break-words text-[15px] font-semibold">{t.name}</div>
+        {t.ownerName !== t.name && <div className="break-words text-[11.5px] text-faint">@{t.ownerName}</div>}
       </div>
       <svg width="12" height="12" viewBox="0 0 12 12" className="text-muted" fill="currentColor">
         <path d="M2 4l4 4 4-4z" />

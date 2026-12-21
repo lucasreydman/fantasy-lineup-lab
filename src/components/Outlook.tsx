@@ -67,7 +67,7 @@ export function Outlook({ result, teams, meRosterId }: { result: PowerResult; te
                 <span className="flex min-w-0 items-center gap-2">
                   <TeamAvatar url={team?.avatarUrl ?? null} name={nameOf(t.rosterId)} size={26} />
                   <span className="min-w-0">
-                    <span className={`block truncate text-[13.5px] font-semibold ${me ? 'text-teal' : ''}`}>{nameOf(t.rosterId)}</span>
+                    <span className={`block break-words text-[13.5px] font-semibold ${me ? 'text-teal' : ''}`}>{nameOf(t.rosterId)}</span>
                     <span className="tabular block text-[10.5px] text-faint md:hidden">
                       {team?.record.wins}-{team?.record.losses} now · avg finish {fmt1(t.avgSeed!)}
                     </span>
@@ -134,7 +134,7 @@ export function Outlook({ result, teams, meRosterId }: { result: PowerResult; te
                   <div className="rounded-xl bg-warn/[0.08] px-3 py-3 ring-1 ring-warn/40">
                     <div className="flex items-center gap-2">
                       <TeamAvatar url={teams.get(bracket.champion)?.avatarUrl ?? null} name={nameOf(bracket.champion)} size={30} />
-                      <span className={`min-w-0 truncate text-[14px] font-bold ${bracket.champion === meRosterId ? 'text-teal' : ''}`}>{nameOf(bracket.champion)}</span>
+                      <span className={`min-w-0 break-words text-[14px] font-bold ${bracket.champion === meRosterId ? 'text-teal' : ''}`}>{nameOf(bracket.champion)}</span>
                     </div>
                   </div>
                   <ul className="mt-3 space-y-1">
@@ -143,7 +143,7 @@ export function Outlook({ result, teams, meRosterId }: { result: PowerResult; te
                       .slice(0, field)
                       .map((t: TeamPower) => (
                         <li key={t.rosterId} className="flex items-baseline justify-between gap-2 text-[12px]">
-                          <span className={`min-w-0 truncate ${t.rosterId === meRosterId ? 'font-semibold text-teal' : 'text-muted'}`}>{nameOf(t.rosterId)}</span>
+                          <span className={`min-w-0 break-words ${t.rosterId === meRosterId ? 'font-semibold text-teal' : 'text-muted'}`}>{nameOf(t.rosterId)}</span>
                           <span className="tabular shrink-0 font-semibold">{pct(t.titlePct ?? 0)}</span>
                         </li>
                       ))}
@@ -174,7 +174,7 @@ function Game({ game, teams, meRosterId }: { game: BracketGame; teams: Map<numbe
           <div key={s.rosterId} className={`flex items-center gap-2 border-b border-line/60 px-2.5 py-2 last:border-b-0 ${won && !bye ? 'bg-teal/[0.08]' : ''}`}>
             <span className="tabular w-4 shrink-0 text-center text-[11px] font-bold text-faint">{s.seed}</span>
             <TeamAvatar url={team?.avatarUrl ?? null} name={team?.name ?? '?'} size={22} />
-            <span className={`min-w-0 flex-1 truncate text-[12.5px] ${won ? 'font-semibold' : 'text-muted'} ${s.rosterId === meRosterId ? 'text-teal' : ''}`}>
+            <span className={`min-w-0 flex-1 break-words text-[12.5px] ${won ? 'font-semibold' : 'text-muted'} ${s.rosterId === meRosterId ? 'text-teal' : ''}`}>
               {team?.name ?? `Team ${s.rosterId}`}
             </span>
             <span className={`tabular shrink-0 text-[12px] ${won ? 'font-bold text-ink' : 'text-faint'}`}>{bye ? 'Bye' : pct(s.winPct)}</span>
@@ -208,7 +208,7 @@ function LiveBracket({ result, teams, meRosterId }: { result: PowerResult; teams
           <>
             <TeamAvatar url={teams.get(t)?.avatarUrl ?? null} name={nameOf(t)} size={22} />
             <span
-              className={`min-w-0 flex-1 truncate text-[12.5px] ${lost ? 'text-faint line-through decoration-faint/60' : won ? 'font-semibold' : 'text-muted'} ${
+              className={`min-w-0 flex-1 break-words text-[12.5px] ${lost ? 'text-faint line-through decoration-faint/60' : won ? 'font-semibold' : 'text-muted'} ${
                 t === meRosterId ? 'text-teal' : ''
               }`}
             >
@@ -216,7 +216,7 @@ function LiveBracket({ result, teams, meRosterId }: { result: PowerResult; teams
             </span>
           </>
         ) : (
-          <span className="min-w-0 flex-1 truncate text-[11.5px] text-faint italic">TBD</span>
+          <span className="min-w-0 flex-1 break-words text-[11.5px] text-faint italic">TBD</span>
         )}
         <span className={`tabular shrink-0 text-[12px] ${won ? 'font-bold text-ink' : 'text-faint'}`}>
           {g.decided ? (won ? 'Won' : '') : pct != null ? pctLabel(pct) : ''}
@@ -277,7 +277,7 @@ function LiveBracket({ result, teams, meRosterId }: { result: PowerResult; teams
                   <div className="rounded-xl bg-warn/[0.08] px-3 py-3 ring-1 ring-warn/40">
                     <div className="flex items-center gap-2">
                       <TeamAvatar url={teams.get(champion)?.avatarUrl ?? null} name={nameOf(champion)} size={30} />
-                      <span className={`min-w-0 truncate text-[14px] font-bold ${champion === meRosterId ? 'text-teal' : ''}`}>{nameOf(champion)}</span>
+                      <span className={`min-w-0 break-words text-[14px] font-bold ${champion === meRosterId ? 'text-teal' : ''}`}>{nameOf(champion)}</span>
                     </div>
                     <div className="tabular mt-1.5 text-[11.5px] text-muted">
                       {pctLabel(result.teams.find((t) => t.rosterId === champion)?.titlePct ?? 0)} to win it all
@@ -314,7 +314,7 @@ function LiveBracket({ result, teams, meRosterId }: { result: PowerResult; teams
           >
             <span className="flex min-w-0 items-center gap-2">
               <TeamAvatar url={teams.get(t.rosterId)?.avatarUrl ?? null} name={nameOf(t.rosterId)} size={24} />
-              <span className={`truncate text-[13px] font-semibold ${t.rosterId === meRosterId ? 'text-teal' : ''}`}>{nameOf(t.rosterId)}</span>
+              <span className={`break-words text-[13px] font-semibold ${t.rosterId === meRosterId ? 'text-teal' : ''}`}>{nameOf(t.rosterId)}</span>
             </span>
             {reach.map((c) => {
               const p = t.advance?.[c.r - 1] ?? 0

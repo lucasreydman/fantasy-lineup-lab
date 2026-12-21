@@ -361,7 +361,7 @@ function Owner({ team, me }: { team: Team | undefined; me: boolean }) {
   return (
     <span className={`flex min-w-0 items-center gap-1.5 ${me ? 'font-semibold text-teal' : ''}`}>
       <TeamAvatar url={team.avatarUrl} name={team.name} size={16} />
-      <span className="truncate">{me ? 'You' : team.name}</span>
+      <span className="break-words">{me ? 'You' : team.name}</span>
     </span>
   )
 }
@@ -448,11 +448,11 @@ function RankList({
               <span className="flex min-w-0 items-center gap-2.5">
                 <PlayerAvatar id={r.id} pos={r.pos} size={30} />
                 <span className="min-w-0">
-                  <span className="block truncate text-[13.5px] font-semibold">
+                  <span className="block break-words text-[13.5px] font-semibold">
                     {shortName(p, r.id)}
                     <InjuryTag status={p?.injury ?? null} />
                   </span>
-                  <span className="block truncate text-[11px] text-muted">
+                  <span className="block break-words text-[11px] text-muted">
                     {p?.team ?? 'FA'}
                     {opp && <span className="text-faint"> · {opp === 'BYE' ? 'bye' : opp}</span>}
                     {lv && lv.state !== 'pre' && (
@@ -549,7 +549,7 @@ function TierBoard({
                               title={team ? team.name : 'Free agent'}
                             >
                               <span className="tabular w-5 shrink-0 text-right text-[11px] text-faint">{r.posRank}</span>
-                              <span className={`min-w-0 flex-1 truncate ${me ? 'font-semibold text-teal' : ''}`}>
+                              <span className={`min-w-0 flex-1 break-words ${me ? 'font-semibold text-teal' : ''}`}>
                                 {shortName(p, r.id)}
                                 <InjuryTag status={p?.injury ?? null} />
                               </span>

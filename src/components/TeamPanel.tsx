@@ -154,7 +154,7 @@ export function TeamPanel(props: Props) {
         <TeamAvatar url={team.avatarUrl} name={team.name} />
         <div className="min-w-0 flex-1">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">{label}</div>
-          <div className="truncate text-[15px] font-semibold">{team.name}</div>
+          <div className="break-words text-[15px] font-semibold">{team.name}</div>
         </div>
         {wr && (
           <div className="text-right">

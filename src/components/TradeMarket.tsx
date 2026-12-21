@@ -114,7 +114,7 @@ export function TradeMarket({
                   <span className="tabular w-4 shrink-0 text-[11.5px] font-semibold text-faint">{i + 1}</span>
                   <TeamAvatar url={team?.avatarUrl ?? null} name={name} size={24} />
                   <span className="min-w-0">
-                    <span className={`block truncate text-[13px] font-semibold ${b.rosterId === meRosterId ? 'text-teal' : ''}`}>{name}</span>
+                    <span className={`block break-words text-[13px] font-semibold ${b.rosterId === meRosterId ? 'text-teal' : ''}`}>{name}</span>
                     <span className="block text-[10.5px] text-faint">
                       {b.trades} {b.trades === 1 ? 'deal' : 'deals'} · ahead in {b.won}
                     </span>

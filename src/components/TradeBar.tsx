@@ -50,7 +50,7 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
     <div className="min-w-0 flex-1">
       <div className="mb-2 flex items-baseline gap-2">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">{title}</span>
-        <span className="truncate text-[11px] text-faint">{subtitle}</span>
+        <span className="break-words text-[11px] text-faint">{subtitle}</span>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {selected.map((id) => {
@@ -114,7 +114,7 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
                     className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] hover:bg-panel-3"
                   >
                     <PlayerAvatar id={id} pos={p?.pos ?? ''} size={26} />
-                    <span className="flex-1 truncate">{p ? `${p.first} ${p.last}` : id}</span>
+                    <span className="flex-1 break-words">{p ? `${p.first} ${p.last}` : id}</span>
                     <span className="text-[11px]">
                       <PosText pos={p?.pos ?? ''} /> <span className="text-muted">{p?.team ?? 'FA'}</span>
                       <InjuryTag status={p?.injury ?? null} />

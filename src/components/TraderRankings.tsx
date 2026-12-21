@@ -116,7 +116,7 @@ export function TraderRankings({
               >
                 <TeamAvatar url={team?.avatarUrl ?? null} name={name} size={26} />
                 <span className="min-w-0">
-                  <span className={`block truncate text-[13.5px] font-semibold ${r.rosterId === meRosterId ? 'text-teal' : ''}`}>{name}</span>
+                  <span className={`block break-words text-[13.5px] font-semibold ${r.rosterId === meRosterId ? 'text-teal' : ''}`}>{name}</span>
                   <span className="block text-[11.5px] leading-snug text-muted">{verdict(r)}</span>
                 </span>
               </button>

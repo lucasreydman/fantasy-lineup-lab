@@ -177,7 +177,7 @@ export function PlayerRow({
             onClick={openCard}
             onKeyDown={(e) => e.key === 'Enter' && openCard(e)}
             title="Player news and details"
-            className={`truncate text-[14px] font-medium decoration-faint underline-offset-2 sm:cursor-pointer sm:hover:underline ${tag === 'traded' ? 'line-through decoration-muted' : ''}`}
+            className={`break-words text-[14px] font-medium decoration-faint underline-offset-2 sm:cursor-pointer sm:hover:underline ${tag === 'traded' ? 'line-through decoration-muted' : ''}`}
           >
             {name}
           </span>
@@ -200,7 +200,7 @@ export function PlayerRow({
             </span>
           )}
         </div>
-        <div className="truncate text-[11.5px] text-muted">
+        <div className="break-words text-[11.5px] text-muted">
           <PosText pos={pos} /> <span>{player?.team ?? 'FA'}</span>
           <span className={`ml-1.5 ${bye ? 'font-semibold text-warn' : ''}`}>{opponent}</span>
           {live && gameLabel(live.game) && (
@@ -209,7 +209,7 @@ export function PlayerRow({
           {aside && <span className="ml-2 text-faint max-sm:hidden">{aside}</span>}
         </div>
         {/* Phones: its own line, so the name it's about isn't truncated away. */}
-        {aside && <div className="truncate text-[11px] text-faint sm:hidden">{aside}</div>}
+        {aside && <div className="break-words text-[11px] text-faint sm:hidden">{aside}</div>}
       </div>
       <RowActionsInline actions={acts} onMore={() => setSheet(true)} />
       <PointsCell blend={playing ? null : (blend ?? null)}>

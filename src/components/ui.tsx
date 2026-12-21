@@ -170,7 +170,8 @@ export function GradeChip({ pos, grade, shade, compact }: { pos: string; grade: 
 /** Phone-width stand-in for the Grade and Position-rank columns: the chip, with "RB7 · high-end" under it. */
 export function GradeStack({ pos, grade, shade, posRank }: { pos: string; grade: number; shade: string; posRank: number }) {
   return (
-    <span className="flex flex-col items-start gap-0.5">
+    // Chip and rank centred on each other, so the chip doesn't drift with the width of the text under it.
+    <span className="flex w-[84px] flex-col items-center gap-0.5 text-center">
       <GradeChip pos={pos} grade={grade} shade={shade} compact />
       <span className="tabular text-[10px] whitespace-nowrap text-muted">
         {pos}

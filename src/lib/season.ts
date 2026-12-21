@@ -16,3 +16,14 @@ export function playoffWeeks(settings: Record<string, unknown>): { start: number
   const weeks = type === 2 ? rounds * 2 : type === 1 ? rounds + 1 : rounds
   return { start, end: Math.min(LAST_NFL_WEEK, start + weeks - 1) }
 }
+
+/**
+ * Can this league still trade in `week`? Sleeper's `trade_deadline` is the last week trades
+ * go through (99 means no deadline); a commissioner can also switch trades off, and a
+ * finished league trades no more.
+ */
+export function tradesOpen(league: { status?: string; settings: Record<string, unknown> }, week: number): boolean {
+  if (league.status === 'complete' || league.settings.disable_trades === 1) return false
+  const deadline = Number(league.settings.trade_deadline)
+  return !deadline || deadline >= 99 || week <= deadline
+}

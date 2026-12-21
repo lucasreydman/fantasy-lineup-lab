@@ -114,7 +114,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
           <PlayerAvatar id={id} pos={pos} size={52} />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1 text-[18px] font-semibold">
-              <span className="truncate">{name}</span>
+              <span className="break-words">{name}</span>
               <InjuryTag status={player?.injury ?? null} />
             </div>
             <div className="text-[12.5px] text-muted">

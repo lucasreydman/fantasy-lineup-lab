@@ -142,8 +142,8 @@ export function Setup({ season, week, onPick, onInstall }: Props) {
             >
               <TeamAvatar url={leagueAvatar(l.avatar)} name={l.name} />
               <div className="min-w-0 flex-1">
-                <div className="truncate text-[15px] font-semibold">{l.name}</div>
-                <div className="truncate text-[12px] text-muted">
+                <div className="break-words text-[15px] font-semibold">{l.name}</div>
+                <div className="break-words text-[12px] text-muted">
                   {l.total_rosters} teams · {scoringLabel(l.scoring_settings)}
                   {l.roster_positions.includes('SUPER_FLEX') && ' · Superflex'}
                 </div>
@@ -207,7 +207,7 @@ function StatusLine({ s }: { s: MyLeagueStatus }) {
   return (
     <div className="mt-1 flex min-w-0 items-center gap-1.5 text-[11.5px]">
       {!regular && <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-bold ${TONE_CLASS[s.text.tone]}`}>{s.text.pill}</span>}
-      <span className="min-w-0 truncate text-muted">
+      <span className="min-w-0 break-words text-muted">
         <span className="tabular">{record}</span>
         {regular ? ` · ${ordinal(s.rank)} of ${s.teams}` : s.text.detail ? ` · ${s.text.detail}` : ''}
       </span>

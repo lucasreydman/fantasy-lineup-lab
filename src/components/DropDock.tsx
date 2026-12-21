@@ -28,7 +28,7 @@ function Zone({ side, team, label }: { side: string; team: Team; label: string }
       <TeamAvatar url={team.avatarUrl} name={team.name} size={32} />
       <div className="min-w-0">
         <div className="text-[10.5px] font-semibold uppercase tracking-wider text-teal">{label}</div>
-        <div className="truncate text-[13px] font-semibold">{team.name}</div>
+        <div className="break-words text-[13px] font-semibold">{team.name}</div>
       </div>
     </div>
   )

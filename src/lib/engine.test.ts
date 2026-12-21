@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { playoffWeeks } from './season'
+import { playoffWeeks, tradesOpen } from './season'
 import { optimizeLineup, rosterLimit } from './lineup'
 import { scoreStats } from './scoring'
 import { emptyPlan, evaluateTeam, moveTags, planPickups, type EvalContext, type TeamEnv, type TeamPlan } from './trade'
@@ -213,5 +213,16 @@ describe('evaluateTeam robustness', () => {
       view, decide: view, irSlots: 0, irEligible: () => false, pool: [], posOf: () => 'RB',
     })
     expect(ev.rosterAfter.filter((x) => x === 'a')).toHaveLength(1)
+  })
+})
+
+describe('tradesOpen', () => {
+  it('closes after the deadline week, when switched off, and once the league is done', () => {
+    const league = (settings: Record<string, unknown>, status = 'in_season') => ({ status, settings })
+    expect(tradesOpen(league({ trade_deadline: 12 }), 12)).toBe(true)
+    expect(tradesOpen(league({ trade_deadline: 12 }), 15)).toBe(false)
+    expect(tradesOpen(league({ trade_deadline: 99 }), 16)).toBe(true)
+    expect(tradesOpen(league({ trade_deadline: 99, disable_trades: 1 }), 3)).toBe(false)
+    expect(tradesOpen(league({ trade_deadline: 99 }, 'complete'), 17)).toBe(false)
   })
 })

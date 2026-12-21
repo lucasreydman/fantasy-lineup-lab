@@ -258,7 +258,7 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
                     <div key={id} className="flex items-center gap-2 py-0.5">
                       <TeamAvatar url={byId.get(id)?.avatarUrl ?? null} name={nameOf(id)} size={18} />
                       <span
-                        className={`min-w-0 flex-1 truncate text-[12.5px] ${id === lead ? 'font-semibold text-ink' : 'text-muted'} ${
+                        className={`min-w-0 flex-1 break-words text-[12.5px] ${id === lead ? 'font-semibold text-ink' : 'text-muted'} ${
                           id === meRosterId ? 'text-teal' : ''
                         }`}
                       >
@@ -358,8 +358,8 @@ function Score({ side, me, right, seed }: { side: Side; me: boolean; right?: boo
       <div className={`flex min-w-0 items-center gap-2 ${right ? 'flex-row-reverse' : ''}`}>
         <TeamAvatar url={team.avatarUrl} name={team.name} size={36} />
         <div className="min-w-0">
-          <div className={`truncate text-[14px] font-bold ${me ? 'text-teal' : ''}`}>{team.name}</div>
-          <div className="truncate text-[11px] text-muted">
+          <div className={`break-words text-[14px] font-bold ${me ? 'text-teal' : ''}`}>{team.name}</div>
+          <div className="break-words text-[11px] text-muted">
             {team.record.wins}-{team.record.losses}
             {team.record.ties ? `-${team.record.ties}` : ''}
             {seed ? ` · ${seed} seed` : ''} · @{team.ownerName}
@@ -408,11 +408,11 @@ function PlayerCell({
         <PlayerAvatar id={line.id} pos={pos} size={30} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[12.5px] font-semibold sm:text-[13px]">
+        <span className="block break-words text-[12.5px] font-semibold sm:text-[13px]">
           {shortName(p, line.id)}
           <InjuryTag status={p?.injury ?? null} />
         </span>
-        <span className="block truncate text-[10.5px] text-muted sm:text-[11px]">
+        <span className="block break-words text-[10.5px] text-muted sm:text-[11px]">
           <PosText pos={pos} /> {p?.team ?? ''} <span className={statusTone}>{status && `· ${status}`}</span>
         </span>
       </span>

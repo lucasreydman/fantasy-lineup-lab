@@ -400,17 +400,17 @@ export function TradeHistory({ league, teams, players, currentWeek, seasonStart,
               }`}
             >
               <span className="flex w-full items-baseline justify-between gap-2">
-                <span className="truncate text-[13.5px] font-semibold">{c.label}</span>
+                <span className="break-words text-[13.5px] font-semibold">{c.label}</span>
                 <span className="tabular shrink-0 text-[10.5px] whitespace-nowrap text-faint">
                   {c.size} {c.unit}
                   {c.size === 1 ? '' : 's'}
                 </span>
               </span>
-              <span className="mt-0.5 block w-full truncate text-[11.5px] text-muted">{CAPTION[c.id]}</span>
+              <span className="mt-0.5 block w-full break-words text-[11.5px] text-muted">{CAPTION[c.id]}</span>
               <span className="mt-2 flex w-full items-baseline justify-between gap-3 border-t border-line/70 pt-2">
                 {c.lead ? (
                   <>
-                    <span className="min-w-0 truncate text-[12.5px]">
+                    <span className="min-w-0 break-words text-[12.5px]">
                       <span className="mr-1.5 text-[10.5px] font-semibold text-faint">#1</span>
                       {c.lead.who}
                     </span>
@@ -497,10 +497,10 @@ export function TradeHistory({ league, teams, players, currentWeek, seasonStart,
                   <span className="flex min-w-0 items-center gap-2.5">
                     <PlayerAvatar id={x.g.id} pos={p?.pos ?? '?'} size={30} />
                     <span className="min-w-0">
-                      <span className="block truncate text-[13.5px] font-semibold">
+                      <span className="block break-words text-[13.5px] font-semibold">
                         {pname(x.g.id)} <span className="text-[11px]"><PosText pos={p?.pos ?? '?'} /></span>
                       </span>
-                      <span className="block truncate text-[11px] text-faint">
+                      <span className="block break-words text-[11px] text-faint">
                         to {nameOf(x.s.rosterId)} · {dateFmt.format(x.t.when)} · {x.g.games ? `${fmt1(x.g.scored)} pts in ${x.g.games} since` : 'no games since'}
                       </span>
                     </span>
@@ -549,7 +549,7 @@ function Verdict({
         <div className="text-[13px] font-semibold text-muted">{ungraded ? 'No verdict' : 'Even'}</div>
       ) : (
         <div className="flex items-baseline gap-1.5">
-          <span className="min-w-0 truncate text-[13px] font-semibold">{nameOf(winner)}</span>
+          <span className="min-w-0 break-words text-[13px] font-semibold">{nameOf(winner)}</span>
           <span className="tabular shrink-0 text-[12.5px] font-semibold text-up">+{fmt1(margin)}</span>
         </div>
       )}
@@ -693,7 +693,7 @@ function TradeCard({
           {rank !== null && (
             <span className="tabular shrink-0 rounded-lg bg-teal px-2 py-0.5 text-[13px] font-bold text-bg">#{rank}</span>
           )}
-          <span className="truncate">
+          <span className="break-words">
             {rank !== null && metric ? <span className="text-ink">{metric} · </span> : null}
             {dateFmt.format(trade.when)} · Week {trade.week}
           </span>
@@ -794,7 +794,7 @@ function SideBlock({
         <TeamAvatar url={team?.avatarUrl ?? null} name={name} size={22} />
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
-            <span className="truncate text-[13.5px] font-semibold">{name}</span>
+            <span className="break-words text-[13.5px] font-semibold">{name}</span>
             <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} title="This side's line on the chart" />
           </span>
           <span className="tabular block text-[10.5px] text-faint">
@@ -820,14 +820,14 @@ function SideBlock({
             <li key={g.id} className="flex items-center gap-2 text-[12.5px]">
               <PlayerAvatar id={g.id} pos={p?.pos ?? '?'} size={24} />
               <span className="min-w-0 flex-1">
-                <span className="block truncate">
+                <span className="block break-words">
                   {shortName(p, g.id)} <span className="text-[10.5px]"><PosText pos={p?.pos ?? '?'} /></span>
                 </span>
-                <span className="tabular block truncate text-[10.5px] text-faint">
+                <span className="tabular block break-words text-[10.5px] text-faint">
                   {fmt1(g.thenRate)}/wk proj. then · {g.games ? `${fmt1(g.scored)} pts in ${g.games} ${g.flip || g.dropped ? 'while held' : 'since'}` : g.flip || g.dropped ? 'no games while held' : 'no games since'}
                 </span>
                 {(g.flip || g.dropped || g.injuryLoss >= 1) && (
-                  <span className="tabular block truncate text-[10.5px] text-warn">
+                  <span className="tabular block break-words text-[10.5px] text-warn">
                     {[
                       g.flip ? `flipped Wk ${g.flip.week} worth ${fmt1(g.flip.value)}` : '',
                       g.dropped ? `dropped Wk ${g.dropped}` : '',

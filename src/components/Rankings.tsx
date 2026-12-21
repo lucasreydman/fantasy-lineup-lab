@@ -351,10 +351,10 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
                   <TeamAvatar url={team.avatarUrl} name={team.name} size={32} />
                   <span className="min-w-0">
                     <span className="flex items-center gap-1.5">
-                      <span className="truncate text-[14px] font-semibold">{team.name}</span>
+                      <span className="break-words text-[14px] font-semibold">{team.name}</span>
                       {isMe && <span className="shrink-0 rounded bg-teal/20 px-1.5 text-[10px] font-bold text-teal">YOU</span>}
                     </span>
-                    <span className="block truncate text-[11.5px] text-muted">
+                    <span className="block break-words text-[11.5px] text-muted">
                       {team.record.wins}-{team.record.losses}
                       {team.record.ties ? `-${team.record.ties}` : ''} · <span style={{ color: TIER_COLOR[t.tier] }}>{t.tier}</span>
                     </span>
@@ -453,7 +453,7 @@ function TeamDetail({ t, result, players }: { t: TeamPower; result: PowerResult;
             return (
               <li key={c.id} className="flex items-center gap-2 text-[13px]">
                 <PlayerAvatar id={c.id} pos={p?.pos ?? '?'} size={26} />
-                <span className="min-w-0 flex-1 truncate">
+                <span className="min-w-0 flex-1 break-words">
                   {shortName(p, c.id)} <span className="text-[11px]"><PosText pos={p?.pos ?? '?'} /></span>
                 </span>
                 <span className="tabular font-semibold">{fmt1(c.avg)}</span>
