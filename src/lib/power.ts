@@ -17,6 +17,7 @@
 //     79-87%: that's the availability chain
 //   - the spread of results around a projection grows with it (WR: sd 5 at 5 pts, 9 at 16)
 
+import { LEFT_EARLY, stepAvailability } from './availability'
 import { optimizeLineup, SLOT_ELIGIBILITY } from './lineup'
 import type { PointsFn } from './scoring'
 import type { BracketMatch, Team } from './types'
@@ -25,8 +26,6 @@ import type { BracketMatch, Team } from './types'
 export const CALIBRATION: Record<string, number> = { QB: 0.95, RB: 0.96, WR: 0.94, TE: 0.97, K: 1, DEF: 1 }
 /** Chance a healthy player misses next week. */
 const MISS: Record<string, number> = { QB: 0.09, RB: 0.06, WR: 0.08, TE: 0.05, K: 0.02, DEF: 0 }
-/** Chance a player who's out is back the following week. Together with MISS this reproduces the measured 1-6 week curve. */
-const RETURN = 0.28
 /** Standard deviation of the result around a projection of x points: a + b * x. */
 const SPREAD: Record<string, [number, number]> = {
   QB: [5.5, 0.1], RB: [2.8, 0.36], WR: [3.4, 0.35], TE: [3.3, 0.37], K: [4.7, 0], DEF: [3.9, 0.27],
@@ -140,6 +139,12 @@ export interface PowerInput {
     inPlay?: Record<number, { mean: number; sd: number }[]>
     fixed?: Record<string, number>
   } | null
+  /**
+   * Who's hurt now (see `injuryState`): player id -> straight games missed by the end of the
+   * current week, or -1 for a player hurt during it. Anyone left out is healthy. A player out
+   * comes back at the measured rate for how long he's been out (availability.ts).
+   */
+  injured?: Record<string, number>
   sims?: number
   seed?: number
 }
@@ -309,6 +314,8 @@ interface SimPlayer {
   streamer: boolean
   /** Best ball, the week in progress: his score as it stands, not to be drawn again. */
   fixed?: number
+  /** Availability state after the current week: 0 healthy, -1 hurt in it, else games missed. */
+  hurt: number
 }
 
 export function powerRankings(input: PowerInput): PowerResult {
@@ -328,10 +335,14 @@ export function powerRankings(input: PowerInput): PowerResult {
   const rosters: SimPlayer[][] = teams.map((t) => {
     const own: SimPlayer[] = [...new Set([...t.active, ...t.reserve])].map((id) => {
       const pos = input.posOf(id)
-      const shown = weeks.map((w) => calibrated(input.points(id, w), pos))
+      const hurt = input.injured?.[id] ?? 0
+      // The game after leaving one hurt, he scores less when he does play.
+      const kept = hurt < 0 ? LEFT_EARLY[pos === 'QB' ? 'QB' : 'other'].kept : 1
+      const shown = weeks.map((w, wi) => calibrated(input.points(id, w), pos) * (wi === 1 ? kept : 1))
       return {
         pos, positions: input.positionsOf(id), mean: shown.map((x, wi) => (wi === liveAt && kickedOff.has(id) ? 0 : x)), shown, streamer: false,
         fixed: liveAt >= 0 ? input.live!.fixed?.[id] : undefined,
+        hurt,
       }
     })
     const streamers: SimPlayer[] = input.bestBall
@@ -340,7 +351,7 @@ export function powerRankings(input: PowerInput): PowerResult {
           .filter((pos) => startable.has(pos))
           .map((pos) => {
             const mean = weeks.map((w) => calibrated(input.replacement(w, pos), pos))
-            return { pos, positions: [pos], mean, shown: mean, streamer: true }
+            return { pos, positions: [pos], mean, shown: mean, streamer: true, hurt: 0 }
           })
     return [...own, ...streamers]
   })
@@ -403,10 +414,22 @@ export function powerRankings(input: PowerInput): PowerResult {
     for (let t = 0; t < T; t++) {
       const roster = rosters[t]
       const avail = roster.map(() => true)
+      // Straight games missed (0 = played last week, -1 = hurt in last week's game).
+      const state = roster.map(() => 0)
       for (let wi = 0; wi < W; wi++) {
         for (let i = 0; i < roster.length; i++) {
-          if (roster[i].streamer) continue
-          avail[i] = avail[i] ? rng() >= (MISS[roster[i].pos] ?? 0.07) : rng() < RETURN
+          const p = roster[i]
+          if (p.streamer) continue
+          if (wi === 0 && p.hurt !== 0) {
+            // This week is already known: out means out (Doubtful players mostly sit too), and a
+            // player hurt during it has played it. The chain starts from there.
+            avail[i] = p.hurt < 0
+            state[i] = p.hurt
+            continue
+          }
+          const next = stepAvailability(state[i], p.pos, rng(), MISS[p.pos] ?? 0.07)
+          avail[i] = next.plays
+          state[i] = next.state
         }
         let total = wi === liveAt ? bankedAt[t] : 0
         if (wi === liveAt) for (const p of inPlayAt[t]) total += drawAround(rng, p.mean, p.sd)

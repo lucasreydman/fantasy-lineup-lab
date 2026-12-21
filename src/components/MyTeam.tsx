@@ -427,6 +427,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
     const opp = actual === undefined ? opponentOf(board.projections.get(id), w) : null
     const r = leagueView.ranks.byId.get(id)
     const lv = w === currentWeek ? board.scorer.live(id) : null
+    const odds = actual === undefined ? playOdds(id, w) : null
     const when = lv ? gameLabel(lv.game) : ''
     return (
       <button
@@ -446,7 +447,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
             <PosText pos={pos} /> {p?.team ?? 'FA'}
             {opp && <span className="text-faint"> · {opp === 'BYE' ? 'bye' : opp}</span>}
             {when && <span className={lv?.state === 'live' ? 'font-semibold text-up' : 'text-faint'}> · {when}</span>}
-            {playOdds(id, w) !== null && <span className="font-semibold text-warn"> · {pctOf(playOdds(id, w)!)} to play</span>}
+            {odds !== null && <span className="font-semibold text-warn"> · {pctOf(odds)} to play</span>}
           </span>
         </span>
         <span className="md:hidden">{r && <GradeStack pos={r.pos} grade={r.grade} shade={r.shade} posRank={r.posRank} />}</span>
@@ -469,6 +470,12 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
             <span className="block text-[10.5px] text-faint" title="Projected finish: points so far plus the projection for the time left">
               proj {fmt1(pts)}
             </span>
+          </span>
+        ) : odds !== null ? (
+          // He plays or he doesn't: what he'd score if he does, and the odds, not an average of the two.
+          <span className="tabular text-right leading-tight" title={`Expected ${fmt1(pts)}: ${fmt1(pts / odds)} if he plays, ${pctOf(odds)} chance he does`}>
+            <span className="block text-[14px] font-semibold text-muted">{fmt1(pts / odds)}</span>
+            <span className="block text-[10.5px] font-semibold text-warn">{pctOf(odds)}</span>
           </span>
         ) : (
           <span

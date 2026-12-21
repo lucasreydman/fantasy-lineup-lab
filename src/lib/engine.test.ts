@@ -1,6 +1,6 @@
 import type { Player } from './types'
 import { makeScorer } from './scoring'
-import { availabilityAhead, withAvailability } from './availability'
+import { availabilityAhead, stepAvailability, withAvailability } from './availability'
 import { describe, expect, it } from 'vitest'
 import { playoffWeeks, tradesOpen } from './season'
 import { optimizeLineup, rosterLimit } from './lineup'
@@ -273,5 +273,17 @@ describe('withAvailability', () => {
     expect(s.points('star', 15)).toBe(18)
     expect(s.points('star', 16)).toBeCloseTo(18 * 0.47, 1)
     expect(s.points('back', 16)).toBeCloseTo(6 + 0.46 * 0.53 * 18, 1)
+  })
+})
+
+describe('stepAvailability', () => {
+  it('healthy players miss at the healthy rate; the out come back at the rate for how long they have been out', () => {
+    expect(stepAvailability(0, 'RB', 0.5, 0.06)).toEqual({ plays: true, state: 0 })
+    expect(stepAvailability(0, 'RB', 0.97, 0.06)).toEqual({ plays: false, state: 1 })
+    expect(stepAvailability(1, 'RB', 0.46, 0.06).plays).toBe(true)
+    expect(stepAvailability(1, 'RB', 0.48, 0.06)).toEqual({ plays: false, state: 2 })
+    expect(stepAvailability(5, 'WR', 0.2, 0.06)).toEqual({ plays: false, state: 6 })
+    expect(stepAvailability(-1, 'QB', 0.29, 0.09).plays).toBe(true)
+    expect(stepAvailability(-1, 'QB', 0.31, 0.09)).toEqual({ plays: false, state: 1 })
   })
 })

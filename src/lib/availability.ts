@@ -48,10 +48,40 @@ export interface Availability {
 const FULL: Availability = { plays: 1, kept: 1 }
 
 /**
- * How available a player is `ahead` games after the current week, from his tag now, when he
- * last played (`last`; null = not this season, undefined = unknown), and this week's game:
- * whether it has kicked off for his team and whether he got on the field.
+ * Where a player stands after the current week: healthy (0), out with `missed` straight games
+ * missed by the end of it (a positive count), or hurt during this week's game (-1). `last` is the
+ * last week he played (null = not this season, undefined = unknown); `game` is whether this
+ * week's game has kicked off for his team and whether he got on the field.
  */
+export function injuryState(
+  p: Player | undefined,
+  now: number,
+  last: number | null | undefined,
+  game: { started: boolean; played: boolean },
+): { missed: number; doubtful: boolean } {
+  const none = { missed: 0, doubtful: false }
+  if (!p || !SKILL.has(p.pos)) return none
+  const longTerm = p.status === 'Injured Reserve' || p.status === 'PUP' || p.injury === 'IR' || p.injury === 'PUP'
+  const tag = p.injury ?? ''
+  if (!longTerm && tag !== 'Out' && tag !== 'Doubtful') return none
+  if (game.started && game.played && !longTerm) return { missed: -1, doubtful: false }
+  const missed = longTerm ? Math.max(4, last ? now - last : 8) : last === undefined ? 1 : last === null ? 8 : Math.max(1, now - last)
+  // A Doubtful player who hasn't played yet may still go this week.
+  return { missed, doubtful: tag === 'Doubtful' && !game.started && !longTerm }
+}
+
+/**
+ * One week of the availability chain. `state` is 0 (played last week), -1 (hurt during last
+ * week's game) or the number of straight games missed; `u` is a uniform draw. Returns whether he
+ * plays this week and his state after it.
+ */
+export function stepAvailability(state: number, pos: string, u: number, healthyMiss: number): { plays: boolean; state: number } {
+  const chance = state === 0 ? 1 - healthyMiss : state < 0 ? LEFT_EARLY[pos === 'QB' ? 'QB' : 'other'].plays : returnHazard(state, pos)
+  if (u < chance) return { plays: true, state: 0 }
+  return { plays: false, state: state <= 0 ? 1 : state + 1 }
+}
+
+/** How available a player is `ahead` games after the current week (see `injuryState`). */
 export function availabilityAhead(
   p: Player | undefined,
   ahead: number,
@@ -59,25 +89,20 @@ export function availabilityAhead(
   last: number | null | undefined,
   game: { started: boolean; played: boolean },
 ): Availability {
-  if (!p || ahead < 1 || !SKILL.has(p.pos)) return FULL
-  const longTerm = p.status === 'Injured Reserve' || p.status === 'PUP' || p.injury === 'IR' || p.injury === 'PUP'
-  const tag = p.injury ?? ''
-  if (!longTerm && tag !== 'Out' && tag !== 'Doubtful') return FULL
-
+  if (ahead < 1) return FULL
+  const { missed, doubtful } = injuryState(p, now, last, game)
+  if (missed === 0) return FULL
   // Hurt in this week's game: the measured left-early odds for the next one, then the usual return rate.
-  if (game.started && game.played && !longTerm) {
-    const first = LEFT_EARLY[p.pos === 'QB' ? 'QB' : 'other']
+  if (missed < 0) {
+    const first = LEFT_EARLY[p!.pos === 'QB' ? 'QB' : 'other']
     let out = 1 - first.plays
-    for (let i = 1; i < ahead; i++) out *= 1 - returnHazard(i, p.pos)
+    for (let i = 1; i < ahead; i++) out *= 1 - returnHazard(i, p!.pos)
     return { plays: 1 - out, kept: ahead === 1 ? first.kept : 1 }
   }
-
-  // Missing this week: count the games missed by the end of it, and roll the return rate forward.
-  const missed = longTerm ? Math.max(4, last ? now - last : 8) : last === undefined ? 1 : last === null ? 8 : Math.max(1, now - last)
+  // Missing this week: roll the return rate forward from the games missed by the end of it.
   let out = 1
-  for (let i = 0; i < ahead; i++) out *= 1 - returnHazard(missed + i, p.pos)
-  // A Doubtful player who hasn't played yet may still go this week, and then he's no worse off later.
-  const healthyNow = tag === 'Doubtful' && !game.started && !longTerm ? DOUBTFUL_PLAYS : 0
+  for (let i = 0; i < ahead; i++) out *= 1 - returnHazard(missed + i, p!.pos)
+  const healthyNow = doubtful ? DOUBTFUL_PLAYS : 0
   return { plays: healthyNow + (1 - healthyNow) * (1 - out), kept: 1 }
 }
 
