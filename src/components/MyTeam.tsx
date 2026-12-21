@@ -249,12 +249,27 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
           5,
         )
       : []
+    // What each move does, week by week: who he'd start over, on both players' straight projections.
+    const lineCtx = { slots, points, positionsOf: leagueView.positionsOf, lock: leagueView.lockOf(team) }
+    const moves = pickups.map((pick) => {
+      const after = [...team.active.filter((id) => id !== pick.drop), pick.id]
+      const weeks = liveWeeks.flatMap((w) => {
+        const before = lineupAt(team.active, w, lineCtx)
+        const next = lineupAt(after, w, lineCtx)
+        const startsNow = new Set(next.slots.flatMap((x) => (x.playerId ? [x.playerId] : [])))
+        if (!startsNow.has(pick.id)) return []
+        const over = before.slots.flatMap((x) => (x.playerId && !startsNow.has(x.playerId) ? [x.playerId] : []))[0] ?? null
+        return [{ week: w, proj: points(pick.id, w), over, overProj: over ? points(over, w) : 0 }]
+      })
+      const dropProj = pick.drop ? liveWeeks.reduce((sum, w) => sum + points(pick.drop!, w), 0) : 0
+      return { ...pick, weeks, dropProj }
+    })
 
     const table = [...teams].sort(
       (a, b) => b.record.wins + b.record.ties / 2 - (a.record.wins + a.record.ties / 2) || b.record.pf - a.record.pf,
     )
     return {
-      lineup, check, alerts, pickups, opp, now, weights, weighted, liveWeeks,
+      lineup, check, alerts, pickups: moves, opp, now, weights, weighted, liveWeeks,
       seed: seeds?.get(team.rosterId) ?? null,
       weekRank: rankOf(leagueView.thisWeek.map((l) => l.total), i),
       rosAvg: leagueView.rosAvg[i],
@@ -574,43 +589,77 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
 
           <Card title="Waiver targets" aside={<LinkButton onClick={() => onNavigate('players')}>All players</LinkButton>}>
             {mine.weighted && mine.liveWeeks.length > 0 && (
-              <p className="border-b border-line/60 px-4 py-2 text-[11.5px] leading-relaxed text-muted">
-                Each week counted at the chance you're still playing then:{' '}
-                <span className="tabular">{mine.liveWeeks.map((w) => `W${w} ${pct(mine.weights.get(w) ?? 0)}`).join(' · ')}</span>
-              </p>
+              <div className="flex flex-wrap items-center gap-1.5 border-b border-line/60 px-4 py-2.5 text-[11.5px] text-muted">
+                <span>Weeks counted at your chance of still playing</span>
+                {mine.liveWeeks.map((w) => (
+                  <span key={w} className="tabular rounded-md bg-panel-3 px-1.5 py-0.5 text-[10.5px] font-semibold text-ink">
+                    W{w} {pct(mine.weights.get(w) ?? 0)}
+                  </span>
+                ))}
+              </div>
             )}
             {mine.liveWeeks.length === 0 && <Empty>No games left that count, so no pickup can help now.</Empty>}
             {mine.liveWeeks.length > 0 && mine.pickups.length === 0 && <Empty>No add (or add and drop) would improve this roster right now.</Empty>}
             {mine.pickups.map((pick) => {
               const p = players.get(pick.id)
               const r = leagueView.ranks.byId.get(pick.id)
+              const drop = pick.drop ? players.get(pick.drop) : null
+              const span = mine.liveWeeks.length > 1 ? `Weeks ${mine.liveWeeks[0]}–${mine.liveWeeks[mine.liveWeeks.length - 1]}` : `Week ${mine.liveWeeks[0]}`
               return (
                 <button
                   key={pick.id}
                   type="button"
                   onClick={() => setCard(pick.id)}
-                  className="flex w-full items-center gap-2.5 border-b border-line/60 px-4 py-2 text-left transition last:border-b-0 hover:bg-panel-2"
+                  className="flex w-full items-start gap-3 border-b border-line/60 px-4 py-3 text-left transition last:border-b-0 hover:bg-panel-2"
                 >
-                  <PlayerAvatar id={pick.id} pos={p?.pos ?? '?'} size={28} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-semibold">
-                      {shortName(p, pick.id)}
+                  <PlayerAvatar id={pick.id} pos={p?.pos ?? '?'} size={32} />
+                  <span className="min-w-0 flex-1 space-y-0.5">
+                    <span className="flex items-center gap-1.5">
+                      <span className="truncate text-[13.5px] font-semibold">{shortName(p, pick.id)}</span>
                       <InjuryTag status={p?.injury ?? null} />
-                    </span>
-                    <span className={`block truncate text-[11.5px] ${pick.net > 0 ? 'text-up' : 'text-muted'}`}>
-                      {pick.drop ? (pick.net > 0 ? `+${pick.net.toFixed(1)} pts after the drop` : `${p?.pos ?? ''} depth upgrade`) : pick.reason}
+                      {r && <GradeChip pos={r.pos} grade={r.grade} compact />}
                     </span>
                     <span className="block truncate text-[11px] text-muted">
+                      <PosText pos={p?.pos ?? '?'} /> {p?.team ?? 'FA'}
+                      {r && ` · ${r.pos}${r.posRank} rest of season`}
+                    </span>
+                    {pick.weeks.length > 0 ? (
+                      pick.weeks.slice(0, 3).map((x) => (
+                        <span key={x.week} className="tabular block truncate text-[11.5px] text-ink/90">
+                          <span className="text-muted">W{x.week}</span> starts{' '}
+                          {x.over ? (
+                            <>
+                              over <span className="font-semibold">{shortName(players.get(x.over), x.over)}</span> · {fmt1(x.proj)} vs {fmt1(x.overProj)}
+                            </>
+                          ) : (
+                            <>in an empty slot · {fmt1(x.proj)} proj</>
+                          )}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="block truncate text-[11.5px] text-muted">Depth: doesn't crack the lineup on these projections</span>
+                    )}
+                    <span className="block truncate text-[11.5px] text-muted">
                       {pick.drop ? (
                         <>
-                          Drop <span className="font-semibold text-down">{shortName(players.get(pick.drop), pick.drop)}</span>
+                          Drop <span className="font-semibold text-down">{shortName(drop ?? undefined, pick.drop)}</span>
+                          {drop?.pos ? ` (${drop.pos}` : ' ('}
+                          {` · ${fmt1(pick.dropProj)} proj ${mine.liveWeeks.length > 1 ? 'left' : `W${mine.liveWeeks[0]}`})`}
                         </>
                       ) : (
-                        'Open roster spot'
+                        'Open roster spot, no drop needed'
                       )}
                     </span>
                   </span>
-                  {r && <GradeStack pos={r.pos} grade={r.grade} shade={r.shade} posRank={r.posRank} />}
+                  <span
+                    className="shrink-0 text-right"
+                    title={`Lineup points added over ${span}${mine.weighted ? ', each week counted at your chance of still playing' : ''}`}
+                  >
+                    <span className={`tabular block text-[16px] leading-tight font-bold ${pick.net > 0 ? 'text-up' : 'text-muted'}`}>
+                      {pick.net > 0 ? `+${fmt1(pick.net)}` : '±0'}
+                    </span>
+                    <span className="block text-[10.5px] text-muted">{mine.weighted ? 'exp. pts' : 'pts'}</span>
+                  </span>
                 </button>
               )
             })}
