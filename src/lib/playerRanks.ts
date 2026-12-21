@@ -53,45 +53,6 @@ export interface RankInput {
   left?: (id: string, week: number) => number
 }
 
-/**
- * A player coming back from a long absence gives less than his projection says. Measured
- * on 2021-2026 (Sleeper results against the player's projection over his last three games
- * before he went out, for backs, receivers and tight ends who'd missed three or more team
- * games; 123 returns): per team game he produced 0.78, 0.73, 0.77 and 0.76 of a healthy
- * player's norm in his first four games back. It isn't a ramp: he scores about 0.8 of
- * normal in the first two games and 0.9 after, and misses 8-16% of games two to four.
- * Quarterbacks came out lower (about 0.4, 22 returns), but that sample is mostly benched
- * backups, so they get the same factor. This does not cover the chance he isn't back the
- * week he's projected to be: there's no record of old forward projections to measure it.
- */
-export const RETURN_KEPT = 0.75
-export const RETURN_GAMES = 4
-/** The measurement is of players who'd missed three or more games; a one-week absence gets no discount. */
-export const RETURN_MIN_MISSED = 3
-
-/**
- * `RETURN_KEPT` for the first `RETURN_GAMES` projected games of anyone coming back from a
- * long absence; 1 otherwise. A player counts when he's out now and will have missed
- * `RETURN_MIN_MISSED` or more weeks between his last game (`lastPlayed`, null = hasn't
- * played this season) and the week he's projected back.
- */
-export function returnDiscount(
-  weeks: number[],
-  points: PointsFn,
-  outNow: (id: string) => boolean,
-  lastPlayed: (id: string) => number | null,
-) {
-  const cache = new Map<string, Set<number>>()
-  return (id: string, week: number) => {
-    let back = cache.get(id)
-    if (!back) {
-      const games = outNow(id) ? weeks.filter((w) => points(id, w) > 0) : []
-      const missed = games.length ? games[0] - (lastPlayed(id) ?? 0) - 1 : 0
-      cache.set(id, (back = new Set(missed >= RETURN_MIN_MISSED ? games.slice(0, RETURN_GAMES) : [])))
-    }
-    return back.has(week) ? RETURN_KEPT : 1
-  }
-}
 
 /**
  * How much of a projected edge over replacement has shown up in results: [the week being

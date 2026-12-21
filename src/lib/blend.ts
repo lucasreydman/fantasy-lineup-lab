@@ -294,17 +294,23 @@ export function marketMean(market: PropMarket, line: number, overProb: number | 
 const bookWeight = (books: number) => (books >= 2 ? 0.85 : 0.7)
 const ESPN_WEIGHT = 0.5
 
-/** Availability for the priced week: practice reports are the best free tell on a Q tag. */
+/**
+ * Availability for the priced week, measured on nflverse injury reports 2019-2026 (QB/RB/WR/TE
+ * with an established role): Doubtful plays 0.02 (n=161); Questionable 0.73 (QB 0.52), and by
+ * the last practice of the week, did not practice 0.50, limited 0.75, full 0.89.
+ */
 export function healthFactor(p: Player | undefined): number {
   if (!p) return 1
   if (!p.team && p.pos !== 'DEF') return 0
   if (p.injury && HARD_OUT.has(p.injury)) return 0
   if (p.status && p.pos !== 'DEF' && (p.status === 'Injured Reserve' || p.status === 'PUP')) return 0
-  if (p.injury === 'Doubtful') return 0.2
+  if (p.injury === 'Doubtful') return 0.02
   if (p.injury === 'Questionable') {
     const prac = (p.practice ?? '').toLowerCase()
-    if (/did not|dnp|^out/.test(prac)) return 0.6
-    if (/limited/.test(prac)) return 0.85
+    if (/did not|dnp|^out/.test(prac)) return 0.5
+    if (/limited/.test(prac)) return 0.75
+    if (/full/.test(prac)) return 0.89
+    return p.pos === 'QB' ? 0.52 : 0.73
   }
   return 1
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { edgeReliability, leagueStarters, naturalTiers, rankPlayers, returnDiscount, type RankInput } from './playerRanks'
+import { edgeReliability, leagueStarters, naturalTiers, rankPlayers, type RankInput } from './playerRanks'
 
 /** 40 RBs from 20 pts down, 40 WRs from 19.75 down, 20 QBs from 25 down, half a point apart. */
 const pool: Record<string, number> = {}
@@ -101,25 +101,6 @@ describe('rankPlayers', () => {
     expect(adj.byId.get('k0')!.posRank).toBe(1)
   })
 
-  it('counts three quarters of a returning player\'s first four games back', () => {
-    const weeks = [12, 13, 14, 15, 16, 17, 18]
-    // rb0 is out now and projected back in Week 14.
-    const points = (id: string, w: number) => (id === 'rb0' && w < 14 ? 0 : (pool[id] ?? 0))
-    // Last played in Week 10: three weeks missed by the time he's back.
-    const discount = returnDiscount(weeks, points, (id) => id === 'rb0', () => 10)
-    expect(weeks.map((w) => discount('rb0', w))).toEqual([1, 1, 0.75, 0.75, 0.75, 0.75, 1])
-    expect(discount('rb1', 14)).toBe(1)
-    // Sitting out a week or two is not a long absence: no discount.
-    const short = returnDiscount(weeks, points, (id) => id === 'rb0', () => 11)
-    expect(weeks.map((w) => short('rb0', w))).toEqual([1, 1, 1, 1, 1, 1, 1])
-    // Hasn't played all season: as long an absence as there is.
-    expect(returnDiscount(weeks, points, (id) => id === 'rb0', () => null)('rb0', 14)).toBe(0.75)
-    const input = { ...base, weeks, points }
-    const repl = leagueStarters(input).find((x) => x.pos === 'RB')!.replacement
-    // Four games at 15 of his 20, then one at full strength.
-    expect(rankPlayers({ ...input, discount }).byId.get('rb0')!.vor).toBeCloseTo(4 * (15 - repl) + (20 - repl), 1)
-    expect(rankPlayers({ ...input, discount }).byId.get('rb0')!.total).toBe(100)
-  })
 
   it('leaves out players with nothing projected', () => {
     const r = rankPlayers({ ...base, ids: [...base.ids, 'rb99'] })

@@ -3,115 +3,191 @@ import type { Player } from './types'
 
 /*
  * An injury tag is about this week's game. Sleeper projects the weeks after it as if the
- * player is healthy, so a player who's Out now counts in full next week, and his backup
- * counts as a backup. This layer turns the tag into a chance of playing each later week,
- * and hands his backup the share of his points a backup has actually picked up.
+ * player is healthy, so a player who's Out now would count in full next week and his backup
+ * as a backup. This layer turns where a player stands now into a chance of playing each later
+ * week and the share of his projection he scores when he does, and hands his backup the share
+ * of the starter's points a backup has actually picked up.
  *
- * Measured on Sleeper stats, 2024 and 2025 Weeks 1-17 and 2026 Weeks 1-14, for fantasy-
- * relevant players with an established role (snap share 0.5+, QBs 0.75+), 90% intervals:
- *   plays the next game after a first miss: QB 0.32 [0.24, 0.41], RB/WR/TE 0.47 [0.42, 0.52];
- *   all 0.43. After 2-3 straight misses 0.27, 4-7 0.17, 8+ 0.05 (pooled; positions too thin).
- *   Left a game early (snap share under half his usual): plays the next game RB/WR/TE 0.62
- *   [0.56, 0.67], QB 0.30; scores 0.68x his average when he does.
- *   Next man up when the starter sits (his no-play weeks counted as 0), as a share of the
- *   starter's points: QB 0.95, RB 0.46, TE 0.26, WR 0.18.
- * The historical "misses" include some benchings, so the QB rates are on the low side.
+ * Measured on nflverse weekly injury reports and snap counts, 2019-2026 (bye weeks skipped),
+ * for QB/RB/WR/TE with an established role, 90% intervals; small groups shrunk toward the
+ * average (20 events of prior weight):
+ *   Out this week, first game missed: plays the next one QB 0.21, RB/WR/TE 0.35, by injury
+ *   (x the average): concussion 1.34, groin/hip 1.36, shoulder 1.20, hamstring and knee 0.92,
+ *   calf/achilles 0.85, foot/toe 0.72, ankle 0.71.
+ *   Doubtful: plays that week 0.02 (n=161), so he's out; the next game QB 0.27, others 0.47.
+ *   Out again after 2-3 misses: 0.43; after 4+: 0.36. On IR (off the report): 0.10 a week.
+ *   After that, straight misses so far 1: QB 0.275 / others 0.397, 2-3: 0.27, 4-7: 0.17, 8+: 0.07.
+ *   Hurt during a game (snap share under half his norm, the injury on the next report): plays the
+ *   next game 0.39 (QB about half that); concussion 0.46, hamstring 0.23, groin/hip 0.31, knee
+ *   0.35, foot 0.36, ankle 0.38, shoulder 0.41, ribs/back/hand about 0.5.
+ *   Points once back, against his pre-injury level, by games missed (game 1, 2, 3, 4 back):
+ *   none (played hurt) 0.70 0.78 0.81 0.86; 1-3: 0.95 then 1.0; 4+: 0.75 0.83 0.93 1.0;
+ *   concussion 0.9 then 1.0 (n=50-120); shoulder stays low, 0.69 to 0.78 through game 4.
+ *   Next man up when the starter sits (Sleeper stats 2024-26, his no-play weeks as 0), as a
+ *   share of the starter's points: QB 0.95, RB 0.46, TE 0.26, WR 0.18.
+ * Sleeper's projection for the week a player returns already has the dip in it (actual over
+ * projected 0.98 for returns), so only weeks after the current one are touched here.
  */
 
 const SKILL = new Set(['QB', 'RB', 'WR', 'TE'])
 
-/** Chance a player who has missed `missed` straight games so far plays the next one. */
-export function returnHazard(missed: number, pos: string): number {
-  if (missed <= 1) return pos === 'QB' ? 0.32 : 0.47
-  if (missed <= 3) return 0.27
-  if (missed <= 7) return 0.17
-  return 0.05
+export type InjuryGroup = 'concussion' | 'hamstring' | 'groin' | 'knee' | 'calf' | 'foot' | 'ankle' | 'shoulder' | 'upper' | 'other'
+
+/** The injury, from Sleeper's body part (and notes, for a concussion listed there). */
+export function injuryGroup(p: Pick<Player, 'bodyPart' | 'injuryNotes'> | undefined): InjuryGroup {
+  const text = `${p?.bodyPart ?? ''} ${p?.injuryNotes ?? ''}`.toLowerCase()
+  if (/concussion|head/.test(text)) return 'concussion'
+  if (/hamstring/.test(text)) return 'hamstring'
+  if (/groin|hip|quad|adductor|pelvis|core|abdom/.test(text)) return 'groin'
+  if (/calf|achilles|shin/.test(text)) return 'calf'
+  if (/knee|acl|mcl|meniscus|patell/.test(text)) return 'knee'
+  if (/foot|toe|heel|plantar|lisfranc/.test(text)) return 'foot'
+  if (/ankle/.test(text)) return 'ankle'
+  if (/shoulder|collarbone|clavicle|pectoral|ac joint/.test(text)) return 'shoulder'
+  if (/rib|chest|back|hand|wrist|finger|thumb|elbow|forearm|oblique/.test(text)) return 'upper'
+  return 'other'
 }
 
-export const LEFT_EARLY: Record<'QB' | 'other', { plays: number; kept: number }> = {
-  QB: { plays: 0.3, kept: 0.7 },
-  other: { plays: 0.62, kept: 0.68 },
+const OUT_FIRST = { QB: 0.21, other: 0.35 }
+const OUT_GROUP: Partial<Record<InjuryGroup, number>> = {
+  concussion: 1.34, groin: 1.36, shoulder: 1.2, hamstring: 0.92, knee: 0.92, calf: 0.85, foot: 0.72, ankle: 0.71,
+}
+const DOUBTFUL_NEXT = { QB: 0.27, other: 0.47 }
+const IN_GAME: Record<InjuryGroup, number> = {
+  concussion: 0.46, hamstring: 0.23, groin: 0.31, knee: 0.35, foot: 0.36, ankle: 0.38, shoulder: 0.41, calf: 0.3, upper: 0.5, other: 0.39,
+}
+const IN_GAME_QB = 0.5
+export const IR_WEEKLY = 0.1
+
+/** Chance a player who has missed `missed` straight games plays the next one, once nothing more specific is known. */
+export function returnHazard(missed: number, pos: string): number {
+  if (missed <= 1) return pos === 'QB' ? 0.275 : 0.397
+  if (missed <= 3) return 0.27
+  if (missed <= 7) return 0.17
+  return 0.07
+}
+
+/** Share of his usual points in his `game`th game back (1 = the first), after missing `missed`. */
+export function returnKept(missed: number, game: number, group: InjuryGroup): number {
+  if (game > 4) return 1
+  if (group === 'shoulder') return [0.69, 0.72, 0.75, 0.78][game - 1]
+  if (group === 'concussion' && missed < 4) return game === 1 ? 0.9 : 1
+  if (missed === 0) return [0.7, 0.78, 0.81, 0.86][game - 1]
+  if (missed <= 3) return game === 1 ? 0.95 : 1
+  return [0.75, 0.83, 0.93, 1][game - 1]
 }
 
 export const BACKUP_SHARE: Record<string, number> = { QB: 0.95, RB: 0.46, TE: 0.26, WR: 0.18 }
 
-/** Doubtful players who play anyway (the same figure the current week's projection uses). */
-const DOUBTFUL_PLAYS = 0.2
-
 export interface Availability {
   /** Chance he plays that week. */
   plays: number
-  /** Share of his projection he scores if he does (lower the game after leaving one hurt). */
+  /** Share of his projection he scores if he does. */
   kept: number
 }
 
 const FULL: Availability = { plays: 1, kept: 1 }
 
+/** Where a hurt player stands at the end of the current week. */
+export interface InjuryStart {
+  /** Chance he plays the next game. */
+  first: number
+  /** Straight games missed by the end of this week; 0 when he was hurt in this week's game. */
+  missed: number
+  /** On IR: back at the IR rate each week. */
+  ir: boolean
+  group: InjuryGroup
+}
+
 /**
- * Where a player stands after the current week: healthy (0), out with `missed` straight games
- * missed by the end of it (a positive count), or hurt during this week's game (-1). `last` is the
- * last week he played (null = not this season, undefined = unknown); `game` is whether this
- * week's game has kicked off for his team and whether he got on the field.
+ * Where a player stands after the current week, or null when he's healthy (a Questionable tag
+ * is about this week's game, which his projection already prices). `missed` is the games his
+ * team has played since he last did, this week's included (undefined: not known); `game` is
+ * whether this week's game has kicked off for his team and whether he got on the field.
  */
-export function injuryState(
+export function injuryStart(
   p: Player | undefined,
-  now: number,
-  last: number | null | undefined,
+  missed: number | undefined,
   game: { started: boolean; played: boolean },
-): { missed: number; doubtful: boolean } {
-  const none = { missed: 0, doubtful: false }
-  if (!p || !SKILL.has(p.pos)) return none
-  const longTerm = p.status === 'Injured Reserve' || p.status === 'PUP' || p.injury === 'IR' || p.injury === 'PUP'
+): InjuryStart | null {
+  if (!p || !SKILL.has(p.pos)) return null
+  const ir = p.status === 'Injured Reserve' || p.status === 'PUP' || p.injury === 'IR' || p.injury === 'PUP'
   const tag = p.injury ?? ''
-  if (!longTerm && tag !== 'Out' && tag !== 'Doubtful') return none
-  if (game.started && game.played && !longTerm) return { missed: -1, doubtful: false }
-  const missed = longTerm ? Math.max(4, last ? now - last : 8) : last === undefined ? 1 : last === null ? 8 : Math.max(1, now - last)
-  // A Doubtful player who hasn't played yet may still go this week.
-  return { missed, doubtful: tag === 'Doubtful' && !game.started && !longTerm }
+  if (!ir && tag !== 'Out' && tag !== 'Doubtful') return null
+  const qb = p.pos === 'QB'
+  const group = injuryGroup(p)
+  // Hurt in this week's game.
+  if (game.started && game.played && !ir) return { first: IN_GAME[group] * (qb ? IN_GAME_QB : 1), missed: 0, ir: false, group }
+  const m = Math.max(ir ? 4 : 1, missed ?? 1)
+  if (ir) return { first: IR_WEEKLY, missed: m, ir, group }
+  if (m >= 2) return { first: m <= 3 ? 0.43 : 0.36, missed: m, ir, group }
+  if (tag === 'Doubtful') return { first: DOUBTFUL_NEXT[qb ? 'QB' : 'other'], missed: m, ir, group }
+  return { first: Math.min(0.9, OUT_FIRST[qb ? 'QB' : 'other'] * (OUT_GROUP[group] ?? 1)), missed: m, ir, group }
 }
 
 /**
- * One week of the availability chain. `state` is 0 (played last week), -1 (hurt during last
- * week's game) or the number of straight games missed; `u` is a uniform draw. Returns whether he
- * plays this week and his state after it.
+ * Week by week from `start`: the chance he plays each of the next `ahead` games and, if he
+ * does, the share of his projection he scores (which game back it is, after how long out).
  */
-export function stepAvailability(state: number, pos: string, u: number, healthyMiss: number): { plays: boolean; state: number } {
-  const chance = state === 0 ? 1 - healthyMiss : state < 0 ? LEFT_EARLY[pos === 'QB' ? 'QB' : 'other'].plays : returnHazard(state, pos)
-  if (u < chance) return { plays: true, state: 0 }
-  return { plays: false, state: state <= 0 ? 1 : state + 1 }
+export function outlook(start: InjuryStart, pos: string, ahead: number): Availability[] {
+  // Out with m straight misses, or back for g games after missing M.
+  let out = new Map<number, number>([[start.missed, 1]])
+  let back = new Map<string, number>()
+  const res: Availability[] = []
+  for (let j = 1; j <= ahead; j++) {
+    const nextOut = new Map<number, number>()
+    const nextBack = new Map<string, number>()
+    for (const [key, pr] of back) {
+      const [g, M] = key.split(':').map(Number)
+      const k = `${Math.min(g + 1, 5)}:${M}`
+      nextBack.set(k, (nextBack.get(k) ?? 0) + pr)
+    }
+    for (const [m, pr] of out) {
+      const chance = j === 1 ? start.first : start.ir ? IR_WEEKLY : returnHazard(m, pos)
+      const k = `1:${m}`
+      nextBack.set(k, (nextBack.get(k) ?? 0) + pr * chance)
+      nextOut.set(m + 1, (nextOut.get(m + 1) ?? 0) + pr * (1 - chance))
+    }
+    out = nextOut
+    back = nextBack
+    let plays = 0
+    let kept = 0
+    for (const [key, pr] of back) {
+      const [g, M] = key.split(':').map(Number)
+      plays += pr
+      kept += pr * returnKept(M, g, start.group)
+    }
+    res.push({ plays, kept: plays > 0 ? kept / plays : 1 })
+  }
+  return res
 }
 
-/** How available a player is `ahead` games after the current week (see `injuryState`). */
-export function availabilityAhead(
-  p: Player | undefined,
-  ahead: number,
-  now: number,
-  last: number | null | undefined,
-  game: { started: boolean; played: boolean },
-): Availability {
-  if (ahead < 1) return FULL
-  const { missed, doubtful } = injuryState(p, now, last, game)
-  if (missed === 0) return FULL
-  // Hurt in this week's game: the measured left-early odds for the next one, then the usual return rate.
-  if (missed < 0) {
-    const first = LEFT_EARLY[p!.pos === 'QB' ? 'QB' : 'other']
-    let out = 1 - first.plays
-    for (let i = 1; i < ahead; i++) out *= 1 - returnHazard(i, p!.pos)
-    return { plays: 1 - out, kept: ahead === 1 ? first.kept : 1 }
-  }
-  // Missing this week: roll the return rate forward from the games missed by the end of it.
-  let out = 1
-  for (let i = 0; i < ahead; i++) out *= 1 - returnHazard(missed + i, p!.pos)
-  const healthyNow = doubtful ? DOUBTFUL_PLAYS : 0
-  return { plays: healthyNow + (1 - healthyNow) * (1 - out), kept: 1 }
+/**
+ * One week of the simulation's availability chain. `state` is 0 (played last week) or the
+ * straight games missed; `chance` overrides the return rate (the first game after an injury
+ * known now, or IR). Returns whether he plays this week and his state after it.
+ */
+export function stepAvailability(state: number, pos: string, u: number, healthyMiss: number, chance?: number): { plays: boolean; state: number } {
+  const p = chance ?? (state === 0 ? 1 - healthyMiss : returnHazard(state, pos))
+  if (u < p) return { plays: true, state: 0 }
+  return { plays: false, state: state + 1 }
+}
+
+/** Straight games a player's team has played without him, through `now`; undefined if unknown. */
+export function missedGames(last: number | null | undefined, teamWeeks: Set<number> | undefined, now: number): number | undefined {
+  if (last === undefined) return undefined
+  if (last === null) return 8
+  let n = 1
+  for (let w = last + 1; w < now; w++) if (!teamWeeks || teamWeeks.has(w)) n++
+  return n
 }
 
 export interface AvailabilityCtx {
   players: Map<string, Player>
   /** The current week: it and earlier weeks are left alone. */
   week: number
-  /** The last week he played this season (null: hasn't), or undefined when not known. */
-  lastPlayed: (id: string) => number | null | undefined
+  /** Straight games his team has played without him through this week (see `missedGames`). */
+  missed: (id: string) => number | undefined
   /** Did he get on the field in this week's game (as far as the live feed knows)? */
   playedNow: (id: string) => boolean
 }
@@ -140,7 +216,9 @@ export function withAvailability(base: Scorer, ctx: AvailabilityCtx): Scorer & {
     if (!a) {
       const lv = base.live(id)
       const started = !!lv && lv.state !== 'pre'
-      a = availabilityAhead(ctx.players.get(id), week - ctx.week, ctx.week, ctx.lastPlayed(id), { started, played: started && ctx.playedNow(id) })
+      const p = ctx.players.get(id)
+      const start = injuryStart(p, ctx.missed(id), { started, played: started && ctx.playedNow(id) })
+      a = start ? outlook(start, p!.pos, week - ctx.week)[week - ctx.week - 1] : FULL
       availCache.set(key, a)
     }
     return a

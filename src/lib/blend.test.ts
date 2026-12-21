@@ -33,8 +33,12 @@ describe('marketMean', () => {
 
 describe('healthFactor', () => {
   it('reads practice reports on Questionable tags', () => {
-    expect(healthFactor(player('1', 'A', 'B', 'WR', 'DAL', { injury: 'Questionable', practice: 'Did Not Participate' }))).toBe(0.6)
-    expect(healthFactor(player('1', 'A', 'B', 'WR', 'DAL', { injury: 'Questionable', practice: 'Limited' }))).toBe(0.85)
+    expect(healthFactor(player('1', 'A', 'B', 'WR', 'DAL', { injury: 'Questionable', practice: 'Did Not Participate' }))).toBe(0.5)
+    expect(healthFactor(player('1', 'A', 'B', 'WR', 'DAL', { injury: 'Questionable', practice: 'Limited' }))).toBe(0.75)
+    expect(healthFactor(player('1', 'A', 'B', 'WR', 'DAL', { injury: 'Questionable', practice: 'Full' }))).toBe(0.89)
+    expect(healthFactor(player('1', 'A', 'B', 'WR', 'DAL', { injury: 'Questionable' }))).toBe(0.73)
+    expect(healthFactor(player('1', 'A', 'B', 'QB', 'DAL', { injury: 'Questionable' }))).toBe(0.52)
+    expect(healthFactor(player('1', 'A', 'B', 'WR', 'DAL', { injury: 'Doubtful' }))).toBe(0.02)
     expect(healthFactor(player('1', 'A', 'B', 'WR', 'DAL', { injury: 'Out' }))).toBe(0)
     expect(healthFactor(player('1', 'A', 'B', 'WR', null as unknown as string))).toBe(0)
   })

@@ -4,7 +4,7 @@ import { irEligible, irTags, lineupAt, rosterLimit, starterSlots, type Lineup } 
 import { aliveTeams, describeStatus, playoffSeeds, seasonStatus, standingOrder, survivalWeights, TONE_CLASS } from '../lib/bracket'
 import { gameLabel, type LiveWeek } from '../lib/live'
 import { roundExtra } from '../lib/liveMatchup'
-import { edgeReliability, rankPlayers, returnDiscount } from '../lib/playerRanks'
+import { edgeReliability, rankPlayers } from '../lib/playerRanks'
 import { positionDepth, scoreSd } from '../lib/power'
 import { weekLock, type ProjectionMode } from '../lib/scoring'
 import { playoffWeeks, tradesOpen } from '../lib/season'
@@ -142,7 +142,6 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       left: board.scorer.left,
       posOf,
       reliability: edgeReliability(currentWeek),
-      discount: returnDiscount(rankWeeks, proj, (id) => proj(id, currentWeek) <= 0 && opponentOf(board.projections.get(id), currentWeek) !== 'BYE', (id) => board.actual.get(id)?.last ?? null),
     })
     return { thisWeek, byWeek, rosAvg, strength, ranks, owned, posOf, positionsOf, lockOf, lineup }
   }, [board, players, slots, teams, currentWeek, rosWeeks, rankWeeks, bestBall])
@@ -1054,6 +1053,7 @@ function IrRow({ id, players, onOpen, children }: { id: string; players: Map<str
           <InjuryTag status={p?.injury ?? null} />
           <span className="text-[11px] font-normal text-muted">
             <PosText pos={p?.pos ?? '?'} /> {p?.team ?? 'FA'}
+            {p?.bodyPart && <> · {p.bodyPart}</>}
           </span>
         </span>
         <span className="block text-[11.5px] leading-relaxed text-muted">{children}</span>

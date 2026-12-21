@@ -17,7 +17,7 @@
 //     79-87%: that's the availability chain
 //   - the spread of results around a projection grows with it (WR: sd 5 at 5 pts, 9 at 16)
 
-import { LEFT_EARLY, stepAvailability } from './availability'
+import { IR_WEEKLY, stepAvailability } from './availability'
 import { optimizeLineup, SLOT_ELIGIBILITY } from './lineup'
 import type { PointsFn } from './scoring'
 import type { BracketMatch, Team } from './types'
@@ -140,11 +140,12 @@ export interface PowerInput {
     fixed?: Record<string, number>
   } | null
   /**
-   * Who's hurt now (see `injuryState`): player id -> straight games missed by the end of the
-   * current week, or -1 for a player hurt during it. Anyone left out is healthy. A player out
-   * comes back at the measured rate for how long he's been out (availability.ts).
+   * Who's hurt now (see `injuryStart` and `outlook` in availability.ts): his chance of playing
+   * the next game, the straight games missed by the end of this week (0: hurt during it, so he
+   * played it), whether he's on IR, and the share of his projection he scores if he plays each
+   * of `weeks` (index 0 unused). Anyone left out is healthy.
    */
-  injured?: Record<string, number>
+  injured?: Record<string, { first: number; missed: number; ir: boolean; kept: number[] }>
   sims?: number
   seed?: number
 }
@@ -314,8 +315,8 @@ interface SimPlayer {
   streamer: boolean
   /** Best ball, the week in progress: his score as it stands, not to be drawn again. */
   fixed?: number
-  /** Availability state after the current week: 0 healthy, -1 hurt in it, else games missed. */
-  hurt: number
+  /** Hurt now (see PowerInput.injured), or null. */
+  hurt: { first: number; missed: number; ir: boolean } | null
 }
 
 export function powerRankings(input: PowerInput): PowerResult {
@@ -335,10 +336,9 @@ export function powerRankings(input: PowerInput): PowerResult {
   const rosters: SimPlayer[][] = teams.map((t) => {
     const own: SimPlayer[] = [...new Set([...t.active, ...t.reserve])].map((id) => {
       const pos = input.posOf(id)
-      const hurt = input.injured?.[id] ?? 0
-      // The game after leaving one hurt, he scores less when he does play.
-      const kept = hurt < 0 ? LEFT_EARLY[pos === 'QB' ? 'QB' : 'other'].kept : 1
-      const shown = weeks.map((w, wi) => calibrated(input.points(id, w), pos) * (wi === 1 ? kept : 1))
+      const hurt = input.injured?.[id] ?? null
+      // Back from an injury, he scores less for a game or few (what share, by week, is worked out with the odds).
+      const shown = weeks.map((w, wi) => calibrated(input.points(id, w), pos) * (wi > 0 ? (hurt?.kept[wi] ?? 1) : 1))
       return {
         pos, positions: input.positionsOf(id), mean: shown.map((x, wi) => (wi === liveAt && kickedOff.has(id) ? 0 : x)), shown, streamer: false,
         fixed: liveAt >= 0 ? input.live!.fixed?.[id] : undefined,
@@ -351,7 +351,7 @@ export function powerRankings(input: PowerInput): PowerResult {
           .filter((pos) => startable.has(pos))
           .map((pos) => {
             const mean = weeks.map((w) => calibrated(input.replacement(w, pos), pos))
-            return { pos, positions: [pos], mean, shown: mean, streamer: true, hurt: 0 }
+            return { pos, positions: [pos], mean, shown: mean, streamer: true, hurt: null }
           })
     return [...own, ...streamers]
   })
@@ -414,22 +414,26 @@ export function powerRankings(input: PowerInput): PowerResult {
     for (let t = 0; t < T; t++) {
       const roster = rosters[t]
       const avail = roster.map(() => true)
-      // Straight games missed (0 = played last week, -1 = hurt in last week's game).
+      // Straight games missed (0 = played last week).
       const state = roster.map(() => 0)
+      // Still on the injury he has now: the first game back and IR have their own odds.
+      const injured = roster.map((p) => !!p.hurt)
       for (let wi = 0; wi < W; wi++) {
         for (let i = 0; i < roster.length; i++) {
           const p = roster[i]
           if (p.streamer) continue
-          if (wi === 0 && p.hurt !== 0) {
-            // This week is already known: out means out (Doubtful players mostly sit too), and a
+          if (wi === 0 && p.hurt) {
+            // This week is known: out means out (Doubtful players sit 98% of the time), and a
             // player hurt during it has played it. The chain starts from there.
-            avail[i] = p.hurt < 0
-            state[i] = p.hurt
+            avail[i] = p.hurt.missed === 0
+            state[i] = p.hurt.missed
             continue
           }
-          const next = stepAvailability(state[i], p.pos, rng(), MISS[p.pos] ?? 0.07)
+          const chance = injured[i] && p.hurt ? (wi === 1 ? p.hurt.first : p.hurt.ir ? IR_WEEKLY : undefined) : undefined
+          const next = stepAvailability(state[i], p.pos, rng(), MISS[p.pos] ?? 0.07, chance)
           avail[i] = next.plays
           state[i] = next.state
+          if (next.plays) injured[i] = false
         }
         let total = wi === liveAt ? bankedAt[t] : 0
         if (wi === liveAt) for (const p of inPlayAt[t]) total += drawAround(rng, p.mean, p.sd)

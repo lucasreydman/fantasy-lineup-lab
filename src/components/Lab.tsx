@@ -8,7 +8,7 @@ import { emptyPlan, evaluateTeam, type EvalContext, type TeamEnv, type TeamPlan 
 import type { League, Player, PlayerProjections, Team } from '../lib/types'
 import { freeAgentShortlist } from '../lib/waivers'
 import { HorizonPicker, Impact, type Horizon } from './Impact'
-import { availabilityOn, useBlend, useLastPlayed } from '../lib/useProjections'
+import { availabilityOn, useAbsences, useBlend } from '../lib/useProjections'
 import { playerFlags, type Flag } from '../lib/flags'
 import { DropDock } from './DropDock'
 import { opponentLabel } from './PlayerRow'
@@ -137,10 +137,10 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
     () => makeScorer(projections, league.scoring_settings, mode === 'lab' && blend.ctx ? { ctx: blend.ctx, players } : null),
     [projections, league.scoring_settings, mode, blend.ctx, players],
   )
-  const lastPlayed = useLastPlayed(league.season, currentWeek)
+  const absences = useAbsences(league.season, currentWeek)
   const scorer = useMemo(
-    () => availabilityOn(withLive(base, liveNow, players, league.scoring_settings), players, currentWeek, lastPlayed, liveNow),
-    [base, liveNow, players, league.scoring_settings, currentWeek, lastPlayed],
+    () => availabilityOn(withLive(base, liveNow, players, league.scoring_settings), players, currentWeek, absences, liveNow),
+    [base, liveNow, players, league.scoring_settings, currentWeek, absences],
   )
   const bestBall = league.settings.best_ball === 1
 

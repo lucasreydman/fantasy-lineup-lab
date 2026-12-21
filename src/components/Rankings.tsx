@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { injuryState } from '../lib/availability'
+import { injuryStart, outlook } from '../lib/availability'
 import { buildBlendCtx } from '../lib/blend'
 import { playoffSeeds, roundOfWeek, standingOrder } from '../lib/bracket'
 import { lineupAt, starterSlots } from '../lib/lineup'
@@ -12,8 +12,8 @@ import {
 import type { PowerJob } from '../lib/power.worker'
 import { makeScorer, weekLock, withLive } from '../lib/scoring'
 import { playoffWeeks } from '../lib/season'
-import { lastWeeks } from '../lib/useProjections'
-import { getBrackets, getMatchupRows, getPairings, getWeekProjections, getWeekStats } from '../lib/sleeper'
+import { getAbsences, missedOf } from '../lib/useProjections'
+import { getBrackets, getMatchupRows, getPairings, getWeekProjections } from '../lib/sleeper'
 import type { League, Player, Team } from '../lib/types'
 import { Outlook } from './Outlook'
 import { shortName } from './PlayerRow'
@@ -113,10 +113,10 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
           .filter((w) => w < currentWeek)
           .map((w) => getMatchupRows(league.league_id, w).catch(() => [])),
       ),
-      // When each player last played, for how long anyone hurt has been out.
-      getWeekStats(league.season, Array.from({ length: Math.max(0, currentWeek - 1) }, (_, i) => i + 1)).catch(() => null),
+      // How long anyone hurt has been out.
+      getAbsences(league.season, currentWeek).catch(() => null),
     ])
-      .then(([projections, ctx, pairings, , brackets, prior, seasonStats]) => {
+      .then(([projections, ctx, pairings, , brackets, prior, absences]) => {
         const earlier: Record<number, number> = {}
         for (const wk of prior) for (const r of wk) earlier[r.roster_id] = (earlier[r.roster_id] ?? 0) + (r.points ?? 0)
         if (!live) return
@@ -165,15 +165,17 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
         const scheduled = pairings.some((p) => p.length > 0)
         const schedule = new Map(regular.map((w, i) => [w, scheduled ? pairings[i] : roundRobin(ids, w)]))
         // Who's hurt now, and for how long: the sim brings each back at the measured rate.
-        const last = seasonStats ? lastWeeks(seasonStats) : null
         const liveStats = now && now.week === currentWeek ? now.stats : null
-        const injured: Record<string, number> = {}
+        const missed = missedOf(absences, players, currentWeek)
+        const injured: NonNullable<PowerInput['injured']> = {}
         for (const id of rostered) {
-          const st = injuryState(players.get(id), currentWeek, last ? (last.get(id) ?? null) : undefined, {
+          const start = injuryStart(players.get(id), missed(id), {
             started: kickedOff(id),
             played: kickedOff(id) && (liveStats?.get(id)?.gp ?? 0) > 0,
           })
-          if (st.missed !== 0) injured[id] = st.missed
+          if (!start) continue
+          const ahead = outlook(start, posOf(id), weeks.length - 1)
+          injured[id] = { first: start.first, missed: start.missed, ir: start.ir, kept: [1, ...ahead.map((a) => a.kept)] }
         }
         const input: PowerInput = {
           teams,

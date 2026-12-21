@@ -316,6 +316,24 @@ export async function getWeekStats(season: string, weeks: number[]): Promise<Map
   return out
 }
 
+/**
+ * The weeks each NFL team played, from the same season stat rows: a bye is a week a team has
+ * no one with a game. Used to count an injured player's missed games without counting byes.
+ */
+export async function getTeamWeeks(season: string, weeks: number[]): Promise<Map<string, Set<number>>> {
+  const all = await Promise.all(weeks.map((w) => weekRows('stats', season, w)))
+  const out = new Map<string, Set<number>>()
+  all.forEach((rows, i) => {
+    for (const r of rows) {
+      if (!r.team || !r.stats || !((r.stats.gp ?? 0) > 0)) continue
+      let set = out.get(r.team)
+      if (!set) out.set(r.team, (set = new Set()))
+      set.add(weeks[i])
+    }
+  })
+  return out
+}
+
 /** Every roster's line in a week's matchups: who it plays (`matchup_id`), its lineup and its points so far. */
 export const getMatchupRows = (leagueId: string, week: number) =>
   get<MatchupRow[] | null>(`${API}/league/${leagueId}/matchups/${week}`).then((rows) => rows ?? [])

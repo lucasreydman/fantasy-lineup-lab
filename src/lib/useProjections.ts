@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { buildBlendCtx, type BlendCtx } from './blend'
 import { loadBlendFeeds } from './market'
-import { withAvailability } from './availability'
+import { missedGames, withAvailability } from './availability'
 import type { LiveWeek } from './live'
 import { makeScorer, scoreStats, withLive, type ProjectionMode, type Scorer } from './scoring'
-import { getWeekProjections, getWeekStats } from './sleeper'
+import { getTeamWeeks, getWeekProjections, getWeekStats } from './sleeper'
 import type { League, Player, PlayerProjections } from './types'
 
 export interface BlendState {
@@ -131,11 +131,11 @@ export function useLeagueBoard(
     [projections, league.scoring_settings, lab, blend.ctx, players],
   )
   const liveNow = live && live.week === from && live.season === league.season ? live : null
-  // Last week each player got on the field, for how long he's been out.
-  const lastPlayed = useMemo(() => (stats ? lastWeeks(stats) : null), [stats])
+  // How long anyone hurt has been out (games, not weeks: byes don't count).
+  const absences = useAbsences(league.season, from)
   const scorer = useMemo(
-    () => (base ? availabilityOn(withLive(base, liveNow, players, league.scoring_settings), players, from, lastPlayed, liveNow) : null),
-    [base, liveNow, players, league.scoring_settings, from, lastPlayed],
+    () => (base ? availabilityOn(withLive(base, liveNow, players, league.scoring_settings), players, from, absences, liveNow) : null),
+    [base, liveNow, players, league.scoring_settings, from, absences],
   )
   // Finished games of the current week join the season numbers the moment they're final.
   const finals = liveNow?.finals ?? 0
@@ -168,6 +168,12 @@ export function useLeagueBoard(
   }
 }
 
+/** How long anyone hurt has been out: the last week each player played, and the weeks each team played. */
+export interface Absences {
+  last: Map<string, number>
+  teamWeeks: Map<string, Set<number>>
+}
+
 /** The last week each player played in a season-to-date stat map. */
 export function lastWeeks(stats: Map<string, Record<number, Record<string, number>>>): Map<string, number> {
   const out = new Map<string, number>()
@@ -175,31 +181,46 @@ export function lastWeeks(stats: Map<string, Record<number, Record<string, numbe
   return out
 }
 
+/** Absences for the weeks before `week`, from the (cached) season stat rows. */
+export async function getAbsences(season: string, week: number): Promise<Absences> {
+  const weeks = range(1, week - 1)
+  const [stats, teamWeeks] = await Promise.all([getWeekStats(season, weeks), getTeamWeeks(season, weeks)])
+  return { last: lastWeeks(stats), teamWeeks }
+}
+
+/** Straight games his team has played without him through `week` (undefined until the stats are in). */
+export function missedOf(absences: Absences | null, players: Map<string, Player>, week: number) {
+  return (id: string) => {
+    if (!absences) return undefined
+    const team = players.get(id)?.team
+    return missedGames(absences.last.get(id) ?? null, team ? absences.teamWeeks.get(team) : undefined, week)
+  }
+}
+
 /** Later weeks scaled for who's hurt now (see availability.ts). */
 export function availabilityOn(
   scorer: Scorer,
   players: Map<string, Player>,
   week: number,
-  lastPlayed: Map<string, number> | null,
+  absences: Absences | null,
   live: LiveWeek | null | undefined,
 ): Scorer {
   return withAvailability(scorer, {
     players,
     week,
-    // Before the season's stats arrive nobody's absence has a length yet.
-    lastPlayed: (id) => (lastPlayed ? (lastPlayed.get(id) ?? null) : undefined),
+    missed: missedOf(absences, players, week),
     playedNow: (id) => (live?.stats.get(id)?.gp ?? 0) > 0,
   })
 }
 
-/** When each player last played, for the weeks before `week` (null until loaded). */
-export function useLastPlayed(season: string, week: number): Map<string, number> | null {
-  const [out, setOut] = useState<Map<string, number> | null>(null)
+/** How long anyone hurt has been out, for the weeks before `week` (null until loaded). */
+export function useAbsences(season: string, week: number): Absences | null {
+  const [out, setOut] = useState<Absences | null>(null)
   useEffect(() => {
     let on = true
-    getWeekStats(season, range(1, week - 1)).then(
-      (s) => on && setOut(lastWeeks(s)),
-      () => on && setOut(new Map()),
+    getAbsences(season, week).then(
+      (a) => on && setOut(a),
+      () => on && setOut({ last: new Map(), teamWeeks: new Map() }),
     )
     return () => {
       on = false

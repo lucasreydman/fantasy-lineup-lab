@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useMemo, useState, type ReactNode } from 'react'
 import { starterSlots } from '../lib/lineup'
-import { edgeReliability, rankPlayers, returnDiscount, type PlayerRank, type PlayerRankings, type PositionMath } from '../lib/playerRanks'
+import { edgeReliability, rankPlayers, type PlayerRank, type PlayerRankings, type PositionMath } from '../lib/playerRanks'
 import { gameLabel, type LiveWeek } from '../lib/live'
 import type { ProjectionMode } from '../lib/scoring'
 import { playoffWeeks } from '../lib/season'
@@ -76,7 +76,6 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
     // game rate what's still to be played, over the same games for everyone.
     const proj = board.scorer.proj
     const points = win === 'week' ? board.scorer.points : proj
-    const outNow = (id: string) => proj(id, currentWeek) <= 0 && opponentOf(board.projections.get(id), currentWeek) !== 'BYE'
     return rankPlayers({
       teams: teams.length,
       slots: starterSlots(league.roster_positions),
@@ -87,7 +86,6 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
       posOf: (id) => players.get(id)?.pos ?? '?',
       basis: win === 'game' ? 'game' : 'total',
       reliability: edgeReliability(currentWeek),
-      discount: returnDiscount(rankWeeks, proj, outNow, (id) => board.actual.get(id)?.last ?? null),
       left: win === 'week' ? undefined : board.scorer.left,
     })
   }, [board, teams.length, league.roster_positions, win, currentWeek, rankWeeks, players, ownerOf])

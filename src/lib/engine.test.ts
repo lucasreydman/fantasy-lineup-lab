@@ -1,6 +1,6 @@
 import type { Player } from './types'
 import { makeScorer } from './scoring'
-import { availabilityAhead, stepAvailability, withAvailability } from './availability'
+import { injuryStart, missedGames, outlook, stepAvailability, withAvailability } from './availability'
 import { describe, expect, it } from 'vitest'
 import { playoffWeeks, tradesOpen } from './season'
 import { optimizeLineup, rosterLimit } from './lineup'
@@ -230,49 +230,80 @@ describe('tradesOpen', () => {
   })
 })
 
-describe('availabilityAhead', () => {
+describe('injuryStart and outlook', () => {
   const player = (over: Partial<Player>): Player =>
     ({ id: 'x', first: 'A', last: 'B', pos: 'RB', positions: ['RB'], team: 'TB', injury: null, status: 'Active', practice: null, espnId: null, rank: null, bodyPart: null, injuryNotes: null, injuryStart: null, practiceNote: null, newsUpdated: null, ...over }) as Player
   const pre = { started: false, played: false }
+  const hurtInGame = { started: true, played: true }
 
   it('leaves healthy and Questionable players alone', () => {
-    expect(availabilityAhead(player({}), 1, 15, 14, pre)).toEqual({ plays: 1, kept: 1 })
-    expect(availabilityAhead(player({ injury: 'Questionable' }), 1, 15, 14, pre)).toEqual({ plays: 1, kept: 1 })
+    expect(injuryStart(player({}), 1, pre)).toBeNull()
+    expect(injuryStart(player({ injury: 'Questionable' }), 1, pre)).toBeNull()
   })
 
-  it('a first miss: about half back next week, more the week after', () => {
-    const next = availabilityAhead(player({ injury: 'Out' }), 1, 15, 14, pre).plays
-    const after = availabilityAhead(player({ injury: 'Out' }), 2, 15, 14, pre).plays
-    expect(next).toBeCloseTo(0.47, 2)
-    expect(after).toBeGreaterThan(next)
-    expect(availabilityAhead(player({ injury: 'Out', pos: 'QB' }), 1, 15, 14, pre).plays).toBeCloseTo(0.32, 2)
+  it('a first game Out: the measured rate, moved by the injury', () => {
+    expect(injuryStart(player({ injury: 'Out' }), 1, pre)!.first).toBeCloseTo(0.35, 2)
+    expect(injuryStart(player({ injury: 'Out', pos: 'QB' }), 1, pre)!.first).toBeCloseTo(0.21, 2)
+    expect(injuryStart(player({ injury: 'Out', bodyPart: 'Concussion' }), 1, pre)!.first).toBeCloseTo(0.35 * 1.34, 2)
+    expect(injuryStart(player({ injury: 'Out', bodyPart: 'Ankle' }), 1, pre)!.first).toBeCloseTo(0.35 * 0.71, 2)
   })
 
-  it('a long absence comes back slower than a fresh one', () => {
-    const fresh = availabilityAhead(player({ injury: 'Out' }), 1, 15, 14, pre).plays
-    const long = availabilityAhead(player({ injury: 'Out' }), 1, 15, 9, pre).plays
-    expect(long).toBeLessThan(fresh)
+  it('hurt in this week\'s game: the in-game rate for his injury, QBs about half', () => {
+    expect(injuryStart(player({ injury: 'Out', bodyPart: 'Concussion' }), 0, hurtInGame)).toMatchObject({ first: 0.46, missed: 0 })
+    expect(injuryStart(player({ injury: 'Out', bodyPart: 'Hamstring' }), 0, hurtInGame)!.first).toBeCloseTo(0.23, 2)
+    expect(injuryStart(player({ injury: 'Out', pos: 'QB' }), 0, hurtInGame)!.first).toBeCloseTo(0.195, 3)
   })
 
-  it('hurt during this week’s game: left-early odds, fewer points the game back', () => {
-    const a = availabilityAhead(player({ injury: 'Out' }), 1, 15, 15, { started: true, played: true })
-    expect(a.plays).toBeCloseTo(0.62, 2)
-    expect(a.kept).toBeCloseTo(0.68, 2)
+  it('Out again after missing games comes back more often than a first miss; IR far less', () => {
+    expect(injuryStart(player({ injury: 'Out' }), 3, pre)!.first).toBe(0.43)
+    expect(injuryStart(player({ injury: 'Out' }), 5, pre)!.first).toBe(0.36)
+    expect(injuryStart(player({ injury: 'IR', status: 'Injured Reserve' }), 6, pre)).toMatchObject({ first: 0.1, ir: true })
+  })
+
+  it('odds rise week by week, and the first game back after a long absence counts for less', () => {
+    const start = injuryStart(player({ injury: 'Out' }), 4, pre)!
+    const weeks = outlook(start, 'RB', 3)
+    expect(weeks[0].plays).toBeCloseTo(0.36, 2)
+    expect(weeks[1].plays).toBeGreaterThan(weeks[0].plays)
+    expect(weeks[0].kept).toBeCloseTo(0.75, 2)
+    // Week 2 mixes a first game back with second games back.
+    expect(weeks[1].kept).toBeGreaterThan(0.75)
+    expect(weeks[1].kept).toBeLessThan(0.83)
+  })
+
+  it('a concussion costs about a tenth in the game back; playing hurt costs more', () => {
+    const conc = outlook(injuryStart(player({ injury: 'Out', bodyPart: 'Concussion' }), 1, pre)!, 'RB', 1)[0]
+    expect(conc.kept).toBeCloseTo(0.9, 2)
+    const hurt = outlook(injuryStart(player({ injury: 'Out', bodyPart: 'Ankle' }), 0, hurtInGame)!, 'RB', 1)[0]
+    expect(hurt.kept).toBeCloseTo(0.7, 2)
+  })
+
+  it('counts missed games, not weeks: a bye is not a miss', () => {
+    const all = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
+    // Last played Week 13; out for Week 14 and this week (15): two games.
+    expect(missedGames(13, all, 15)).toBe(2)
+    // Week 14 was his team's bye: only this week's game missed.
+    const bye14 = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
+    expect(missedGames(13, bye14, 15)).toBe(1)
+    expect(missedGames(14, all, 15)).toBe(1)
+    expect(missedGames(null, undefined, 14)).toBe(8)
+    expect(missedGames(undefined, undefined, 14)).toBeUndefined()
   })
 })
 
 describe('withAvailability', () => {
   it('scales a hurt starter next week and hands his backup the measured share', () => {
     const players = new Map<string, Player>([
-      ['star', { id: 'star', pos: 'RB', team: 'TB', injury: 'Out', status: 'Active' } as Player],
+      ['star', { id: 'star', pos: 'RB', team: 'TB', injury: 'Out', status: 'Active', bodyPart: null, injuryNotes: null } as Player],
       ['back', { id: 'back', pos: 'RB', team: 'TB', injury: null, status: 'Active' } as Player],
     ])
     const raw: Record<string, number> = { star: 18, back: 6 }
     const base = { ...makeScorer(new Map(), {}), points: (id: string) => raw[id] ?? 0, proj: (id: string) => raw[id] ?? 0, ahead: (id: string) => raw[id] ?? 0 }
-    const s = withAvailability(base, { players, week: 15, lastPlayed: () => 14, playedNow: () => false })
+    const s = withAvailability(base, { players, week: 15, missed: () => 1, playedNow: () => false })
     expect(s.points('star', 15)).toBe(18)
-    expect(s.points('star', 16)).toBeCloseTo(18 * 0.47, 1)
-    expect(s.points('back', 16)).toBeCloseTo(6 + 0.46 * 0.53 * 18, 1)
+    // 0.35 to play, and a first game back after one missed counts 0.95.
+    expect(s.points('star', 16)).toBeCloseTo(18 * 0.35 * 0.95, 1)
+    expect(s.points('back', 16)).toBeCloseTo(6 + 0.46 * 0.65 * 18, 1)
   })
 })
 
@@ -280,11 +311,12 @@ describe('stepAvailability', () => {
   it('healthy players miss at the healthy rate; the out come back at the rate for how long they have been out', () => {
     expect(stepAvailability(0, 'RB', 0.5, 0.06)).toEqual({ plays: true, state: 0 })
     expect(stepAvailability(0, 'RB', 0.97, 0.06)).toEqual({ plays: false, state: 1 })
-    expect(stepAvailability(1, 'RB', 0.46, 0.06).plays).toBe(true)
-    expect(stepAvailability(1, 'RB', 0.48, 0.06)).toEqual({ plays: false, state: 2 })
+    expect(stepAvailability(1, 'RB', 0.39, 0.06).plays).toBe(true)
+    expect(stepAvailability(1, 'RB', 0.41, 0.06)).toEqual({ plays: false, state: 2 })
     expect(stepAvailability(5, 'WR', 0.2, 0.06)).toEqual({ plays: false, state: 6 })
-    expect(stepAvailability(-1, 'QB', 0.29, 0.09).plays).toBe(true)
-    expect(stepAvailability(-1, 'QB', 0.31, 0.09)).toEqual({ plays: false, state: 1 })
+    // The first game after an injury known now uses its own odds.
+    expect(stepAvailability(0, 'QB', 0.19, 0.09, 0.2).plays).toBe(true)
+    expect(stepAvailability(0, 'QB', 0.21, 0.09, 0.2)).toEqual({ plays: false, state: 1 })
   })
 })
 
