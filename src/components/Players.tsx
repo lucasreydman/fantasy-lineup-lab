@@ -1,12 +1,12 @@
 import { Fragment, useCallback, useMemo, useState, type ReactNode } from 'react'
-import { rosterLimit, starterSlots } from '../lib/lineup'
+import { starterSlots } from '../lib/lineup'
 import { edgeReliability, rankPlayers, returnDiscount, type PlayerRank, type PlayerRankings, type PositionMath } from '../lib/playerRanks'
 import { gameLabel, type LiveWeek } from '../lib/live'
-import { weekLock, type ProjectionMode } from '../lib/scoring'
+import type { ProjectionMode } from '../lib/scoring'
 import { playoffWeeks } from '../lib/season'
 import type { League, Player, Team } from '../lib/types'
 import { useLeagueBoard } from '../lib/useProjections'
-import { pickupCandidates, suggestMoves } from '../lib/waivers'
+import type { SharedPickups } from '../lib/trade'
 import { BoardSheet, opponentOf } from './BoardSheet'
 import { shortName } from './PlayerRow'
 import { ProjectionToggle } from './ProjectionToggle'
@@ -24,6 +24,8 @@ interface Props {
   live?: LiveWeek | null
   /** Changes when the slow feeds (projections, lines) should be fetched again. */
   refresh?: number
+  /** Your pickups as My team worked them out (null while it's still working). */
+  pickups?: SharedPickups | null
 }
 
 type Window = 'ros' | 'game' | 'week'
@@ -46,7 +48,7 @@ function gradeBands(m: PositionMath, teams: number) {
   return out
 }
 
-export function Players({ league, teams, players, currentWeek, meRosterId, mode, onMode, live, refresh }: Props) {
+export function Players({ league, teams, players, currentWeek, meRosterId, mode, onMode, live, refresh, pickups: shared = null }: Props) {
   const [win, setWin] = useState<Window>('ros')
   const [pos, setPos] = useState('ALL')
   const [owned, setOwned] = useState<Owned>('all')
@@ -87,25 +89,9 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
     })
   }, [board, teams.length, league.roster_positions, win, currentWeek, rosWeeks, players, ownerOf])
 
-  // Free agents that would add points to your own lineups, rest of season.
   const myTeam = teams.find((t) => t.rosterId === meRosterId)
-  const pickups = useMemo(() => {
-    if (!board || !rankings || !myTeam) return []
-    return suggestMoves(
-      myTeam.active,
-      pickupCandidates(rankings.players, new Set(ownerOf.keys()), players),
-      {
-        slots: starterSlots(league.roster_positions),
-        limit: rosterLimit(league.roster_positions),
-        weeks: rosWeeks,
-        points: board.scorer.points,
-        positionsOf: (id) => players.get(id)?.positions ?? [],
-        lock: weekLock(board.scorer, myTeam, league.settings.best_ball === 1),
-      },
-      (id) => players.get(id)?.pos ?? '?',
-      5,
-    )
-  }, [board, rankings, myTeam, ownerOf, players, league.roster_positions, league.settings.best_ball, rosWeeks])
+  const pickups = shared?.rosterId === meRosterId ? shared.list : null
+  const pct = (x: number) => (x >= 1 ? '100%' : x >= 0.995 ? '>99%' : x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
 
   if (error)
     return (
@@ -196,12 +182,19 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
         <section className="overflow-hidden rounded-2xl bg-panel ring-1 ring-line">
           <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-line px-4 py-2.5">
             <h3 className="text-[12px] font-semibold uppercase tracking-wider text-muted">Suggested pickups for {myTeam.name}</h3>
-            <span className="text-[11.5px] text-faint">
-              Adds, with the drop if your roster is full, that gain lineup points over Weeks {rosWeeks[0]}–{rosWeeks[rosWeeks.length - 1]}
-            </span>
+            {shared && shared.weeks.length > 0 && (
+              <span className="text-[11.5px] text-faint">
+                Lineup points added over {shared.weeks.length > 1 ? `Weeks ${shared.weeks[0]}–${shared.weeks[shared.weeks.length - 1]}` : `Week ${shared.weeks[0]}`}
+                {shared.weighted && `, each counted at your chance of still playing (${shared.weeks.map((w) => `W${w} ${pct(shared.weights[w] ?? 0)}`).join(', ')})`}
+              </span>
+            )}
           </header>
-          {pickups.length === 0 ? (
-            <p className="px-4 py-4 text-[12.5px] text-muted">No add (or add and drop) would improve your roster right now.</p>
+          {pickups === null ? (
+            <p className="px-4 py-4 text-[12.5px] text-muted">Working out your pickups…</p>
+          ) : shared && shared.weeks.length === 0 ? (
+            <p className="px-4 py-4 text-[12.5px] text-muted">No games left that count, so no pickup can help now.</p>
+          ) : pickups.length === 0 ? (
+            <p className="px-4 py-4 text-[12.5px] text-muted">No add (or add and drop) would improve your roster right now. My team has the details.</p>
           ) : (
             <div className="grid sm:grid-cols-2 lg:grid-cols-5">
               {pickups.map((pick) => {
@@ -212,21 +205,27 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
                     key={pick.id}
                     type="button"
                     onClick={() => setCard(pick.id)}
-                    className="flex min-w-0 items-center gap-2.5 border-b border-line/60 px-4 py-2.5 text-left transition hover:bg-panel-2 lg:border-r lg:border-b-0 lg:last:border-r-0"
+                    className="flex min-w-0 items-start gap-2.5 border-b border-line/60 px-4 py-2.5 text-left transition hover:bg-panel-2 lg:border-r lg:border-b-0 lg:last:border-r-0"
                   >
                     <PlayerAvatar id={pick.id} pos={p?.pos ?? '?'} size={32} />
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
-                        <span className="truncate text-[13px] font-semibold">{shortName(p, pick.id)}</span>
+                        <span className="text-[13px] font-semibold">{shortName(p, pick.id)}</span>
                         {r && <GradeChip pos={r.pos} grade={r.grade} shade={r.shade} compact />}
                       </span>
-                      <span className={`block truncate text-[11.5px] ${pick.net > 0 ? 'text-up' : 'text-muted'}`}>
-                      {pick.drop ? (pick.net > 0 ? `+${pick.net.toFixed(1)} pts after the drop` : `${p?.pos ?? ''} depth upgrade`) : pick.reason}
-                    </span>
-                    <span className="block truncate text-[11px] text-muted">
+                      <span className={`block text-[11.5px] ${pick.net > 0 ? 'text-up' : 'text-muted'}`}>
+                        +{pick.net.toFixed(1)} {shared?.weighted ? 'expected pts' : 'pts'}
+                        {pick.drop ? ' after the drop' : ''}
+                      </span>
+                      <span className="block text-[11px] text-muted">
                       {pick.drop ? (
                         <>
                           Drop <span className="font-semibold text-down">{shortName(players.get(pick.drop), pick.drop)}</span>
+                        </>
+                      ) : pick.toIr.length ? (
+                        <>
+                          Move <span className="font-semibold text-ink">{shortName(players.get(pick.toIr[0]), pick.toIr[0])}</span> (
+                          {players.get(pick.toIr[0])?.injury ?? 'out'}) to the open IR slot
                         </>
                       ) : (
                         'Open roster spot'

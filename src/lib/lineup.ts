@@ -230,6 +230,11 @@ function hungarian(a: number[][]): number[] {
  * can; the rest are commissioner switches (`reserve_allow_out` and friends). Reads the
  * injury designation, never Sleeper's roster `status`, which is team membership.
  */
+/** The injury tags this league's IR slots take, in Sleeper's words. */
+export function irTags(settings: Record<string, unknown>): string[] {
+  return ['IR', 'PUP', 'Out', 'Doubtful', 'Sus', 'COV', 'NA', 'DNR'].filter((tag) => irEligible(tag, settings))
+}
+
 export function irEligible(injury: string | null | undefined, settings: Record<string, unknown>): boolean {
   switch (injury) {
     case 'IR':

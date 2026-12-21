@@ -1,6 +1,6 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { playerFlags, type Flag } from '../lib/flags'
-import { lineupAt, rosterLimit, starterSlots, type Lineup } from '../lib/lineup'
+import { irEligible, irTags, lineupAt, rosterLimit, starterSlots, type Lineup } from '../lib/lineup'
 import { aliveTeams, describeStatus, playoffSeeds, seasonStatus, standingOrder, survivalWeights, TONE_CLASS } from '../lib/bracket'
 import { gameLabel, type LiveWeek } from '../lib/live'
 import { roundExtra } from '../lib/liveMatchup'
@@ -12,7 +12,8 @@ import { pairRows } from '../lib/sleeper'
 import type { League, MatchupRow, Player, Team } from '../lib/types'
 import { useLiveWeek } from '../lib/useLiveWeek'
 import { useLeagueBoard } from '../lib/useProjections'
-import { pickupCandidates, suggestMoves } from '../lib/waivers'
+import { emptyPlan, evaluateTeam, planPickups, type SharedPickups, type TeamEnv } from '../lib/trade'
+import { pickupCandidates } from '../lib/waivers'
 import { BoardSheet, opponentOf } from './BoardSheet'
 import { FLAG_STYLE } from './PlayerSheet'
 import { shortName } from './PlayerRow'
@@ -30,6 +31,8 @@ interface Props {
   onNavigate: (view: 'trade' | 'players' | 'power' | 'matchup') => void
   /** The tab is on screen: only then does it keep refreshing the week's matchups during games. */
   active: boolean
+  /** Hands your own pickups to the rest of the app, so every tab shows the same list. */
+  onMyPickups?: (p: SharedPickups) => void
   /** The week in progress: game states and stat lines so far. */
   live?: LiveWeek | null
   /** Changes when the slow feeds (projections, lines) should be fetched again. */
@@ -51,7 +54,7 @@ function phi(x: number) {
   return 0.5 * (1 + (x < 0 ? -erf : erf))
 }
 
-export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, onMode, onNavigate, live, refresh, active }: Props) {
+export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, onMode, onNavigate, live, refresh, active, onMyPickups }: Props) {
   const [teamId, setTeamId] = useState(meRosterId)
   const [card, setCard] = useState<string | null>(null)
   const closeCard = useCallback(() => setCard(null), [])
@@ -231,45 +234,58 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
     const weighted = [...weights.values()].some((x) => x < 1)
     const liveWeeks = rosWeeks.filter((w) => (weights.get(w) ?? 0) > 0.005)
 
-    // Free agents worth a look: what they'd add to this roster's lineups, each week counted at the chance it's still played.
-    const candidates = pickupCandidates(leagueView.ranks.players, leagueView.owned, players)
-    const pickups = liveWeeks.length
-      ? suggestMoves(
-          team.active,
-          candidates,
-          {
-            slots,
-            limit: rosterLimit(league.roster_positions),
-            weeks: liveWeeks,
-            points: (id, w) => points(id, w) * (weights.get(w) ?? 1),
-            positionsOf: leagueView.positionsOf,
-            lock: leagueView.lockOf(team),
-          },
-          leagueView.posOf,
-          5,
-        )
-      : []
-    // What each move does, week by week: who he'd start over, on both players' straight projections.
-    const lineCtx = { slots, points, positionsOf: leagueView.positionsOf, lock: leagueView.lockOf(team) }
-    const moves = pickups.map((pick) => {
-      const after = [...team.active.filter((id) => id !== pick.drop), pick.id]
-      const weeks = liveWeeks.flatMap((w) => {
-        const before = lineupAt(team.active, w, lineCtx)
-        const next = lineupAt(after, w, lineCtx)
-        const startsNow = new Set(next.slots.flatMap((x) => (x.playerId ? [x.playerId] : [])))
-        if (!startsNow.has(pick.id)) return []
-        const over = before.slots.flatMap((x) => (x.playerId && !startsNow.has(x.playerId) ? [x.playerId] : []))[0] ?? null
-        return [{ week: w, proj: points(pick.id, w), over, overProj: over ? points(over, w) : 0 }]
-      })
-      const dropProj = pick.drop ? liveWeeks.reduce((sum, w) => sum + points(pick.drop!, w), 0) : 0
-      return { ...pick, weeks, dropProj }
-    })
+    // Free agents worth a look, each judged as a real move on the whole roster, the trade lab's
+    // way: a bench player who's out goes to an open IR slot before anyone is cut, IR players
+    // come back the week they're projected to play (cutting the cheapest then), and every
+    // week counts at the chance it's still played.
+    const ctx = {
+      slots,
+      limit: rosterLimit(league.roster_positions),
+      weeks: rosWeeks,
+      points: (id: string, w: number) => points(id, w) * (weights.get(w) ?? 1),
+      positionsOf: leagueView.positionsOf,
+      lock: leagueView.lockOf(team),
+    }
+    const env: TeamEnv = {
+      view: ctx,
+      decide: ctx,
+      irSlots: Number(league.settings.reserve_slots) || 0,
+      irEligible: (id) => irEligible(players.get(id)?.injury, league.settings),
+      pool: [],
+      posOf: leagueView.posOf,
+    }
+    // What happens anyway, with no pickup: players in the IR slot come back the week they're projected to play.
+    const baseline = liveWeeks.length ? evaluateTeam(team, emptyPlan(), env) : null
+    const comingBack = (baseline?.returns ?? []).filter((r) => liveWeeks.includes(r.week))
+    const irOpen = Math.max(0, env.irSlots - team.reserve.length)
+    const stashable = team.active.filter((id) => env.irEligible(id))
+    const startsOf = (lu: Lineup) => new Set(lu.slots.flatMap((x) => (x.playerId ? [x.playerId] : [])))
+    const pickups = (liveWeeks.length ? planPickups(team, pickupCandidates(leagueView.ranks.players, leagueView.owned, players), env) : []).map(
+      (pick) => {
+        // Week by week: who he'd start over, on both players' straight (unweighted) projections.
+        const weeks = pick.ev.weeks.flatMap(({ week: w, before, after }) => {
+          if (!liveWeeks.includes(w)) return []
+          const startsNow = startsOf(after)
+          if (!startsNow.has(pick.id)) return []
+          const over = before.slots.flatMap((x) => (x.playerId && !startsNow.has(x.playerId) ? [x.playerId] : []))[0] ?? null
+          return [{ week: w, proj: points(pick.id, w), over, overProj: over ? points(over, w) : 0 }]
+        })
+        const cut = pick.drop
+        return {
+          ...pick,
+          weeks,
+          dropProj: cut ? liveWeeks.reduce((sum, w) => sum + points(cut, w), 0) : 0,
+          returns: pick.returns.filter((r) => liveWeeks.includes(r.week)),
+        }
+      },
+    )
 
     const table = [...teams].sort(
       (a, b) => b.record.wins + b.record.ties / 2 - (a.record.wins + a.record.ties / 2) || b.record.pf - a.record.pf,
     )
     return {
-      lineup, check, alerts, pickups: moves, opp, now, weights, weighted, liveWeeks,
+      ir: { comingBack, open: irOpen, slots: env.irSlots, stashable, tags: irTags(league.settings) },
+      lineup, check, alerts, pickups, opp, now, weights, weighted, liveWeeks,
       seed: seeds?.get(team.rosterId) ?? null,
       weekRank: rankOf(leagueView.thisWeek.map((l) => l.total), i),
       rosAvg: leagueView.rosAvg[i],
@@ -280,6 +296,19 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       })),
     }
   }, [board, leagueView, team, teams, players, currentWeek, rosWeeks, slots, league.roster_positions, league.settings, pairings, week, brackets, status, seeds, noGame, live])
+
+  // Your own list (not another team's you're looking at) goes to the Players tab too.
+  useEffect(() => {
+    if (!mine || !onMyPickups || team.rosterId !== meRosterId) return
+    onMyPickups({
+      leagueId: league.league_id,
+      rosterId: meRosterId,
+      weeks: mine.liveWeeks,
+      weights: Object.fromEntries(mine.weights),
+      weighted: mine.weighted,
+      list: mine.pickups.map((x) => ({ id: x.id, net: x.net, drop: x.drop, toIr: x.toIr })),
+    })
+  }, [mine, onMyPickups, team.rosterId, meRosterId, league.league_id])
 
   if (error)
     return (
@@ -598,8 +627,39 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
                 ))}
               </div>
             )}
+            {mine.liveWeeks.length > 0 && mine.ir.slots > 0 && (mine.ir.comingBack.length > 0 || (mine.ir.open > 0 && mine.ir.stashable.length > 0)) && (
+              <div className="space-y-0.5 border-b border-line/60 px-4 py-2.5 text-[11.5px] leading-relaxed text-muted">
+                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-faint">
+                  IR slots · {mine.ir.slots - mine.ir.open} of {mine.ir.slots} used · this league takes {mine.ir.tags.join(', ')}
+                </div>
+                {mine.ir.comingBack.map((r) => (
+                  <div key={r.id}>
+                    W{r.week}: <span className="font-semibold text-ink">{shortName(players.get(r.id), r.id)}</span>
+                    {players.get(r.id)?.injury ? ` (${players.get(r.id)!.injury})` : ''} back
+                    {r.drop ? (
+                      <>
+                        , drop <span className="font-semibold text-down">{shortName(players.get(r.drop), r.drop)}</span> to activate him
+                      </>
+                    ) : (
+                      ', room for him'
+                    )}
+                  </div>
+                ))}
+                {mine.ir.open > 0 &&
+                  mine.ir.stashable.map((id) => (
+                    <div key={id}>
+                      <span className="font-semibold text-ink">{shortName(players.get(id), id)}</span> ({players.get(id)?.injury}) fits the open IR slot, freeing a bench spot
+                    </div>
+                  ))}
+              </div>
+            )}
             {mine.liveWeeks.length === 0 && <Empty>No games left that count, so no pickup can help now.</Empty>}
-            {mine.liveWeeks.length > 0 && mine.pickups.length === 0 && <Empty>No add (or add and drop) would improve this roster right now.</Empty>}
+            {mine.liveWeeks.length > 0 && mine.pickups.length === 0 && (
+              <Empty>
+                No add (or add and drop) would improve this roster
+                {mine.ir.comingBack.length ? ' once the players above are back' : ' right now'}.
+              </Empty>
+            )}
             {mine.pickups.map((pick) => {
               const p = players.get(pick.id)
               const r = leagueView.ranks.byId.get(pick.id)
@@ -615,17 +675,17 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
                   <PlayerAvatar id={pick.id} pos={p?.pos ?? '?'} size={32} />
                   <span className="min-w-0 flex-1 space-y-0.5">
                     <span className="flex items-center gap-1.5">
-                      <span className="truncate text-[13.5px] font-semibold">{shortName(p, pick.id)}</span>
+                      <span className="text-[13.5px] font-semibold">{shortName(p, pick.id)}</span>
                       <InjuryTag status={p?.injury ?? null} />
                       {r && <GradeChip pos={r.pos} grade={r.grade} compact />}
                     </span>
-                    <span className="block truncate text-[11px] text-muted">
+                    <span className="block text-[11px] text-muted">
                       <PosText pos={p?.pos ?? '?'} /> {p?.team ?? 'FA'}
                       {r && ` · ${r.pos}${r.posRank} rest of season`}
                     </span>
                     {pick.weeks.length > 0 ? (
                       pick.weeks.slice(0, 3).map((x) => (
-                        <span key={x.week} className="tabular block truncate text-[11.5px] text-ink/90">
+                        <span key={x.week} className="tabular block text-[11.5px] text-ink/90">
                           <span className="text-muted">W{x.week}</span> starts{' '}
                           {x.over ? (
                             <>
@@ -637,15 +697,36 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
                         </span>
                       ))
                     ) : (
-                      <span className="block truncate text-[11.5px] text-muted">Depth: doesn't crack the lineup on these projections</span>
+                      <span className="block text-[11.5px] text-muted">Depth: doesn't crack the lineup on these projections</span>
                     )}
-                    <span className="block truncate text-[11.5px] text-muted">
+                    {pick.toIr.map((id) => (
+                      <span key={id} className="block text-[11.5px] text-muted">
+                        Move <span className="font-semibold text-ink">{shortName(players.get(id), id)}</span> ({players.get(id)?.injury ?? 'out'}) to
+                        your open IR slot, freeing his bench spot
+                      </span>
+                    ))}
+                    {pick.returns.map((r) => (
+                      <span key={r.id} className="block text-[11.5px] text-muted">
+                        W{r.week}: <span className="font-semibold text-ink">{shortName(players.get(r.id), r.id)}</span> back
+                        {players.get(r.id)?.injury ? ` (${players.get(r.id)!.injury} now)` : ''}, off the IR slot
+                        {r.drop ? (
+                          <>
+                            , drop <span className="font-semibold text-down">{shortName(players.get(r.drop), r.drop)}</span>
+                          </>
+                        ) : (
+                          ''
+                        )}
+                      </span>
+                    ))}
+                    <span className="block text-[11.5px] text-muted">
                       {pick.drop ? (
                         <>
                           Drop <span className="font-semibold text-down">{shortName(drop ?? undefined, pick.drop)}</span>
                           {drop?.pos ? ` (${drop.pos}` : ' ('}
                           {` · ${fmt1(pick.dropProj)} proj ${mine.liveWeeks.length > 1 ? 'left' : `W${mine.liveWeeks[0]}`})`}
                         </>
+                      ) : pick.toIr.length ? (
+                        'No drop needed now'
                       ) : (
                         'Open roster spot, no drop needed'
                       )}

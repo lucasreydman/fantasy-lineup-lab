@@ -11,6 +11,7 @@ import { TradeHistory } from './components/TradeHistory'
 import { Spinner, TeamAvatar } from './components/ui'
 import { buildDemo, DEMO_ID } from './lib/demo'
 import { gameLabel, useLive, type LiveWeek } from './lib/live'
+import type { SharedPickups } from './lib/trade'
 import { buildTeams, getLeague, getLeagueUsers, getPlayers, getRosters, getState, leagueAvatar, scoringLabel, withLiveInjuries } from './lib/sleeper'
 import type { ProjectionMode } from './lib/scoring'
 import type { League, LeagueUser, NflState, Player, Team } from './lib/types'
@@ -66,6 +67,13 @@ function weekFor(state: NflState, season: string) {
 
 export default function App() {
   const [state, setState] = useState<NflState | null>(null)
+  // Your pickups as My team worked them out, shown again on the Players tab.
+  const [myPickups, setMyPickups] = useState<SharedPickups | null>(null)
+  // Kept as is unless the list really changed, so a fresh but identical copy doesn't re-render the app.
+  const shareMyPickups = useCallback(
+    (next: SharedPickups) => setMyPickups((cur) => (cur && JSON.stringify(cur) === JSON.stringify(next) ? cur : next)),
+    [],
+  )
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [loading, setLoading] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -348,7 +356,8 @@ export default function App() {
               ))}
             </nav>
             {/* Views mount on first visit and then stay, so a trade in progress survives a look elsewhere. */}
-            {visited.has('team') && (
+            {/* The Players tab shows My team's pickups, so My team runs whenever either has been opened. */}
+            {(visited.has('team') || visited.has('players')) && (
               <div className={view === 'team' ? '' : 'hidden'}>
                 <MyTeam
                   key={loaded.league.league_id}
@@ -361,6 +370,7 @@ export default function App() {
                   onMode={setMode}
                   onNavigate={show}
                   active={view === 'team'}
+                  onMyPickups={shareMyPickups}
                   live={live}
                   refresh={refresh}
                 />
@@ -413,6 +423,7 @@ export default function App() {
                   onMode={setMode}
                   live={live}
                   refresh={refresh}
+                  pickups={myPickups && myPickups.leagueId === loaded.league.league_id ? myPickups : null}
                 />
               </div>
             )}

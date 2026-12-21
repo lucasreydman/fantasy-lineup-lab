@@ -130,17 +130,21 @@ export function useLiveWeek(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, games, anyLive, focusKey])
 
-  return {
-    rows,
-    games,
-    brackets,
-    started: [...games.values()].some((g) => g.state !== 'pre'),
-    anyLive,
-    roundWeeks,
-    earlier,
-    factorOf: (id: string) => factors.get(id) ?? 1,
-    updated,
-    error,
-    refresh: () => setTick((t) => t + 1),
-  }
+  // One object per change, so a component can depend on it without recomputing every render.
+  return useMemo(
+    () => ({
+      rows,
+      games,
+      brackets,
+      started: [...games.values()].some((g) => g.state !== 'pre'),
+      anyLive,
+      roundWeeks,
+      earlier,
+      factorOf: (id: string) => factors.get(id) ?? 1,
+      updated,
+      error,
+      refresh: () => setTick((t) => t + 1),
+    }),
+    [rows, games, brackets, anyLive, roundWeeks, earlier, factors, updated, error],
+  )
 }

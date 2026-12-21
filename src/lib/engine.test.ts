@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { playoffWeeks } from './season'
 import { optimizeLineup, rosterLimit } from './lineup'
 import { scoreStats } from './scoring'
-import { emptyPlan, evaluateTeam, moveTags, type EvalContext, type TeamEnv, type TeamPlan } from './trade'
+import { emptyPlan, evaluateTeam, moveTags, planPickups, type EvalContext, type TeamEnv, type TeamPlan } from './trade'
 import type { Team } from './types'
 
 const p = (id: string, pos: string, points: number) => ({ id, positions: [pos], points })
@@ -100,6 +100,21 @@ describe('evaluateTeam', () => {
     const roster: Team = { ...team, active: [...team.active.slice(0, 5), 'late'] }
     const ev = evaluateTeam(roster, plan({ incoming: ['star'], outgoing: [] }), env())
     expect(ev.autoDrops).toEqual(['rb3'])
+  })
+
+  it('plans a pickup through an open IR slot before cutting anyone, only when the league takes his tag', () => {
+    // Full roster, one bench player ruled out this week and done for the horizon.
+    const roster: Team = { ...team, active: [...team.active.slice(0, 5), 'hurt'] }
+    // A receiver who'd start at flex over rb2 (12).
+    pos.fa3 = 'WR'
+    pts.fa3 = 13
+    const freeAgent = { ...env(), decide: view }
+    const withSlot = planPickups(roster, ['fa3'], { ...freeAgent, irSlots: 1, irEligible: (id) => id === 'hurt' })
+    expect(withSlot[0]).toMatchObject({ id: 'fa3', drop: null, toIr: ['hurt'] })
+    // A league whose IR slots don't take "Out": the room has to come from a cut.
+    const noSlot = planPickups(roster, ['fa3'], { ...freeAgent, irSlots: 1, irEligible: () => false })
+    expect(noSlot[0].drop).not.toBeNull()
+    expect(noSlot[0].toIr).toEqual([])
   })
 
   it('stashes an IR-eligible player instead of cutting someone', () => {

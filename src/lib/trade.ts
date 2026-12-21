@@ -368,3 +368,54 @@ export function moveTags(result: WeekResult, incoming: string[]): Map<string, Mo
   }
   return tags
 }
+
+export interface PlannedPickup extends Pickup {
+  /** Lineup points the move adds over the horizon, the whole roster played out. */
+  net: number
+  /** Who's cut to make room, if anyone. */
+  drop: string | null
+  /** Bench players moved into an open IR slot to make room instead. */
+  toIr: string[]
+  /** IR-slot returns this move changes (who gets cut when they're back). */
+  returns: Return[]
+  /** The full before/after, for week-by-week detail. */
+  ev: TeamEval
+}
+
+/**
+ * Free agents as real moves on a whole roster: each shortlisted pickup is played out with
+ * the same engine as a trade, so an IR-eligible bench player goes into an open IR slot
+ * before anyone is cut, and players in the IR slot come back the week they're projected
+ * to play (with the cheapest cut then). Kept only if the roster comes out ahead.
+ */
+export function planPickups(team: Team, candidates: string[], env: TeamEnv, limit = 5): PlannedPickup[] {
+  const ctx = env.decide
+  const baseline = evaluateTeam(team, emptyPlan(), { ...env, pool: [] })
+  const same = (a: Return, b: Return) => a.id === b.id && a.week === b.week && a.drop === b.drop
+  return rankPickups(team.active, candidates, ctx, env.posOf, limit + 5)
+    .map((pick) => {
+      const ev = evaluateTeam(team, { ...emptyPlan(), adds: [pick.id] }, { ...env, pool: [] })
+      return {
+        ...pick,
+        net: Math.max(0, ev.afterTotal - baseline.afterTotal),
+        drop: ev.drops[0] ?? null,
+        toIr: [...ev.stashed, ...ev.autoIr],
+        returns: ev.returns.filter((r) => !baseline.returns.some((b) => same(b, r))),
+        ev,
+      }
+    })
+    .filter((m) => m.net > 0.05)
+    .sort((a, b) => b.net - a.net || b.total - a.total)
+    .slice(0, limit)
+}
+
+/** Your pickups as My team worked them out (playoff odds and all), so other tabs show the same list. */
+export interface SharedPickups {
+  leagueId: string
+  rosterId: number
+  /** The weeks that still count, and how much each counts. */
+  weeks: number[]
+  weights: Record<number, number>
+  weighted: boolean
+  list: { id: string; net: number; drop: string | null; toIr: string[] }[]
+}
