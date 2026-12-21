@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { playerFlags, type Flag } from '../lib/flags'
-import { optimizeLineup, rosterLimit, starterSlots, type Lineup } from '../lib/lineup'
+import { bestOpenLineup, optimizeLineup, rosterLimit, starterSlots, type Lineup } from '../lib/lineup'
+import { liveTotal, liveWinChance, roundExtra, rowLines, withRound } from '../lib/live'
 import { edgeReliability, rankPlayers, returnDiscount } from '../lib/playerRanks'
-import { positionDepth, scoreSd } from '../lib/power'
+import { phi, positionDepth, scoreSd } from '../lib/power'
 import type { ProjectionMode } from '../lib/scoring'
+import { aliveTeams, describeStatus, playoffSeeds, seasonStatus, standingOrder, survivalWeights, TONE_CLASS } from '../lib/bracket'
 import { playoffWeeks } from '../lib/season'
-import { getPairings } from '../lib/sleeper'
-import type { League, Player, Team } from '../lib/types'
+import { pairRows } from '../lib/sleeper'
+import type { League, MatchupRow, Player, Team } from '../lib/types'
+import { useLiveWeek } from '../lib/useLiveWeek'
 import { useLeagueBoard } from '../lib/useProjections'
 import { pickupCandidates, suggestMoves } from '../lib/waivers'
 import { BoardSheet, opponentOf } from './BoardSheet'
@@ -23,23 +26,19 @@ interface Props {
   meRosterId: number
   mode: ProjectionMode
   onMode: (m: ProjectionMode) => void
-  onNavigate: (view: 'trade' | 'players' | 'power') => void
+  onNavigate: (view: 'trade' | 'players' | 'power' | 'matchup') => void
+  /** The tab is on screen: only then does it keep refreshing during games. */
+  active: boolean
 }
 
 const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`
 const rankOf = (values: number[], i: number) => 1 + values.filter((v) => v > values[i] + 1e-9).length
 
-/** Chance a normal draw lands below x standard deviations. */
-function phi(x: number) {
-  const t = 1 / (1 + 0.3275911 * Math.abs(x / Math.SQRT2))
-  const erf = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-(x * x) / 2)
-  return 0.5 * (1 + (x < 0 ? -erf : erf))
-}
+const pct = (x: number) => (x >= 1 ? '100%' : x >= 0.995 ? '>99%' : x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
 
-export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, onMode, onNavigate }: Props) {
+export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, onMode, onNavigate, active }: Props) {
   const [teamId, setTeamId] = useState(meRosterId)
-  const [pairings, setPairings] = useState<[number, number][]>([])
   const [card, setCard] = useState<string | null>(null)
   const closeCard = useCallback(() => setCard(null), [])
 
@@ -48,19 +47,24 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
   const { board, error, retry } = useLeagueBoard(league, players, currentWeek, lastWeek, mode)
   const slots = useMemo(() => starterSlots(league.roster_positions), [league.roster_positions])
 
-  useEffect(() => {
-    let live = true
-    getPairings(league.league_id, currentWeek).then(
-      (p) => live && setPairings(p),
-      () => undefined,
-    )
-    return () => {
-      live = false
-    }
-  }, [league.league_id, currentWeek])
-
   const team = teams.find((t) => t.rosterId === teamId) ?? teams[0]
   const isMe = team.rosterId === meRosterId
+  const teamOf = useCallback((id: string) => players.get(id)?.team, [players])
+  // In-game news is watched for this team and whoever it plays.
+  const focusOf = useCallback(
+    (r: MatchupRow[]) => pairRows(r).find((p) => p.includes(team.rosterId)) ?? [team.rosterId],
+    [team.rosterId],
+  )
+  const live = useLiveWeek(league, currentWeek, active, focusOf, teamOf)
+  const { rows, games, brackets } = live
+  const pairings = useMemo(() => (rows ? pairRows(rows) : []), [rows])
+  const pair = pairings.find((p) => p.includes(team.rosterId))
+
+  const status = brackets ? seasonStatus(team.rosterId, brackets, league.settings, currentWeek) : null
+  const nameOf = (id: number) => teams.find((t) => t.rosterId === id)?.name ?? `Team ${id}`
+  const statusText = status && status.kind !== 'regular' ? describeStatus(status, nameOf, brackets ?? undefined) : null
+  const noGame = !!status && (status.kind === 'bye' || status.kind === 'eliminated' || status.kind === 'missed' || status.kind === 'finished')
+  const seeds = useMemo(() => (brackets ? playoffSeeds(brackets.winners, standingOrder(teams)) : null), [brackets, teams])
 
   // League-wide numbers: every team's best lineup each week, position strength, and player ranks.
   const leagueView = useMemo(() => {
@@ -70,7 +74,8 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
     const lineup = (t: Team, w: number) =>
       optimizeLineup(slots, t.active.map((id) => ({ id, positions: players.get(id)?.positions ?? [], points: points(id, w) })))
     const thisWeek = teams.map((t) => lineup(t, currentWeek))
-    const rosAvg = teams.map((t) => rosWeeks.reduce((sum, w) => sum + lineup(t, w).total, 0) / rosWeeks.length)
+    const byWeek = teams.map((t) => rosWeeks.map((w) => lineup(t, w)))
+    const rosAvg = byWeek.map((lus) => lus.reduce((sum, lu) => sum + lu.total, 0) / rosWeeks.length)
     const depth = positionDepth(slots)
     const strength = Object.fromEntries(
       Object.keys(depth).map((pos) => [
@@ -96,19 +101,34 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       reliability: edgeReliability(currentWeek),
       discount: returnDiscount(rosWeeks, points, (id) => points(id, currentWeek) <= 0 && opponentOf(board.projections.get(id), currentWeek) !== 'BYE', (id) => board.actual.get(id)?.last ?? null),
     })
-    return { thisWeek, rosAvg, strength, ranks, owned, posOf }
+    return { thisWeek, byWeek, rosAvg, strength, ranks, owned, posOf }
   }, [board, players, slots, teams, currentWeek, rosWeeks])
 
   const mine = useMemo(() => {
     if (!board || !leagueView) return null
     const points = board.scorer.points
+    const positionsOf = (id: string) => players.get(id)?.positions ?? []
     const i = teams.indexOf(team)
-    const lineup = leagueView.thisWeek[i]
+    const row = rows?.find((r) => r.roster_id === team.rosterId)
+    // The roster and lineup as they are in Sleeper right now (the league was loaded earlier; the week's rows are fresh).
+    const sidelined = new Set([...team.reserve, ...team.taxi])
+    const activeNow = row?.players ? row.players.filter((id) => !sidelined.has(id)) : team.active
+    // A team with no game (a bye) has an empty row: its lineup is the one on the roster.
+    const setNow = row?.starters?.some((id) => id && id !== '0') ? row.starters : (team.starters ?? [])
+    // With no game this week there's nothing to lock in.
+    const locked = (id: string) => {
+      const g = games.get(players.get(id)?.team ?? '')
+      return !noGame && !!g && g.state !== 'pre'
+    }
+    const lockedCount = activeNow.filter(locked).length
+    const candidates0 = activeNow.map((id) => ({ id, positions: positionsOf(id), points: points(id, currentWeek) }))
+    // Once games start, the best lineup is the best one still open: started games can't be undone.
+    const lineup = lockedCount > 0 ? bestOpenLineup(slots, setNow, candidates0, locked) : optimizeLineup(slots, candidates0)
     const flagsOf = (id: string): Flag[] =>
       playerFlags(players.get(id), { currentWeek, rosWeeks, points, proj: board.projections.get(id) })
 
     // The lineup set in Sleeper against the best one on these projections.
-    const set = (team.starters ?? []).filter((id) => id !== '0' && team.active.includes(id))
+    const set = setNow.filter((id) => id !== '0' && activeNow.includes(id))
     const best = lineup.slots.flatMap((s) => (s.playerId ? [s.playerId] : []))
     const setTotal = set.reduce((sum, id) => sum + points(id, currentWeek), 0)
     const check =
@@ -120,43 +140,99 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       .map((id) => ({ id, starting: best.includes(id), flags: flagsOf(id).filter((f) => f.level !== 'info') }))
       .filter((a) => a.flags.length > 0)
 
-    // Free agents worth a look: the best few at each position, judged on what they'd add to this roster's lineups.
-    const candidates = pickupCandidates(leagueView.ranks.players, leagueView.owned, players)
-    const pickups = suggestMoves(
-      team.active,
-      candidates,
-      { slots, limit: rosterLimit(league.roster_positions), weeks: rosWeeks, points, positionsOf: (id) => players.get(id)?.positions ?? [] },
-      leagueView.posOf,
-      5,
-    )
-
-    const pair = pairings.find((p) => p.includes(team.rosterId))
     const oppIdx = pair ? teams.findIndex((t) => t.rosterId === pair.find((id) => id !== team.rosterId)) : -1
     const variance = (lu: Lineup) =>
       lu.slots.reduce((sum, s) => sum + (s.playerId ? scoreSd(s.points, leagueView.posOf(s.playerId)) ** 2 : 0), 0)
-    const opp =
-      oppIdx >= 0
-        ? {
-            team: teams[oppIdx],
-            total: leagueView.thisWeek[oppIdx].total,
-            winPct: phi((lineup.total - leagueView.thisWeek[oppIdx].total) / Math.sqrt(variance(lineup) + variance(leagueView.thisWeek[oppIdx]) || 1)),
-          }
-        : null
 
-    const standing = [...teams].sort(
-      (a, b) => b.record.wins + b.record.ties / 2 - (a.record.wins + a.record.ties / 2) || b.record.pf - a.record.pf,
-    )
+    // The other week of a two-week playoff round, folded into the matchup.
+    const later = live.roundWeeks.filter((w) => w > currentWeek)
+    const extraOf = (t: Team) =>
+      roundExtra(live.earlier.get(t.rosterId) ?? 0, later, slots, t.rosterId === team.rosterId ? activeNow : t.active, points, positionsOf, leagueView.posOf)
+
+    // Once games start, everything this week is live: points on the board plus what's left to play, lineups as set in Sleeper.
+    const liveOf = (rosterId: number) => {
+      const r = rows?.find((x) => x.roster_id === rosterId)
+      if (!r) return null
+      const lines = rowLines(r, points, teamOf, (id) => board.projections.get(id)?.[currentWeek] === null, currentWeek, games, live.factorOf)
+      return lines.length ? liveTotal(lines, leagueView.posOf) : null
+    }
+    const liveAll = live.started && rows ? teams.map((t) => liveOf(t.rosterId)) : null
+    const liveMe = liveAll?.[i] ?? null
+    const liveOpp = liveAll && oppIdx >= 0 ? liveAll[oppIdx] : null
+    let opp = null
+    if (oppIdx >= 0) {
+      const them = teams[oppIdx]
+      if (liveMe && liveOpp) {
+        const a = withRound(liveMe, extraOf(team))
+        const b = withRound(liveOpp, extraOf(them))
+        opp = { team: them, mine: a.live, total: b.live, winPct: liveWinChance(a, b), live: { me: a.actual, them: b.actual } }
+      } else {
+        const xa = extraOf(team)
+        const xb = extraOf(them)
+        const a = lineup.total + (xa ? xa.banked + xa.projected : 0)
+        const b = leagueView.thisWeek[oppIdx].total + (xb ? xb.banked + xb.projected : 0)
+        const v = variance(lineup) + variance(leagueView.thisWeek[oppIdx]) + (xa?.variance ?? 0) + (xb?.variance ?? 0)
+        opp = { team: them, mine: a, total: b, winPct: phi((a - b) / Math.sqrt(v || 1)), live: null }
+      }
+    }
+
+    // How much each week still counts: in the playoffs, the chance this team is still playing then.
+    const aliveIds = brackets ? aliveTeams(brackets.winners) : new Set<number>()
+    const futureWin = (w: number) => {
+      const k = rosWeeks.indexOf(w)
+      if (k < 0) return 0.5
+      const me = leagueView.byWeek[i][k]
+      const rivals = teams.map((_, j) => j).filter((j) => j !== i && aliveIds.has(teams[j].rosterId))
+      if (!rivals.length) return 0.5
+      return rivals.reduce((sum, j) => {
+        const them = leagueView.byWeek[j][k]
+        return sum + phi((me.total - them.total) / Math.sqrt(variance(me) + variance(them) || 1))
+      }, 0) / rivals.length
+    }
+    const weights = survivalWeights({ weeks: rosWeeks, settings: league.settings, currentWeek, status, currentWin: opp?.winPct ?? null, futureWin })
+    // This week, a pickup only helps from a game not yet started; once every game has, the week is out of reach.
+    const weekOpen = !live.started || [...games.values()].some((g) => g.state === 'pre')
+    if (!weekOpen) weights.set(currentWeek, 0)
+    const weighted = [...weights.values()].some((x) => x < 1)
+    const liveWeeks = rosWeeks.filter((w) => (weights.get(w) ?? 0) > 0.005)
+    const onRoster = new Set(activeNow)
+    const pickupPoints = (id: string, w: number) =>
+      w === currentWeek && !onRoster.has(id) && locked(id) ? 0 : points(id, w) * (weights.get(w) ?? 1)
+
+    // Free agents worth a look: what they'd add to this roster's lineups, each week counted at the chance it's still played.
+    const candidates = pickupCandidates(leagueView.ranks.players, leagueView.owned, players)
+    const pickups = liveWeeks.length
+      ? suggestMoves(
+          activeNow,
+          candidates,
+          {
+            slots,
+            limit: rosterLimit(league.roster_positions),
+            weeks: liveWeeks,
+            points: pickupPoints,
+            positionsOf,
+          },
+          leagueView.posOf,
+          5,
+        )
+      : []
+
+    const order = standingOrder(teams)
     return {
-      lineup, check, alerts, pickups, opp,
+      lineup, check, alerts, pickups, opp, locked, lockedCount, allLocked: activeNow.length > 0 && lockedCount === activeNow.length,
+      weights, weighted, liveWeeks,
+      liveMe,
+      liveRank: liveAll && liveMe ? 1 + liveAll.filter((t) => t && t.live > liveMe.live + 1e-9).length : null,
       weekRank: rankOf(leagueView.thisWeek.map((l) => l.total), i),
       rosAvg: leagueView.rosAvg[i],
       rosRank: rankOf(leagueView.rosAvg, i),
-      standing: standing.indexOf(team) + 1,
+      standing: order.indexOf(team.rosterId) + 1,
+      seed: seeds?.get(team.rosterId) ?? null,
       strength: Object.entries(leagueView.strength).map(([pos, values]) => ({
         pos, value: values[i], rank: rankOf(values, i), best: Math.max(...values), avg: values.reduce((s, x) => s + x, 0) / values.length,
       })),
     }
-  }, [board, leagueView, team, teams, players, currentWeek, rosWeeks, slots, league.roster_positions, pairings])
+  }, [board, leagueView, team, teams, players, currentWeek, rosWeeks, slots, league.roster_positions, league.settings, pair, games, rows, live, brackets, status, seeds, teamOf, noGame])
 
   if (error)
     return (
@@ -201,6 +277,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
           <span className="block truncate text-[11px] text-muted">
             <PosText pos={pos} /> {p?.team ?? 'FA'}
             {opp && <span className="text-faint"> · {opp === 'BYE' ? 'bye' : opp}</span>}
+            {opp !== 'BYE' && mine.locked(id) && <span className="text-faint"> · locked</span>}
           </span>
         </span>
         <span className="md:hidden">{r && <GradeStack pos={r.pos} grade={r.grade} shade={r.shade} posRank={r.posRank} />}</span>
@@ -232,12 +309,16 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
             <div className="flex items-center gap-2">
               <h2 className="truncate text-[18px] font-bold tracking-tight">{team.name}</h2>
               {isMe && <span className="shrink-0 rounded bg-teal/20 px-1.5 text-[10px] font-bold text-teal">YOU</span>}
+              {statusText && (
+                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${TONE_CLASS[statusText.tone]}`}>{statusText.pill}</span>
+              )}
             </div>
             <div className="truncate text-[12px] text-muted">
               {playedThisSeason ? (
                 <>
                   {team.record.wins}-{team.record.losses}
-                  {team.record.ties ? `-${team.record.ties}` : ''} · {ordinal(mine.standing)} of {n} · {fmt1(team.record.pf)} points for
+                  {team.record.ties ? `-${team.record.ties}` : ''} · {mine.seed ? `${ordinal(mine.seed)} seed` : `${ordinal(mine.standing)} of ${n}`} ·{' '}
+                  {fmt1(team.record.pf)} points for
                 </>
               ) : (
                 <>@{team.ownerName}</>
@@ -264,7 +345,18 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       </div>
 
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-        <Tile label={`Week ${currentWeek} projection`} value={fmt1(mine.lineup.total)} note={`${ordinal(mine.weekRank)} of ${n} this week`} tone={rankTone(mine.weekRank)} />
+        <Tile
+          label={mine.liveMe ? `Week ${currentWeek} · live projection` : `Week ${currentWeek} projection`}
+          value={fmt1(mine.liveMe ? mine.liveMe.live : mine.lineup.total)}
+          note={
+            mine.liveMe
+              ? `${fmt1(mine.liveMe.actual)} scored · ${ordinal(mine.liveRank ?? 0)} of ${n}${noGame ? ' · no game, doesn\'t count' : ''}`
+              : noGame
+                ? `${ordinal(mine.weekRank)} of ${n} · no game this week, doesn't count`
+                : `${ordinal(mine.weekRank)} of ${n} this week`
+          }
+          tone={noGame ? 'text-muted' : rankTone(mine.liveMe ? (mine.liveRank ?? n) : mine.weekRank)}
+        />
         <Tile
           label="Rest of season"
           value={fmt1(mine.rosAvg)}
@@ -272,37 +364,65 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
           note={`${ordinal(mine.rosRank)} of ${n} · Weeks ${rosWeeks[0]}–${rosWeeks[rosWeeks.length - 1]}`}
           tone={rankTone(mine.rosRank)}
         />
-        <Tile
-          label={mine.opp ? `vs ${mine.opp.team.name}` : 'This week'}
-          value={mine.opp ? `${Math.round(mine.opp.winPct * 100)}%` : '–'}
-          unit={mine.opp ? 'to win' : undefined}
-          note={mine.opp ? `${fmt1(mine.lineup.total)} to ${fmt1(mine.opp.total)} projected` : 'No matchup on the schedule'}
-          tone={mine.opp ? (mine.opp.winPct >= 0.55 ? 'text-up' : mine.opp.winPct <= 0.45 ? 'text-te' : 'text-ink') : 'text-muted'}
-        />
+        {status && noGame && statusText ? (
+          <Tile
+            label={`Week ${currentWeek}`}
+            value={status.kind === 'bye' ? 'Bye' : status.kind === 'finished' ? statusText.pill : 'Out'}
+            note={status.kind === 'bye' ? `Next: ${statusText.detail}` : status.kind === 'missed' ? 'Missed the playoffs · season over' : statusText.detail}
+            tone={status.kind === 'bye' ? 'text-teal' : status.kind === 'finished' && status.place === 1 ? 'text-warn' : 'text-muted'}
+            onClick={() => onNavigate('matchup')}
+          />
+        ) : (
+          <Tile
+            label={
+              mine.opp
+                ? `${status?.kind === 'game' ? (status.title ? `${status.label} · ` : status.bracket === 'losers' ? 'Consolation · ' : `${status.label} · `) : ''}vs ${mine.opp.team.name}`
+                : 'This week'
+            }
+            value={mine.opp ? `${Math.round(mine.opp.winPct * 100)}%` : '–'}
+            unit={mine.opp ? 'to win' : undefined}
+            note={
+              mine.opp
+                ? mine.opp.live
+                  ? `${fmt1(mine.opp.live.me)} to ${fmt1(mine.opp.live.them)} now · ${fmt1(mine.opp.mine)} to ${fmt1(mine.opp.total)} projected · live matchup →`
+                  : `${fmt1(mine.opp.mine)} to ${fmt1(mine.opp.total)} projected · live matchup →`
+                : 'No matchup on the schedule'
+            }
+            tone={mine.opp ? (mine.opp.winPct >= 0.55 ? 'text-up' : mine.opp.winPct <= 0.45 ? 'text-te' : 'text-ink') : 'text-muted'}
+            onClick={mine.opp ? () => onNavigate('matchup') : undefined}
+          />
+        )}
         <Tile
           label="Lineup check"
-          value={mine.check ? (mine.check.gain > 0.05 ? `+${fmt1(mine.check.gain)}` : 'Set') : '–'}
+          value={noGame ? '–' : mine.allLocked ? 'Locked' : mine.check ? (mine.check.gain > 0.05 ? `+${fmt1(mine.check.gain)}` : 'Set') : '–'}
           unit={mine.check && mine.check.gain > 0.05 ? 'pts on the bench' : undefined}
           note={
-            !mine.check
+            noGame
+              ? 'No game this week, so no lineup to set'
+              : mine.allLocked
+                ? 'Every game has kicked off'
+                : !mine.check
               ? 'No lineup set in Sleeper yet'
               : mine.check.gain > 0.05
                 ? `${mine.check.start.length} swap${mine.check.start.length === 1 ? '' : 's'} would add points`
-                : 'Your Sleeper lineup is the best one'
+                : mine.lockedCount > 0
+                  ? 'Best lineup with the games still to play'
+                  : 'Your Sleeper lineup is the best one'
           }
-          tone={mine.check && mine.check.gain > 0.05 ? 'text-warn' : mine.check ? 'text-up' : 'text-muted'}
+          tone={noGame || mine.allLocked ? 'text-muted' : mine.check && mine.check.gain > 0.05 ? 'text-warn' : mine.check ? 'text-up' : 'text-muted'}
         />
       </div>
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         <div className="space-y-4">
           <Card
-            title={`Best lineup · Week ${currentWeek}`}
+            title={mine.lockedCount > 0 ? `Best lineup still open · Week ${currentWeek}` : `Best lineup · Week ${currentWeek}`}
             aside={<span className="tabular text-[15px] font-bold">{fmt1(mine.lineup.total)}</span>}
           >
             {mine.check && mine.check.gain > 0.05 && (
               <div className="border-b border-warn/30 bg-warn/[0.07] px-4 py-2.5 text-[12.5px] leading-relaxed text-warn">
-                <span className="font-semibold">+{fmt1(mine.check.gain)} pts</span> over the lineup set in Sleeper. Start{' '}
+                <span className="font-semibold">+{fmt1(mine.check.gain)} pts</span> over the lineup set in Sleeper
+                {mine.lockedCount > 0 ? ', from players yet to play' : ''}. Start{' '}
                 <Names ids={mine.check.start} players={players} />
                 {mine.check.sit.length > 0 && (
                   <>
@@ -390,7 +510,16 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
           </Card>
 
           <Card title="Waiver targets" aside={<LinkButton onClick={() => onNavigate('players')}>All players</LinkButton>}>
-            {mine.pickups.length === 0 && <Empty>No add (or add and drop) would improve this roster right now.</Empty>}
+            {mine.weighted && mine.liveWeeks.length > 0 && (
+              <p className="border-b border-line/60 px-4 py-2 text-[11.5px] leading-relaxed text-muted">
+                Each week counted at the chance you're still playing then:{' '}
+                <span className="tabular">
+                  {mine.liveWeeks.map((w) => `W${w} ${pct(mine.weights.get(w) ?? 0)}`).join(' · ')}
+                </span>
+              </p>
+            )}
+            {mine.liveWeeks.length === 0 && <Empty>No games left that count, so no pickup can help now.</Empty>}
+            {mine.liveWeeks.length > 0 && mine.pickups.length === 0 && <Empty>No add (or add and drop) would improve this roster right now.</Empty>}
             {mine.pickups.map((pick) => {
               const p = players.get(pick.id)
               const r = leagueView.ranks.byId.get(pick.id)
@@ -444,16 +573,20 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
   )
 }
 
-function Tile({ label, value, unit, note, tone }: { label: string; value: string; unit?: string; note: string; tone: string }) {
+function Tile({ label, value, unit, note, tone, onClick }: { label: string; value: string; unit?: string; note: string; tone: string; onClick?: () => void }) {
+  const Box = onClick ? 'button' : 'div'
   return (
-    <div className="min-w-0 rounded-2xl bg-panel px-4 py-3 ring-1 ring-line">
+    <Box
+      {...(onClick ? { type: 'button' as const, onClick } : {})}
+      className={`min-w-0 rounded-2xl bg-panel px-4 py-3 text-left ring-1 ring-line ${onClick ? 'transition hover:ring-teal' : ''}`}
+    >
       <div className="truncate text-[10.5px] font-semibold uppercase tracking-wider text-muted">{label}</div>
       <div className="mt-1 flex items-baseline gap-1.5">
         <span className={`tabular text-[24px] leading-none font-bold tracking-tight ${tone}`}>{value}</span>
         {unit && <span className="truncate text-[11.5px] text-muted">{unit}</span>}
       </div>
       <div className="mt-1.5 text-[11.5px] leading-snug text-muted">{note}</div>
-    </div>
+    </Box>
   )
 }
 

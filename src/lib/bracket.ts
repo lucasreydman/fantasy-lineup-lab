@@ -1,0 +1,308 @@
+// Where a team stands once the playoffs start, read from Sleeper's own brackets: in a
+// playoff game, on a bye, playing for a place after being knocked out, in the
+// consolation bracket, or done.
+
+import { playoffRounds } from './power'
+import type { BracketMatch, LeagueUser, Roster } from './types'
+
+export interface Brackets {
+  winners: BracketMatch[]
+  losers: BracketMatch[]
+}
+
+export type SeasonStatus =
+  /** Before the playoffs. */
+  | { kind: 'regular' }
+  /** Playing this week. `title`: a game on the road to the championship (not a placement or consolation game). */
+  | { kind: 'game'; bracket: 'winners' | 'losers'; title: boolean; label: string; round: number; opponent: number | null; match: number }
+  /** Through to a later round without playing this week. */
+  | { kind: 'bye'; label: string; nextWeek: number | null; opponent: number | null; feeder: number | null }
+  /** Knocked out of the playoffs, no game this week. */
+  | { kind: 'eliminated'; label: string }
+  /** Not in the playoff field (and no consolation game this week). */
+  | { kind: 'missed' }
+  /** The bracket is done. `place` when the winners bracket settled it. */
+  | { kind: 'finished'; place: number | null }
+
+const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`
+
+/** On the road to the title: every winners-bracket game but the third- and fifth-place ones. */
+export const isTitleGame = (m: BracketMatch) => !m.p || m.p === 1
+
+/** "Quarterfinal", "Semifinal", "Championship" by distance from the final. */
+export function roundName(r: number, totalRounds: number): string {
+  const left = totalRounds - r
+  return left <= 0 ? 'Championship' : left === 1 ? 'Semifinal' : left === 2 ? 'Quarterfinal' : `Round ${r}`
+}
+
+/** A game's name: its round on the title path, or the place it's for. */
+export function matchName(m: BracketMatch, totalRounds: number, bracket: 'winners' | 'losers' = 'winners'): string {
+  if (bracket === 'losers') return 'Consolation'
+  if (isTitleGame(m)) return roundName(m.r, totalRounds)
+  return `${ordinal(m.p!)} place game`
+}
+
+export const titleRounds = (winners: BracketMatch[]) => Math.max(0, ...winners.filter(isTitleGame).map((m) => m.r))
+
+/**
+ * The playoff round a week belongs to: 0 before the playoffs, and one past the last round
+ * once they're over. Two-week rounds count as one.
+ */
+export function roundOfWeek(settings: Record<string, unknown>, week: number): number {
+  const rounds = playoffRounds(settings)
+  if (week < rounds[0][0]) return 0
+  const i = rounds.findIndex((ws) => ws.includes(week))
+  return i >= 0 ? i + 1 : rounds.length + 1
+}
+
+/** The two sides of a game: rosters where they're known, null where the game feeding it isn't decided. */
+export function sidesOf(m: BracketMatch, byM: Map<number, BracketMatch>): [number | null, number | null] {
+  const side = (t: number | null, from: BracketMatch['t1_from']) => {
+    if (t != null) return t
+    if (from?.w != null) return byM.get(from.w)?.w ?? null
+    if (from?.l != null) return byM.get(from.l)?.l ?? null
+    return null
+  }
+  return [side(m.t1, m.t1_from), side(m.t2, m.t2_from)]
+}
+
+/** The game a side comes from, when it isn't known yet. */
+export const feederOf = (from: BracketMatch['t1_from']) => from?.w ?? from?.l ?? null
+
+/** Where `rosterId` stands in `week`. */
+export function seasonStatus(rosterId: number, brackets: Brackets, settings: Record<string, unknown>, week: number): SeasonStatus {
+  const R = roundOfWeek(settings, week)
+  const { winners, losers } = brackets
+  if (R === 0 || winners.length === 0) return { kind: 'regular' }
+  const total = titleRounds(winners)
+  const byW = new Map(winners.map((m) => [m.m, m]))
+  const byL = new Map(losers.map((m) => [m.m, m]))
+  const inWinners = winners.some((m) => m.t1 === rosterId || m.t2 === rosterId)
+  const final = winners.find((m) => m.p === 1) ?? winners.find((m) => isTitleGame(m) && m.r === total)
+
+  if (R > playoffRounds(settings).length || (final?.w != null && R > (final?.r ?? 0))) {
+    if (!inWinners) return { kind: 'missed' }
+    for (const m of winners) {
+      if (!m.p) continue
+      if (m.w === rosterId) return { kind: 'finished', place: m.p }
+      if (m.l === rosterId) return { kind: 'finished', place: m.p + 1 }
+    }
+    return { kind: 'finished', place: null }
+  }
+
+  const find = (list: BracketMatch[], byM: Map<number, BracketMatch>) =>
+    list.find((m) => m.r === R && sidesOf(m, byM).includes(rosterId))
+  const w = find(winners, byW)
+  if (w) {
+    const [a, b] = sidesOf(w, byW)
+    return { kind: 'game', bracket: 'winners', title: isTitleGame(w), label: matchName(w, total), round: R, opponent: a === rosterId ? b : a, match: w.m }
+  }
+  const l = find(losers, byL)
+  if (l) {
+    const [a, b] = sidesOf(l, byL)
+    return { kind: 'game', bracket: 'losers', title: false, label: 'Consolation', round: R, opponent: a === rosterId ? b : a, match: l.m }
+  }
+
+  // Placed straight into a later round: a bye.
+  const later = winners.filter((m) => m.r > R && isTitleGame(m) && (m.t1 === rosterId || m.t2 === rosterId)).sort((x, y) => x.r - y.r)[0]
+  if (later) {
+    const mine = later.t1 === rosterId ? 't1' : 't2'
+    const other = mine === 't1' ? later.t2 : later.t1
+    const from = mine === 't1' ? later.t2_from : later.t1_from
+    return {
+      kind: 'bye',
+      label: roundName(later.r, total),
+      nextWeek: playoffRounds(settings)[later.r - 1]?.[0] ?? null,
+      opponent: other,
+      feeder: other == null ? feederOf(from) : null,
+    }
+  }
+  if (inWinners) {
+    const lost = winners.filter((m) => isTitleGame(m) && m.l === rosterId)[0]
+    return { kind: 'eliminated', label: lost ? `Out in the ${roundName(lost.r, total).toLowerCase()}` : 'Out of the playoffs' }
+  }
+  return { kind: 'missed' }
+}
+
+export type StatusTone = 'up' | 'teal' | 'warn' | 'down' | 'muted'
+
+/** A short pill and a line of detail for a status, e.g. "Bye" / "Semifinal in Week 16 vs the winner of A vs B". */
+export function describeStatus(
+  s: SeasonStatus,
+  nameOf: (rosterId: number) => string,
+  brackets?: Brackets,
+): { pill: string; tone: StatusTone; detail: string } {
+  switch (s.kind) {
+    case 'regular':
+      return { pill: 'Regular season', tone: 'muted', detail: '' }
+    case 'game': {
+      const vs = s.opponent != null ? ` vs ${nameOf(s.opponent)}` : ''
+      if (s.title) return { pill: 'Playoffs', tone: 'up', detail: `${s.label}${vs}` }
+      if (s.bracket === 'winners') return { pill: 'Eliminated', tone: 'down', detail: `${s.label}${vs}` }
+      return { pill: 'Missed playoffs', tone: 'muted', detail: `Consolation game${vs}` }
+    }
+    case 'bye': {
+      let vs = ''
+      if (s.opponent != null) vs = ` vs ${nameOf(s.opponent)}`
+      else if (s.feeder != null && brackets) {
+        const byW = new Map(brackets.winners.map((m) => [m.m, m]))
+        const f = byW.get(s.feeder)
+        const [a, b] = f ? sidesOf(f, byW) : [null, null]
+        if (a != null && b != null) vs = ` vs the winner of ${nameOf(a)} and ${nameOf(b)}`
+      }
+      return { pill: 'Bye', tone: 'teal', detail: `${s.label}${s.nextWeek ? ` in Week ${s.nextWeek}` : ''}${vs}` }
+    }
+    case 'eliminated':
+      return { pill: 'Eliminated', tone: 'down', detail: `${s.label}. Season over.` }
+    case 'missed':
+      return { pill: 'Missed playoffs', tone: 'muted', detail: 'Season over' }
+    case 'finished':
+      return s.place === 1
+        ? { pill: 'Champion', tone: 'warn', detail: 'Won the league' }
+        : s.place === 2
+          ? { pill: 'Runner-up', tone: 'teal', detail: 'Lost in the championship' }
+          : s.place
+            ? { pill: `${ordinal(s.place)} place`, tone: 'muted', detail: 'Season over' }
+            : { pill: 'Season over', tone: 'muted', detail: '' }
+  }
+}
+
+export const TONE_CLASS: Record<StatusTone, string> = {
+  up: 'bg-up/15 text-up',
+  teal: 'bg-teal/15 text-teal',
+  warn: 'bg-warn/15 text-warn',
+  down: 'bg-down/15 text-down',
+  muted: 'bg-panel-3 text-muted',
+}
+
+/** Every game on the title path whose two sides are known and that's still to be decided, in `round`. */
+export function liveTitleGames(winners: BracketMatch[], round: number) {
+  const byW = new Map(winners.map((m) => [m.m, m]))
+  return winners.filter((m) => isTitleGame(m) && m.r === round).map((m) => ({ match: m, sides: sidesOf(m, byW) }))
+}
+
+/** Teams still in the title chase: in the winners bracket and not beaten in a title-path game. */
+export function aliveTeams(winners: BracketMatch[]): Set<number> {
+  const alive = new Set<number>()
+  for (const m of winners) if (isTitleGame(m)) for (const t of [m.t1, m.t2]) if (t != null) alive.add(t)
+  for (const m of winners) if (isTitleGame(m) && m.l != null) alive.delete(m.l)
+  return alive
+}
+
+export interface MyLeagueStatus {
+  status: SeasonStatus
+  record: { wins: number; losses: number; ties: number }
+  /** Place in the standings by record, then points for. */
+  rank: number
+  teams: number
+  text: { pill: string; tone: StatusTone; detail: string }
+}
+
+/**
+ * Where a user's team stands in a league, for the league picker: record and place, and
+ * once the playoffs start, in them, on a bye, eliminated, and so on. Null when the user
+ * has no team there.
+ */
+export async function myLeagueStatus(
+  league: { league_id: string; settings: Record<string, unknown> },
+  userId: string,
+  week: number,
+  api: {
+    getRosters: (id: string) => Promise<Roster[]>
+    getLeagueUsers: (id: string) => Promise<LeagueUser[]>
+    getBrackets: (id: string) => Promise<Brackets>
+  },
+): Promise<MyLeagueStatus | null> {
+  const [rosters, users] = await Promise.all([api.getRosters(league.league_id), api.getLeagueUsers(league.league_id)])
+  const mine = rosters.find((r) => r.owner_id === userId || (r.co_owners ?? []).includes(userId))
+  if (!mine) return null
+  const round = roundOfWeek(league.settings, week)
+  const brackets = round > 0 ? await api.getBrackets(league.league_id).catch(() => null) : null
+  const status: SeasonStatus = brackets ? seasonStatus(mine.roster_id, brackets, league.settings, week) : { kind: 'regular' }
+  const userOf = new Map(users.map((u) => [u.user_id, u]))
+  const nameOf = (rosterId: number) => {
+    const r = rosters.find((x) => x.roster_id === rosterId)
+    const u = r?.owner_id ? userOf.get(r.owner_id) : undefined
+    return u?.metadata?.team_name?.trim() || u?.display_name || `Team ${rosterId}`
+  }
+  const winPts = (r: Roster) => (r.settings?.wins ?? 0) + (r.settings?.ties ?? 0) / 2
+  const pf = (r: Roster) => (r.settings?.fpts ?? 0) + (r.settings?.fpts_decimal ?? 0) / 100
+  const rank = 1 + rosters.filter((r) => winPts(r) > winPts(mine) || (winPts(r) === winPts(mine) && pf(r) > pf(mine))).length
+  return {
+    status,
+    record: { wins: mine.settings?.wins ?? 0, losses: mine.settings?.losses ?? 0, ties: mine.settings?.ties ?? 0 },
+    rank,
+    teams: rosters.length,
+    text: describeStatus(status, nameOf, brackets ?? undefined),
+  }
+}
+
+/**
+ * Playoff seeds from Sleeper's winners bracket: the teams that skip the first round are
+ * the top seeds, then the rest, each group in standings order (`standing`: record, then
+ * points for). Sleeper's game order isn't the seed order (it can list the 6 seed first),
+ * so it isn't used. Null when the bracket isn't drawn yet.
+ */
+export function playoffSeeds(winners: BracketMatch[], standing: number[]): Map<number, number> | null {
+  const title = winners.filter(isTitleGame)
+  if (!title.length) return null
+  const first = Math.min(...title.map((m) => m.r))
+  const opening = new Set(
+    title.filter((m) => m.r === first).flatMap((m) => [m.t1, m.t2]).filter((t): t is number => t != null),
+  )
+  // A later-round team that won its way there is in the opening round too, so it isn't counted as a bye.
+  const byes = [...new Set(title.filter((m) => m.r > first).flatMap((m) => [m.t1, m.t2]))].filter(
+    (t): t is number => t != null && !opening.has(t),
+  )
+  const order = (ids: number[]) => [...ids].sort((a, b) => standing.indexOf(a) - standing.indexOf(b))
+  return new Map([...order(byes), ...order([...opening])].map((t, i) => [t, i + 1]))
+}
+
+/** Standings order by roster id: record, then points for (Sleeper's default). */
+export function standingOrder(teams: { rosterId: number; record: { wins: number; ties: number; pf: number } }[]): number[] {
+  return [...teams]
+    .sort((a, b) => b.record.wins + b.record.ties / 2 - (a.record.wins + a.record.ties / 2) || b.record.pf - a.record.pf)
+    .map((t) => t.rosterId)
+}
+
+/**
+ * How much each remaining week counts for a team: the chance it's still playing a game
+ * that matters then. Before the playoffs every week counts. In the title chase, this
+ * round counts in full (a bye week not at all), and each later round at the chance of
+ * having won every game before it. Out of the title chase, only a game this week counts
+ * (a placement or consolation game), and nothing after.
+ */
+export function survivalWeights(opts: {
+  weeks: number[]
+  settings: Record<string, unknown>
+  currentWeek: number
+  status: SeasonStatus | null
+  /** Chance of winning this week's game, live where games have started. */
+  currentWin: number | null
+  /** Chance of winning a later round, from that round's first week. */
+  futureWin: (week: number) => number
+}): Map<number, number> {
+  const { weeks, settings, currentWeek, status } = opts
+  const out = new Map(weeks.map((w) => [w, 1]))
+  if (!status || status.kind === 'regular') return out
+  const rounds = playoffRounds(settings)
+  const roundOf = (w: number) => rounds.findIndex((ws) => ws.includes(w))
+  const R = roundOf(currentWeek)
+  if (status.kind !== 'game' && status.kind !== 'bye') {
+    for (const w of weeks) out.set(w, 0)
+    return out
+  }
+  if (status.kind === 'game' && !status.title) {
+    for (const w of weeks) out.set(w, roundOf(w) === R ? 1 : 0)
+    return out
+  }
+  let alive = 1
+  for (let r = R; r < rounds.length; r++) {
+    const playing = !(r === R && status.kind === 'bye')
+    for (const w of rounds[r]) if (out.has(w)) out.set(w, playing ? alive : 0)
+    if (!playing) continue
+    alive *= r === R ? (opts.currentWin ?? 0.5) : opts.futureWin(rounds[r][0])
+  }
+  for (const w of weeks) if (roundOf(w) < 0) out.set(w, 0)
+  return out
+}

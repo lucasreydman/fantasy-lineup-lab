@@ -39,6 +39,8 @@ export interface League {
   season: string
   avatar: string | null
   total_rosters: number
+  /** pre_draft, drafting, in_season, post_season, complete */
+  status?: string
   roster_positions: string[]
   scoring_settings: Record<string, number>
   settings: {
@@ -119,4 +121,31 @@ export interface RawTrade {
   waiver_budget: { sender: number; receiver: number; amount: number }[] | null
   /** Waiver claims carry the winning bid here. */
   settings?: { waiver_bid?: number } | null
+}
+
+/**
+ * One game in a Sleeper playoff bracket. A side is a roster (`t1`/`t2`) or, until the
+ * earlier game is decided, the winner or loser of that game (`t1_from`/`t2_from`).
+ * `p` marks a placement game: 1 the final, 3 the third-place game, 5 the fifth.
+ */
+export interface BracketMatch {
+  m: number
+  r: number
+  t1: number | null
+  t2: number | null
+  w: number | null
+  l: number | null
+  p?: number | null
+  t1_from?: { w?: number; l?: number } | null
+  t2_from?: { w?: number; l?: number } | null
+}
+
+/** A roster's line in Sleeper's weekly matchups feed: live points and the lineup set. */
+export interface MatchupRow {
+  roster_id: number
+  matchup_id: number | null
+  starters: string[] | null
+  players: string[] | null
+  players_points: Record<string, number> | null
+  points: number | null
 }

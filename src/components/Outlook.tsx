@@ -1,4 +1,5 @@
-import { projectedBracket, type BracketGame, type PowerResult, type TeamPower } from '../lib/power'
+import { roundName } from '../lib/bracket'
+import { projectedBracket, projectLiveBracket, type BracketGame, type PowerResult, type ProjectedLiveGame, type TeamPower } from '../lib/power'
 import type { Team } from '../lib/types'
 import { fmt1, TeamAvatar } from './ui'
 
@@ -12,10 +13,11 @@ const weeksLabel = (weeks: number[]) => (weeks.length > 1 ? `Weeks ${weeks[0]}鈥
  */
 export function Outlook({ result, teams, meRosterId }: { result: PowerResult; teams: Map<number, Team>; meRosterId: number }) {
   const bracket = projectedBracket(result)
+  if (result.live) return <LiveBracket result={result} teams={teams} meRosterId={meRosterId} />
   if (!bracket || !result.bracket)
     return (
       <div className="rounded-2xl bg-panel px-5 py-10 text-center text-[13px] text-muted ring-1 ring-line">
-        The playoffs are underway, so there's nothing left to project here: the standings are final and the bracket is live in Sleeper.
+        The playoffs are underway and Sleeper's bracket couldn't be loaded. Try again in a minute.
       </div>
     )
   const { field, size } = result.bracket
@@ -182,3 +184,162 @@ function Game({ game, teams, meRosterId }: { game: BracketGame; teams: Map<numbe
     </div>
   )
 }
+
+/** The real bracket once the playoffs start: results so far, then the most likely run of the rest, and everyone's odds. */
+function LiveBracket({ result, teams, meRosterId }: { result: PowerResult; teams: Map<number, Team>; meRosterId: number }) {
+  const live = result.live!
+  const { games, champion } = projectLiveBracket(live.games)
+  const total = Math.max(...games.map((g) => g.r))
+  const nameOf = (id: number) => teams.get(id)?.name ?? `Team ${id}`
+  const rounds = Array.from({ length: total }, (_, i) => i + 1)
+  const alive = result.teams.filter((t) => t.alive).sort((a, b) => (b.titlePct ?? 0) - (a.titlePct ?? 0))
+  const out = result.teams.filter((t) => !t.alive)
+  // Odds columns: reaching each round still to come, then the title.
+  const reach = rounds.filter((r) => r >= live.round).map((r) => ({ r, label: r === total ? 'Title' : SHORT_ROUND[total - r] ?? `R${r + 1}` }))
+
+  const side = (g: ProjectedLiveGame, i: 0 | 1) => {
+    const t = g.sides[i]
+    const pct = g.firstWinPct == null ? null : i === 0 ? g.firstWinPct : 1 - g.firstWinPct
+    const won = t != null && t === g.winner
+    const lost = g.decided && t != null && !won
+    return (
+      <div className={`flex items-center gap-2 border-b border-line/60 px-2.5 py-2 last:border-b-0 ${won ? 'bg-teal/[0.08]' : ''}`}>
+        {t != null ? (
+          <>
+            <TeamAvatar url={teams.get(t)?.avatarUrl ?? null} name={nameOf(t)} size={22} />
+            <span
+              className={`min-w-0 flex-1 truncate text-[12.5px] ${lost ? 'text-faint line-through decoration-faint/60' : won ? 'font-semibold' : 'text-muted'} ${
+                t === meRosterId ? 'text-teal' : ''
+              }`}
+            >
+              {nameOf(t)}
+            </span>
+          </>
+        ) : (
+          <span className="min-w-0 flex-1 truncate text-[11.5px] text-faint italic">TBD</span>
+        )}
+        <span className={`tabular shrink-0 text-[12px] ${won ? 'font-bold text-ink' : 'text-faint'}`}>
+          {g.decided ? (won ? 'Won' : '') : pct != null ? pctLabel(pct) : ''}
+        </span>
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-4">
+      <section className="rounded-2xl bg-panel ring-1 ring-line">
+        <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-line px-4 py-3">
+          <h3 className="text-[15px] font-bold tracking-tight">Playoff bracket</h3>
+          <span className="text-[11.5px] text-muted">
+            Sleeper's bracket, played out {result.sims.toLocaleString()} times 路 the favourite advances 路 % is the chance to win that game
+          </span>
+        </header>
+        <div className="overflow-x-auto">
+          <div className="flex min-w-max items-stretch gap-4 p-4">
+            {rounds.map((r) => {
+              const weeks = live.rounds[r - 1] ?? []
+              const now = r === live.round
+              return (
+                <div key={r} className="flex w-56 flex-col">
+                  <div className="mb-2">
+                    <div className={`text-[12px] font-bold ${now ? 'text-teal' : ''}`}>
+                      {roundName(r, total)}
+                      {now && <span className="ml-1.5 rounded bg-teal/15 px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wider">This week</span>}
+                    </div>
+                    <div className="text-[10.5px] text-faint">
+                      {weeks.length ? weeksLabel(weeks) : ''}
+                      {r > live.round && ' 路 projected'}
+                    </div>
+                  </div>
+                  <div className="flex flex-1 flex-col justify-around gap-3">
+                    {games
+                      .filter((g) => g.r === r)
+                      .map((g) => (
+                        <div
+                          key={g.m}
+                          className={`overflow-hidden rounded-xl bg-panel-2 ${g.projected.some(Boolean) ? 'border border-dashed border-faint/60' : 'ring-1 ring-line'}`}
+                        >
+                          {side(g, 0)}
+                          {side(g, 1)}
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )
+            })}
+            {champion != null && (
+              <div className="flex w-52 flex-col">
+                <div className="mb-2">
+                  <div className="text-[12px] font-bold text-warn">Projected champion</div>
+                  <div className="text-[10.5px] text-faint">if the favourites keep winning</div>
+                </div>
+                <div className="flex flex-1 flex-col justify-center">
+                  <div className="rounded-xl bg-warn/[0.08] px-3 py-3 ring-1 ring-warn/40">
+                    <div className="flex items-center gap-2">
+                      <TeamAvatar url={teams.get(champion)?.avatarUrl ?? null} name={nameOf(champion)} size={30} />
+                      <span className={`min-w-0 truncate text-[14px] font-bold ${champion === meRosterId ? 'text-teal' : ''}`}>{nameOf(champion)}</span>
+                    </div>
+                    <div className="tabular mt-1.5 text-[11.5px] text-muted">
+                      {pctLabel(result.teams.find((t) => t.rosterId === champion)?.titlePct ?? 0)} to win it all
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <section className="overflow-hidden rounded-2xl bg-panel ring-1 ring-line">
+        <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-line px-4 py-3">
+          <h3 className="text-[15px] font-bold tracking-tight">Playoff odds</h3>
+          <span className="text-[11.5px] text-muted">Every path through the bracket, not just the projected one 路 a bye counts as through</span>
+        </header>
+        <div
+          className="grid items-center gap-x-3 border-b border-line px-4 py-2 text-[10px] font-semibold uppercase tracking-wider text-faint"
+          style={{ gridTemplateColumns: `minmax(0,1fr) repeat(${reach.length}, 4rem)` }}
+        >
+          <span>Team</span>
+          {reach.map((c) => (
+            <span key={c.r} className="text-right">
+              {c.label}
+            </span>
+          ))}
+        </div>
+        {alive.map((t) => (
+          <div
+            key={t.rosterId}
+            className={`grid items-center gap-x-3 border-b border-line/50 px-4 py-2 last:border-b-0 ${t.rosterId === meRosterId ? 'bg-teal/[0.06]' : ''}`}
+            style={{ gridTemplateColumns: `minmax(0,1fr) repeat(${reach.length}, 4rem)` }}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <TeamAvatar url={teams.get(t.rosterId)?.avatarUrl ?? null} name={nameOf(t.rosterId)} size={24} />
+              <span className={`truncate text-[13px] font-semibold ${t.rosterId === meRosterId ? 'text-teal' : ''}`}>{nameOf(t.rosterId)}</span>
+            </span>
+            {reach.map((c) => {
+              const p = t.advance?.[c.r - 1] ?? 0
+              return (
+                <span key={c.r} className="tabular relative text-right text-[13px] font-semibold">
+                  <span className="absolute inset-y-0 right-0 -z-0 my-auto h-5 rounded bg-teal/15" style={{ width: `${Math.max(0, p) * 100}%` }} />
+                  <span className="relative">{pctLabel(p)}</span>
+                </span>
+              )
+            })}
+          </div>
+        ))}
+        {out.length > 0 && (
+          <div className="border-t border-line px-4 py-2.5 text-[11.5px] text-faint">
+            <span className="font-semibold uppercase tracking-wider">Eliminated</span> 路 {out.map((t) => nameOf(t.rosterId)).join(', ')}
+          </div>
+        )}
+        <p className="border-t border-line px-4 py-3 text-[11.5px] leading-relaxed text-faint">
+          Finished games are Sleeper's results; this week's points so far count. The bracket above is the single most likely run; the odds
+          here count every way it can go, so a team can be the projected champion with well under even odds.
+        </p>
+      </section>
+    </div>
+  )
+}
+
+const SHORT_ROUND: Record<number, string> = { 1: 'Final', 2: 'Semis', 3: 'Quarters' }
+const pctLabel = pct

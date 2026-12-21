@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { buildBlendCtx } from '../lib/blend'
+import { playoffSeeds, roundOfWeek, standingOrder } from '../lib/bracket'
+import { getGameStates, liveTotal, rowLines } from '../lib/live'
 import { starterSlots } from '../lib/lineup'
 import { loadBlendFeeds } from '../lib/market'
 import {
@@ -9,7 +11,7 @@ import {
 import type { PowerJob } from '../lib/power.worker'
 import { makeScorer } from '../lib/scoring'
 import { playoffWeeks } from '../lib/season'
-import { getPairings, getWeekProjections } from '../lib/sleeper'
+import { getBrackets, getMatchupRows, getPairings, getWeekProjections } from '../lib/sleeper'
 import type { League, Player, Team } from '../lib/types'
 import { Outlook } from './Outlook'
 import { shortName } from './PlayerRow'
@@ -57,6 +59,7 @@ const TIER_COLOR: Record<TeamPower['tier'], string> = {
   Contender: 'var(--color-teal)',
   Bubble: 'var(--color-warn)',
   Longshot: 'var(--color-muted)',
+  Eliminated: 'var(--color-faint)',
 }
 
 export function Rankings({ league, teams, players, currentWeek, meRosterId }: Props) {
@@ -73,6 +76,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId }: Pr
     let live = true
     let worker: Worker | null = null
     const regular = weeks.filter((w) => w < playoffs.start)
+    const round = roundOfWeek(league.settings, currentWeek)
     Promise.all([
       getWeekProjections(league.season, weeks),
       // The books only price this week; without them the rankings still run on Sleeper's numbers.
@@ -82,8 +86,20 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId }: Pr
       Promise.all(regular.map((w) => getPairings(league.league_id, w).catch(() => [] as [number, number][]))),
       // Let the spinner paint before the simulation takes the thread.
       new Promise((r) => setTimeout(r, 30)),
+      // Once the playoffs start, the real bracket; and this week's points so far. Both optional.
+      round > 0 ? getBrackets(league.league_id).catch(() => null) : Promise.resolve(null),
+      getMatchupRows(league.league_id, currentWeek).catch(() => []),
+      getGameStates(league.season, currentWeek).catch(() => new Map()),
+      // The earlier week of a two-week round already under way: its points stand.
+      Promise.all(
+        (round > 0 ? (playoffRounds(league.settings)[round - 1] ?? []) : [])
+          .filter((w) => w < currentWeek)
+          .map((w) => getMatchupRows(league.league_id, w).catch(() => [])),
+      ),
     ])
-      .then(([projections, ctx, pairings]) => {
+      .then(([projections, ctx, pairings, , brackets, rows, games, prior]) => {
+        const earlier: Record<number, number> = {}
+        for (const wk of prior) for (const r of wk) earlier[r.roster_id] = (earlier[r.roster_id] ?? 0) + (r.points ?? 0)
         if (!live) return
         const scorer = makeScorer(projections, league.scoring_settings, ctx ? { ctx, players } : null)
         const posOf = (id: string) => players.get(id)?.pos ?? '?'
@@ -92,6 +108,19 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId }: Pr
         const ids = teams.map((t) => t.rosterId)
         const scheduled = pairings.some((p) => p.length > 0)
         const schedule = new Map(regular.map((w, i) => [w, scheduled ? pairings[i] : roundRobin(ids, w)]))
+        // Points already on the board this week stand; only what's left of each lineup is simulated.
+        let liveWeek: PowerInput['live'] = null
+        if ([...games.values()].some((g) => g.state !== 'pre')) {
+          liveWeek = {}
+          for (const row of rows) {
+            const lines = rowLines(
+              row, scorer.points, (id) => players.get(id)?.team, (id) => projections.get(id)?.[currentWeek] === null, currentWeek, games,
+            )
+            if (!lines.length) continue
+            const total = liveTotal(lines, posOf)
+            liveWeek[row.roster_id] = { banked: total.actual, share: total.share }
+          }
+        }
         const input: PowerInput = {
           teams,
           slots: starterSlots(league.roster_positions),
@@ -106,6 +135,11 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId }: Pr
           playoffRounds: playoffRounds(league.settings),
           medianGame: league.settings.league_average_match === 1,
           bestBall: league.settings.best_ball === 1,
+          liveBracket: brackets?.winners.length
+            ? { matches: brackets.winners, round, seeds: Object.fromEntries(playoffSeeds(brackets.winners, standingOrder(teams)) ?? []) }
+            : null,
+          roundBanked: earlier,
+          live: liveWeek,
           sims: FIRST_SIMS,
           seed: hashSeed(league.league_id),
         }
@@ -135,7 +169,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId }: Pr
       live = false
       worker?.terminate()
     }
-  }, [league, teams, players, weeks, playoffs.start, attempt])
+  }, [league, teams, players, weeks, playoffs.start, currentWeek, attempt])
 
   if (error)
     return (
@@ -167,6 +201,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId }: Pr
   const hi = Math.max(...powers)
   const mine = result.teams.find((t) => t.rosterId === meRosterId)
   const hasOdds = result.teams[0]?.playoffPct != null
+  const inPlayoffs = !!result.live
   const grid = `grid items-center gap-x-3 grid-cols-[1.75rem_minmax(0,1fr)_4.5rem_3.25rem] ${
     hasOdds
       ? 'md:grid-cols-[2rem_minmax(0,1fr)_9rem_minmax(0,11rem)_4rem_4rem_5.5rem]'
@@ -188,12 +223,23 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId }: Pr
         {mine && (
           <div className="rounded-xl bg-panel px-4 py-2.5 text-[13px] ring-1 ring-line">
             You're <span className="font-bold text-teal">{ordinal(mine.rank)}</span> of {result.teams.length}
-            {mine.playoffPct != null && (
-              <>
-                {' '}
-                · <span className="tabular font-semibold">{pct(mine.playoffPct)}</span> to make the playoffs ·{' '}
-                <span className="tabular font-semibold">{pct(mine.titlePct ?? 0)}</span> to win it
-              </>
+            {inPlayoffs ? (
+              mine.alive ? (
+                <>
+                  {' '}
+                  · <span className="tabular font-semibold">{pct(mine.titlePct ?? 0)}</span> to win the title
+                </>
+              ) : (
+                <> · {mine.playoffPct ? 'eliminated from the playoffs' : 'missed the playoffs'}</>
+              )
+            ) : (
+              mine.playoffPct != null && (
+                <>
+                  {' '}
+                  · <span className="tabular font-semibold">{pct(mine.playoffPct)}</span> to make the playoffs ·{' '}
+                  <span className="tabular font-semibold">{pct(mine.titlePct ?? 0)}</span> to win it
+                </>
+              )
             )}
           </div>
         )}
@@ -231,9 +277,11 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId }: Pr
           <span className="hidden md:block">Position ranks</span>
           {hasOdds && (
             <>
-              <span className="text-right">Playoffs</span>
+              <span className="text-right">{inPlayoffs ? 'Status' : 'Playoffs'}</span>
               <span className="hidden text-right md:block">Title</span>
-              <span className="hidden text-right md:block">Proj. record</span>
+              <span className="hidden text-right md:block" title={inPlayoffs ? 'Chance of winning this round (a bye counts as through)' : undefined}>
+                {inPlayoffs ? 'This round' : 'Proj. record'}
+              </span>
             </>
           )}
           {!hasOdds && <span className="md:hidden" />}
@@ -280,10 +328,24 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId }: Pr
                 </span>
                 {hasOdds ? (
                   <>
-                    <span className="tabular text-right text-[13.5px] font-semibold">{pct(t.playoffPct ?? 0)}</span>
-                    <span className="tabular hidden text-right text-[13.5px] font-semibold md:block">{pct(t.titlePct ?? 0)}</span>
+                    {inPlayoffs ? (
+                      <span className={`text-right text-[12.5px] font-semibold ${t.alive ? 'text-up' : 'text-faint'}`}>
+                        {t.alive ? 'Alive' : t.playoffPct ? 'Out' : 'Missed'}
+                      </span>
+                    ) : (
+                      <span className="tabular text-right text-[13.5px] font-semibold">{pct(t.playoffPct ?? 0)}</span>
+                    )}
+                    <span className={`tabular hidden text-right text-[13.5px] font-semibold md:block ${inPlayoffs && !t.alive ? 'text-faint' : ''}`}>
+                      {inPlayoffs && !t.alive ? '–' : pct(t.titlePct ?? 0)}
+                    </span>
                     <span className="tabular hidden text-right text-[13px] text-muted md:block">
-                      {t.projected ? `${fmt1(t.projected.wins)}-${fmt1(t.projected.losses)}` : '–'}
+                      {inPlayoffs
+                        ? t.alive && t.advance
+                          ? pct(t.advance[result.live!.round - 1] ?? 0)
+                          : '–'
+                        : t.projected
+                          ? `${fmt1(t.projected.wins)}-${fmt1(t.projected.losses)}`
+                          : '–'}
                     </span>
                   </>
                 ) : (
@@ -300,9 +362,19 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId }: Pr
         Each season is played out week by week: injuries knock players out (and keep them out) at the rates starters have
         actually missed games, every team starts its best available lineup with a waiver streamer on hand, and scores
         land around the projection with each position's real week-to-week swing. Points per week is the average of all
-        of it, so depth counts. Playoff and title odds add the record so far, the remaining schedule
-        {league.settings.league_average_match === 1 ? ', the weekly median game' : ''} and the bracket. Calibrated on
-        Sleeper projections against results for 2025 and 2026.
+        of it, so depth counts.{' '}
+        {inPlayoffs ? (
+          <>
+            Title odds play out the rest of Sleeper's bracket, with results so far standing and this week's points already
+            on the board counted. Eliminated teams are out of the title race, whatever their strength.
+          </>
+        ) : (
+          <>
+            Playoff and title odds add the record so far, the remaining schedule
+            {league.settings.league_average_match === 1 ? ', the weekly median game' : ''} and the bracket.
+          </>
+        )}{' '}
+        Calibrated on Sleeper projections against results for 2025 and 2026.
       </p>
     </div>
   )
@@ -385,3 +457,4 @@ function TeamDetail({ t, result, players }: { t: TeamPower; result: PowerResult;
     </div>
   )
 }
+

@@ -1,11 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { LogoMark } from './LogoMark'
-import { getLeagues, getUser, leagueAvatar, scoringLabel } from '../lib/sleeper'
+import { myLeagueStatus, TONE_CLASS, type MyLeagueStatus } from '../lib/bracket'
+import { getBrackets, getLeagues, getLeagueUsers, getRosters, getUser, leagueAvatar, scoringLabel } from '../lib/sleeper'
 import type { League } from '../lib/types'
 import { Spinner, TeamAvatar } from './ui'
 
 interface Props {
   season: string
+  /** This week of the NFL season, to tell where each league's playoffs are. */
+  week: number
   onPick: (leagueId: string, userId: string | null) => void
   /** Shown when not already running as the installed app */
   onInstall?: () => void
@@ -13,7 +16,11 @@ interface Props {
 
 const USER_KEY = 'sleeper:username'
 
-export function Setup({ season, onPick, onInstall }: Props) {
+const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`
+/** Leagues with games played: the ones worth a record and a playoff status. */
+const STARTED = new Set(['in_season', 'post_season', 'complete'])
+
+export function Setup({ season, week, onPick, onInstall }: Props) {
   const [username, setUsername] = useState(() => {
     try {
       return localStorage.getItem(USER_KEY) ?? ''
@@ -26,6 +33,29 @@ export function Setup({ season, onPick, onInstall }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [leagueId, setLeagueId] = useState('')
+  const [statuses, setStatuses] = useState<Record<string, MyLeagueStatus | null>>({})
+
+  // Each league's standing for this user, a few at a time, filling in as they land.
+  useEffect(() => {
+    if (!leagues || !userId) return
+    let live = true
+    const queue = leagues.filter((l) => STARTED.has(l.status ?? ''))
+    const worker = async () => {
+      for (let l = queue.shift(); l && live; l = queue.shift()) {
+        const id = l.league_id
+        try {
+          const s = await myLeagueStatus(l, userId, week, { getRosters, getLeagueUsers, getBrackets })
+          if (live) setStatuses((prev) => ({ ...prev, [id]: s }))
+        } catch {
+          // The row just goes without a status.
+        }
+      }
+    }
+    Promise.all(Array.from({ length: 4 }, worker))
+    return () => {
+      live = false
+    }
+  }, [leagues, userId, week])
 
   const lookup = async (name: string) => {
     if (!name.trim()) return
@@ -113,10 +143,11 @@ export function Setup({ season, onPick, onInstall }: Props) {
               <TeamAvatar url={leagueAvatar(l.avatar)} name={l.name} />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[15px] font-semibold">{l.name}</div>
-                <div className="text-[12px] text-muted">
+                <div className="truncate text-[12px] text-muted">
                   {l.total_rosters} teams · {scoringLabel(l.scoring_settings)}
                   {l.roster_positions.includes('SUPER_FLEX') && ' · Superflex'}
                 </div>
+                {statuses[l.league_id] && <StatusLine s={statuses[l.league_id]!} />}
               </div>
               <span className="text-muted">›</span>
             </button>
@@ -166,6 +197,20 @@ export function Setup({ season, onPick, onInstall }: Props) {
           <span className="text-muted">›</span>
         </button>
       )}
+    </div>
+  )
+}
+
+function StatusLine({ s }: { s: MyLeagueStatus }) {
+  const record = `${s.record.wins}-${s.record.losses}${s.record.ties ? `-${s.record.ties}` : ''}`
+  const regular = s.status.kind === 'regular'
+  return (
+    <div className="mt-1 flex min-w-0 items-center gap-1.5 text-[11.5px]">
+      {!regular && <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-bold ${TONE_CLASS[s.text.tone]}`}>{s.text.pill}</span>}
+      <span className="min-w-0 truncate text-muted">
+        <span className="tabular">{record}</span>
+        {regular ? ` · ${ordinal(s.rank)} of ${s.teams}` : s.text.detail ? ` · ${s.text.detail}` : ''}
+      </span>
     </div>
   )
 }

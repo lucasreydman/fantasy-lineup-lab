@@ -1,5 +1,7 @@
 import type {
+  BracketMatch,
   League,
+  MatchupRow,
   NewsItem,
   LeagueUser,
   NflState,
@@ -281,12 +283,42 @@ export async function getWeekStats(season: string, weeks: number[]): Promise<Map
   return out
 }
 
+/** Every roster's line in a week's matchups: who it plays (`matchup_id`), its lineup and its points so far. */
+export const getMatchupRows = (leagueId: string, week: number) =>
+  get<MatchupRow[] | null>(`${API}/league/${leagueId}/matchups/${week}`).then((rows) => rows ?? [])
+
+/** Pair up a week's matchup rows by `matchup_id`. During the playoffs a team on a bye, or out, has none. */
+export function pairRows(rows: { roster_id: number; matchup_id: number | null }[]): [number, number][] {
+  const byMatch = new Map<number, number[]>()
+  for (const r of rows) if (r.matchup_id != null) byMatch.set(r.matchup_id, [...(byMatch.get(r.matchup_id) ?? []), r.roster_id])
+  return [...byMatch.values()].filter((m) => m.length === 2).map((m) => [m[0], m[1]])
+}
+
 /** A week's head-to-head pairings as roster ids; empty when the league has none that week. */
 export async function getPairings(leagueId: string, week: number): Promise<[number, number][]> {
-  const rows = await get<{ roster_id: number; matchup_id: number | null }[] | null>(`${API}/league/${leagueId}/matchups/${week}`)
-  const byMatch = new Map<number, number[]>()
-  for (const r of rows ?? []) if (r.matchup_id != null) byMatch.set(r.matchup_id, [...(byMatch.get(r.matchup_id) ?? []), r.roster_id])
-  return [...byMatch.values()].filter((m) => m.length === 2).map((m) => [m[0], m[1]])
+  return pairRows(await getMatchupRows(leagueId, week))
+}
+
+const bracketCache = new Map<string, { at: number; p: Promise<{ winners: BracketMatch[]; losers: BracketMatch[] }> }>()
+
+/**
+ * The league's playoff brackets (empty before Sleeper draws them). Results land in them
+ * as rounds finish, so a copy is kept only five minutes. A failure isn't cached.
+ */
+export function getBrackets(leagueId: string): Promise<{ winners: BracketMatch[]; losers: BracketMatch[] }> {
+  const hit = bracketCache.get(leagueId)
+  if (hit && Date.now() - hit.at < 5 * 60_000) return hit.p
+  const p = Promise.all([
+    get<BracketMatch[] | null>(`${API}/league/${leagueId}/winners_bracket`),
+    get<BracketMatch[] | null>(`${API}/league/${leagueId}/losers_bracket`),
+  ])
+    .then(([winners, losers]) => ({ winners: winners ?? [], losers: losers ?? [] }))
+    .catch((e) => {
+      bracketCache.delete(leagueId)
+      throw e
+    })
+  bracketCache.set(leagueId, { at: Date.now(), p })
+  return p
 }
 
 const txCache = new Map<string, Promise<RawTrade[]>>()
@@ -346,7 +378,7 @@ export function buildTeams(rosters: Roster[], users: LeagueUser[]): Team[] {
       const sidelined = new Set([...reserve, ...taxi])
       return {
         rosterId: r.roster_id,
-        name: u?.metadata?.team_name || u?.display_name || `Team ${r.roster_id}`,
+        name: u?.metadata?.team_name?.trim() || u?.display_name || `Team ${r.roster_id}`,
         ownerName: u?.display_name ?? 'Orphan',
         avatarUrl:
           u?.metadata?.avatar ?? (u?.avatar ? `https://sleepercdn.com/avatars/thumbs/${u.avatar}` : null),
@@ -390,11 +422,11 @@ const newsCache = new Map<string, { at: number; items: Promise<NewsItem[]> }>()
 
 /**
  * Latest news blurbs for a player (Rotowire, FantasyPros) from Sleeper's own feed,
- * newest first. Cached ten minutes; a failure isn't cached.
+ * newest first. Cached ten minutes (less when asked: news during a game goes stale fast); a failure isn't cached.
  */
-export function getPlayerNews(id: string): Promise<NewsItem[]> {
+export function getPlayerNews(id: string, maxAgeMs = 10 * 60_000): Promise<NewsItem[]> {
   const hit = newsCache.get(id)
-  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.items
+  if (hit && Date.now() - hit.at < maxAgeMs) return hit.items
   type Raw = { metadata?: { title?: string; description?: string; analysis?: string; url?: string }; source?: string; published?: number }
   const items = get<Raw[] | null>(`https://api.sleeper.app/players/nfl/${id}/news`)
     .then((raw) =>

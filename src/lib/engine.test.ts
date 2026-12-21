@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { playoffWeeks } from './season'
-import { optimizeLineup, rosterLimit } from './lineup'
+import { bestOpenLineup, optimizeLineup, rosterLimit } from './lineup'
 import { scoreStats } from './scoring'
 import { emptyPlan, evaluateTeam, moveTags, type EvalContext, type TeamEnv, type TeamPlan } from './trade'
 import type { Team } from './types'
@@ -198,5 +198,23 @@ describe('evaluateTeam robustness', () => {
       view, decide: view, irSlots: 0, irEligible: () => false, pool: [], posOf: () => 'RB',
     })
     expect(ev.rosterAfter.filter((x) => x === 'a')).toHaveLength(1)
+  })
+})
+
+describe('bestOpenLineup', () => {
+  it("never moves a player whose game has started", () => {
+    const slots = ['RB', 'FLEX']
+    const players = [
+      { id: 'etienne', positions: ['RB'], points: 11 },
+      { id: 'douglas', positions: ['WR'], points: 11.2 },
+      { id: 'walker', positions: ['RB'], points: 15 },
+    ]
+    // Etienne (FLEX) has played; Walker and Douglas haven't. Etienne stays at FLEX, Walker takes RB.
+    const open = bestOpenLineup(slots, ['douglas', 'etienne'], players, (id) => id === 'etienne')
+    expect(open.slots.map((s) => s.playerId)).toEqual(['walker', 'etienne'])
+    expect(open.bench).toEqual(['douglas'])
+    // A locked bench player can't come in either.
+    const benched = bestOpenLineup(slots, ['walker', 'douglas'], players, (id) => id === 'etienne')
+    expect(benched.slots.map((s) => s.playerId)).toEqual(['walker', 'douglas'])
   })
 })

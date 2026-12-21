@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { LogoMark } from './components/LogoMark'
 import { InstallButton, InstallSheet, useInstall } from './components/InstallApp'
 import { Lab, type LabState } from './components/Lab'
+import { Matchup } from './components/Matchup'
 import { MyTeam } from './components/MyTeam'
 import { Players } from './components/Players'
 import { Rankings } from './components/Rankings'
@@ -21,11 +22,12 @@ interface Loaded {
   initial: LabState
 }
 
-type View = 'team' | 'trade' | 'players' | 'power' | 'history'
-/** `short` is the label on a phone, where five tabs share the width. */
+type View = 'team' | 'matchup' | 'trade' | 'players' | 'power' | 'history'
+/** `short` is the label on a phone, where six tabs share the width. */
 const VIEWS: { id: View; label: string; short?: string }[] = [
-  { id: 'team', label: 'My team' },
-  { id: 'trade', label: 'Trade lab' },
+  { id: 'team', label: 'My team', short: 'Team' },
+  { id: 'matchup', label: 'Matchup' },
+  { id: 'trade', label: 'Trade lab', short: 'Trade' },
   { id: 'players', label: 'Player rankings', short: 'Players' },
   { id: 'power', label: 'Power rankings', short: 'Power' },
   { id: 'history', label: 'Trade history', short: 'History' },
@@ -253,6 +255,22 @@ export default function App() {
                   mode={mode}
                   onMode={setMode}
                   onNavigate={show}
+                  active={view === 'team'}
+                />
+              </div>
+            )}
+            {visited.has('matchup') && (
+              <div className={view === 'matchup' ? '' : 'hidden'}>
+                <Matchup
+                  key={loaded.league.league_id}
+                  league={loaded.league}
+                  teams={loaded.teams}
+                  players={loaded.players}
+                  currentWeek={loaded.currentWeek}
+                  meRosterId={loaded.initial.me}
+                  mode={mode}
+                  onMode={setMode}
+                  active={view === 'matchup'}
                 />
               </div>
             )}
@@ -302,7 +320,7 @@ export default function App() {
             )}
           </>
         ) : (
-          <Setup season={state.season} onPick={open} onInstall={install.installed ? undefined : () => setShowInstall(true)} />
+          <Setup season={state.season} week={weekFor(state, state.season)} onPick={open} onInstall={install.installed ? undefined : () => setShowInstall(true)} />
         )}
       </main>
 

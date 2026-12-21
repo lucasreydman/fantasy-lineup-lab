@@ -194,3 +194,33 @@ export function irEligible(injury: string | null | undefined, settings: Record<s
       return false
   }
 }
+
+/**
+ * The best lineup still open once games have kicked off. A player whose game has started
+ * is locked where he was set: a locked starter keeps his slot, a locked bench player stays
+ * on the bench. Only the slots and players still open are optimized. `set` is the lineup
+ * set in Sleeper, in slot order ('0' = empty).
+ */
+export function bestOpenLineup(slots: string[], set: string[], players: LineupCandidate[], locked: (id: string) => boolean): Lineup {
+  const byId = new Map(players.map((p) => [p.id, p]))
+  const fixed = slots.map((_, k) => {
+    const id = set[k]
+    return id && id !== '0' && byId.has(id) && locked(id) ? id : null
+  })
+  const sub = optimizeLineup(
+    slots.filter((_, k) => !fixed[k]),
+    players.filter((p) => !locked(p.id)),
+  )
+  let j = 0
+  const out: LineupSlot[] = slots.map((slot, k) => {
+    const id = fixed[k]
+    return id ? { slot, playerId: id, points: byId.get(id)!.points } : sub.slots[j++]
+  })
+  const starting = new Set(out.map((s) => s.playerId))
+  const bench = players
+    .filter((p) => !starting.has(p.id))
+    .sort((a, b) => benchRank(a.positions) - benchRank(b.positions) || b.points - a.points)
+    .map((p) => p.id)
+  const total = Math.round(out.reduce((s, x) => s + x.points, 0) * 100) / 100
+  return { slots: out, bench, total }
+}

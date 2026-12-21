@@ -33,6 +33,26 @@ Deploys to Vercel as-is (pushes to `main` deploy automatically): `api/*.ts` are 
 
 The first tab (`src/components/MyTeam.tsx`): this week's best lineup against the one set in Sleeper, the matchup and a win chance, where the roster ranks at each position, injury and bye flags, and the free agents that would actually add points to the lineup. Every player carries his grade and rest-of-season value from the player rankings.
 
+## Matchup and the playoffs
+
+The Matchup tab (`src/components/Matchup.tsx`) is this week's game, live: both lineups as set in Sleeper, each starter's points so far (Sleeper's live scoring), his game clock, and a projected final, the points so far plus his projection for the part of his game still to play (`src/lib/live.ts`). The win chance comes from how far the projections still in play typically miss, so it firms up as games finish. It refreshes every minute while games are on. Every game in the league that week is one tap away.
+
+Game clocks come from ESPN's scoreboard through `GET /api/scores` (ESPN won't serve browsers directly; 20 s cache), with Sleeper's schedule as the fallback.
+
+Once the playoffs start, everything reads Sleeper's own brackets (`src/lib/bracket.ts`): a team is in a playoff game, on a bye (with who it plays next), knocked out and playing for a place, in the consolation bracket, out, or finished (champion, runner-up, ...). That status shows on My team, the Matchup tab, and against every league in the league picker. Power rankings play out the rest of the real bracket, results so far standing and this week's points already on the board, and a team out of the title race is Eliminated, never Bubble.
+
+The live numbers are as fresh as Sleeper's (`src/lib/useLiveWeek.ts`, shared by My team and Matchup):
+
+- **Lineups and rosters** come from the week's matchup rows, so a lineup changed in Sleeper after the league was opened shows on the next refresh.
+- **The week, live.** Once games start, My team's projection is the points so far plus what's left to play, ranked against every team's live total.
+- **Locked games.** A player whose game has kicked off stays where he was set: the lineup check only suggests moves among players yet to play.
+- **Hurt mid-game.** For the starters in the game on screen, news since kickoff is read every two minutes. "Ruled out" or "won't return" ends his projection, "doubtful to return" keeps a fifth of what's left, "questionable to return" half. The player is tagged in the matchup.
+- **Two-week rounds.** Where a playoff round spans two weeks, the matchup, the win chance and the power-rankings sim count both: the earlier week's points stand and the later week is projected.
+- **Seeds.** Seeds come from Sleeper's bracket: teams with a first-round bye on top, then standings. A tied playoff game goes to the better seed.
+- **Waivers in the playoffs.** Waiver targets weigh each week by the chance the team is still playing then. This round counts in full, except a bye week, which counts for nothing. Each later round counts at the chance of winning every game before it. Free agents whose game has kicked off count for nothing this week. Out of the title race, only a placement game this week counts.
+
+The live win chance was backtested on 2,503 real matchups (31 leagues, 2025 and 2026 Weeks 1–14) at five points from before kickoff to Monday night. A 75% favourite won 71–77% of the time at every point. Widening or narrowing the spread, and scaling projections by position, didn't help, so neither is done.
+
 ## Player rankings
 
 Every player ranked on points over replacement, sized to the league (`src/lib/playerRanks.ts`):
@@ -51,7 +71,8 @@ The Power rankings tab ranks every team in the league for the rest of the season
 - **Availability**: every week each player is in or out. A starter who played this week plays next week 91–95% of the time and six weeks out 79–87%, so injuries hit, and persist, at those rates by position.
 - **Lineups**: the manager starts the best projected lineup from who's available, with the second-best free agent at each position on hand as a streamer. Best-ball leagues take the best lineup after the fact and get no streamer.
 - **Scores**: each starter's result is drawn around his projection, scaled by how the position's projections have actually landed (0.94–0.97 at the skill positions), with the position's real spread (wider the bigger the projection).
-- **Odds**: the record so far, the remaining schedule, the weekly median game where the league plays one, and the bracket give playoff and title odds and a projected record.
+- **Odds**: the record so far, the remaining schedule, the weekly median game where the league plays one, and the bracket give playoff and title odds and a projected record. Once the playoffs start, title odds come from Sleeper's actual bracket instead.
+- **Tiers**: Favorite, Contender, Bubble, Longshot by strength; a team with no path to the playoffs, or out of them, is Eliminated. In the playoffs the teams still alive are graded on their title odds.
 
 Points per week is the average simulated score, so depth and durability count, not just the starting nine. The rates were measured on Sleeper projections against results for 2025 Weeks 1–18 and 2026 Weeks 1–11. Blending a player's own season average into the projection was tested on the same data and added nothing, so it isn't done.
 
