@@ -49,6 +49,8 @@ export interface Scorer {
   proj: PointsFn
   /** Points still to come: the same as `points`, minus whatever is already on the board this week. */
   ahead: PointsFn
+  /** Chance he plays a later week and the share he keeps if he does, when the availability layer is on. */
+  availability?: (playerId: string, week: number) => { plays: number; kept: number }
   /** Blend breakdown for one player-week; null in Sleeper mode. */
   detail: (playerId: string, week: number) => BlendResult | null
   /** The current week for a player whose team plays in it; null without live data or on a bye. */

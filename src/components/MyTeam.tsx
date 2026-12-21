@@ -364,8 +364,14 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
     (id: string, week: number): Player[] => {
       const p = players.get(id)
       if (!p?.team || !board) return []
+      // Healthy projections: the question is whose job it is when everyone's fit.
+      const healthy = (x: string) => {
+        const a = board.scorer.availability?.(x, week)
+        const raw = board.scorer.proj(x, week)
+        return a && a.plays * a.kept > 0.01 && a.plays < 1 ? raw / (a.plays * a.kept) : raw
+      }
       const his = board.scorer.proj(id, week)
-      return (depth.get(`${p.team}-${p.pos}`) ?? []).filter((x) => x.id !== id && board.scorer.proj(x.id, week) > his)
+      return (depth.get(`${p.team}-${p.pos}`) ?? []).filter((x) => x.id !== id && healthy(x.id) > his)
     },
     [players, depth, board],
   )
@@ -407,6 +413,12 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
   const leftNote = (s: { toPlay: number; playing: number }) =>
     [s.playing ? `${s.playing} playing now` : '', s.toPlay ? `${s.toPlay} still to play` : ''].filter(Boolean).join(', ') || 'everyone has played'
 
+  /** His chance to play a later week, when it's short of certain. */
+  const playOdds = (id: string, w: number) => {
+    const plays = w > currentWeek ? board.scorer.availability?.(id, w).plays : undefined
+    return plays !== undefined && plays < 0.995 ? plays : null
+  }
+
   /** A player's line for `w`: `actual` is what he scored, for a week already played. */
   const row = (id: string, slot: string, w = currentWeek, actual?: number) => {
     const p = players.get(id)
@@ -434,6 +446,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
             <PosText pos={pos} /> {p?.team ?? 'FA'}
             {opp && <span className="text-faint"> · {opp === 'BYE' ? 'bye' : opp}</span>}
             {when && <span className={lv?.state === 'live' ? 'font-semibold text-up' : 'text-faint'}> · {when}</span>}
+            {playOdds(id, w) !== null && <span className="font-semibold text-warn"> · {pctOf(playOdds(id, w)!)} to play</span>}
           </span>
         </span>
         <span className="md:hidden">{r && <GradeStack pos={r.pos} grade={r.grade} shade={r.shade} posRank={r.posRank} />}</span>
@@ -648,7 +661,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
             ) : other.kind === 'future' ? (
               <>
                 <p className="border-b border-line/60 px-4 py-2 text-[11.5px] text-faint">
-                  The best lineup from today's roster on Week {viewWeek}'s projections
+                  The best lineup from today's roster on Week {viewWeek}'s projections, with anyone hurt now counted at his chance to play
                   {other.back.length > 0 && (
                     <>
                       , with <Names ids={other.back.map((r) => r.id)} players={players} /> back from the IR slot
@@ -807,7 +820,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
                 </div>
                 {mine.ir.comingBack.map((r) => (
                   <IrRow key={r.id} id={r.id} players={players} onOpen={setCard}>
-                    Projected back W{r.week}. Once he's cleared
+                    {playOdds(r.id, r.week) !== null ? `${pctOf(playOdds(r.id, r.week)!)} to play W${r.week}` : `Projected back W${r.week}`}. Once he's cleared
                     {players.get(r.id)?.injury ? ` (no longer ${players.get(r.id)!.injury})` : ''}
                     {r.drop ? (
                       <>
@@ -1006,6 +1019,8 @@ function CutRisk({
     </span>
   )
 }
+
+const pctOf = (x: number) => `${Math.max(1, Math.min(99, Math.round(x * 100)))}%`
 
 /** A player named in a sentence: small headshot, then the name. */
 function Who({ id, players, tone = 'text-ink' }: { id: string; players: Map<string, Player>; tone?: string }) {
