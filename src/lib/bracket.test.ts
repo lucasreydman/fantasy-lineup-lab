@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { aliveTeams, describeStatus, playoffSeeds, roundOfWeek, seasonStatus, standingOrder, survivalWeights, type Brackets } from './bracket'
-import { inGameFactor, liveLine, liveTotal, liveWinChance, remainingShare, roundExtra, withRound } from './live'
+import { inGameFactor, liveLine, liveTotal, liveWinChance, roundExtra, withRound } from './liveMatchup'
 import { mergePower, powerRankings, projectLiveBracket, type PowerInput } from './power'
 import type { BracketMatch, Team } from './types'
 
@@ -123,8 +123,6 @@ describe('live scoring', () => {
   })
 
   it('projects what is left of each game', () => {
-    expect(remainingShare(2, 0)).toBeCloseTo(0.5)
-    expect(remainingShare(4, 450)).toBeCloseTo(0.125)
     const games = new Map([
       ['KC', { state: 'post' as const, remaining: 0, label: 'Final', kickoff: 0 }],
       ['BUF', { state: 'in' as const, remaining: 0.5, label: 'Q2', kickoff: 0 }],
@@ -217,7 +215,7 @@ describe('power rankings in the playoffs', () => {
       ...input,
       liveBracket: { matches: decided(winners, { 1: [3, 10] }), round: 1 },
       // Team 7 is up 90 to nothing with almost nothing left to play.
-      live: { 7: { banked: 90, share: 0.02 }, 5: { banked: 0, share: 0.02 } },
+      live: { week: 15, banked: { 7: 90, 5: 0 }, open: { 7: [], 5: [] }, started: [] },
     })
     const of = (id: number) => r.teams.find((t) => t.rosterId === id)!
     expect(of(10).alive).toBe(false)

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { irEligible, rosterLimit, starterSlots } from '../lib/lineup'
-import { makeScorer, type ProjectionMode } from '../lib/scoring'
+import type { LiveWeek } from '../lib/live'
+import { makeScorer, weekLock, withLive, type ProjectionMode } from '../lib/scoring'
 import { LAST_NFL_WEEK, playoffWeeks } from '../lib/season'
 import { getProjectionsFor } from '../lib/sleeper'
 import { emptyPlan, evaluateTeam, type EvalContext, type TeamEnv, type TeamPlan } from '../lib/trade'
@@ -35,6 +36,10 @@ interface Props {
   mode: ProjectionMode
   onMode: (m: ProjectionMode) => void
   onStateChange: (s: LabState) => void
+  /** The week in progress: game states and stat lines so far. */
+  live?: LiveWeek | null
+  /** Changes when the slow feeds (projections, lines) should be fetched again. */
+  refresh?: number
 }
 
 type Moves = Omit<TeamPlan, 'incoming' | 'outgoing'>
@@ -45,7 +50,7 @@ const toggle = (list: string[], id: string, on: boolean) =>
   on ? (list.includes(id) ? list : [...list, id]) : list.filter((x) => x !== id)
 const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
 
-export function Lab({ league, teams, players, currentWeek, initial, mode, onMode, onStateChange }: Props) {
+export function Lab({ league, teams, players, currentWeek, initial, mode, onMode, onStateChange, live, refresh = 0 }: Props) {
   const [meId, setMeId] = useState(initial.me)
   const [partnerId, setPartnerId] = useState(initial.partner)
   const [send, setSend] = useState(initial.send)
@@ -53,9 +58,9 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
   const [horizon, setHorizon] = useState(initial.horizon)
   const [viewWeek, setViewWeek] = useState(initial.horizon.start)
   const [moves, setMoves] = useState<Record<number, Moves>>({})
-  const [projections, setProjections] = useState<Map<string, PlayerProjections>>(new Map())
+  const [fetched, setProjections] = useState<Map<string, PlayerProjections>>(new Map())
   const [loading, setLoading] = useState(true)
-  const blend = useBlend(mode, players)
+  const blend = useBlend(mode, players, refresh)
   const [freeAgents, setFreeAgents] = useState<string[] | null>(null)
 
   const me = teams.find((t) => t.rosterId === meId) ?? teams[0]
@@ -74,7 +79,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
   }, [me.rosterId, partner.rosterId, send, receive, horizon, onStateChange])
 
   const fetchProjections = (ids: string[]) => {
-    const missing = ids.filter((id) => !projections.has(id))
+    const missing = ids.filter((id) => !fetched.has(id))
     if (!missing.length) return Promise.resolve()
     return getProjectionsFor(missing, league.season).then((got) => setProjections((prev) => new Map([...prev, ...got])))
   }
@@ -89,14 +94,51 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me, partner, league.season])
 
+  const known = useRef(fetched)
+  useEffect(() => {
+    known.current = fetched
+  }, [fetched])
+  // The slow beat: projections for later weeks move with the news, so fetch everyone on screen again.
+  useEffect(() => {
+    if (!refresh) return
+    let on = true
+    getProjectionsFor([...known.current.keys()], league.season).then((got) => on && setProjections((cur) => new Map([...cur, ...got])))
+    return () => {
+      on = false
+    }
+  }, [refresh, league.season])
+
   useEffect(() => {
     if (viewWeek < horizon.start || viewWeek > horizon.end) setViewWeek(horizon.start)
   }, [horizon, viewWeek])
 
-  const scorer = useMemo(
+  const liveNow = live && live.week === currentWeek && live.season === league.season ? live : null
+  // The per-player feed has no line both for a bye and for a player it doesn't project
+  // (hurt, usually). This week's slate settles which: if his team has a game, it's no bye.
+  const slateKey = liveNow ? [...liveNow.games.entries()].map(([team, g]) => `${team}:${g.home}`).sort().join() : ''
+  const projections = useMemo(() => {
+    if (!slateKey) return fetched
+    const homeOf = new Map(slateKey.split(',').map((x) => x.split(':') as [string, string]))
+    let out: Map<string, PlayerProjections> | null = null
+    for (const [id, byWeek] of fetched) {
+      if (byWeek[currentWeek] !== null) continue
+      const team = players.get(id)?.team ?? (players.get(id)?.pos === 'DEF' ? id : null)
+      const home = team ? homeOf.get(team) : undefined
+      if (!team || !home) continue
+      const opponent = home === team ? ([...homeOf].find(([t, h]) => h === home && t !== team)?.[0] ?? null) : home
+      out ??= new Map(fetched)
+      out.set(id, { ...byWeek, [currentWeek]: { stats: {}, opponent, away: home !== team } })
+    }
+    return out ?? fetched
+  }, [fetched, slateKey, players, currentWeek])
+
+  // The projection model is rebuilt only when its inputs change; the live week is a thin layer on top.
+  const base = useMemo(
     () => makeScorer(projections, league.scoring_settings, mode === 'lab' && blend.ctx ? { ctx: blend.ctx, players } : null),
     [projections, league.scoring_settings, mode, blend.ctx, players],
   )
+  const scorer = useMemo(() => withLive(base, liveNow, players, league.scoring_settings), [base, liveNow, players, league.scoring_settings])
+  const bestBall = league.settings.best_ball === 1
 
   const view: EvalContext = useMemo(
     () => ({
@@ -125,7 +167,13 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
   const movesOf = (rosterId: number): Moves => ({ ...emptyPlan(), ...moves[rosterId] })
   const posOf = (id: string) => players.get(id)?.pos ?? '?'
 
-  const env = (pool: string[] | null): TeamEnv => ({ view, decide, irSlots, irEligible: isIrEligible, pool, posOf })
+  // This week each team is locked where its manager had it: a player whose game has kicked
+  // off keeps his slot and his points on the team that started him, and can't be started
+  // by the team trading for him.
+  const env = (pool: string[] | null, team: Team): TeamEnv => {
+    const lock = weekLock(scorer, team, bestBall)
+    return { view: { ...view, lock }, decide: { ...decide, lock }, irSlots, irEligible: isIrEligible, pool, posOf }
+  }
 
   // You first, then your partner from whatever free agents you didn't take.
   const meEval = useMemo(
@@ -133,7 +181,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
       evaluateTeam(
         me,
         { ...movesOf(me.rosterId), incoming: receive, outgoing: send },
-        env(freeAgents?.filter((id) => !movesOf(partner.rosterId).adds.includes(id)) ?? null),
+        env(freeAgents?.filter((id) => !movesOf(partner.rosterId).adds.includes(id)) ?? null, me),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [me, partner.rosterId, receive, send, moves, view, decide, freeAgents, isIrEligible],
@@ -143,7 +191,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
     return evaluateTeam(
       partner,
       { ...movesOf(partner.rosterId), incoming: send, outgoing: receive },
-      env(freeAgents?.filter((id) => !taken.has(id)) ?? null),
+      env(freeAgents?.filter((id) => !taken.has(id)) ?? null, partner),
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [partner, receive, send, moves, view, decide, freeAgents, meEval, isIrEligible])
@@ -174,12 +222,12 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
     return (id: string) => {
       let f = cache.get(id)
       if (!f) {
-        f = playerFlags(players.get(id), { currentWeek, rosWeeks: decide.weeks, points: scorer.points, proj: projections.get(id) })
+        f = playerFlags(players.get(id), { currentWeek, rosWeeks: decide.weeks, points: base.points, proj: projections.get(id) })
         cache.set(id, f)
       }
       return f
     }
-  }, [players, currentWeek, decide.weeks, scorer, projections])
+  }, [players, currentWeek, decide.weeks, base, projections])
   const [card, setCard] = useState<string | null>(null)
   const closeCard = useCallback(() => setCard(null), [])
   const incoming = [
@@ -256,6 +304,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
     projections,
     points: scorer.points,
     detail: scorer.detail,
+    liveOf: (id: string) => (viewWeek === scorer.liveWeek ? scorer.live(id) : null),
     horizonPoints,
     showHorizon: view.weeks.length > 1,
     irEligible: isIrEligible,
@@ -321,7 +370,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
         <ProjectionToggle mode={mode} onChange={onMode} blend={blend} />
       </div>
 
-      {loading && projections.size === 0 ? (
+      {loading && fetched.size === 0 ? (
         <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-line">
           <Spinner label="Loading projections…" />
         </div>
@@ -365,6 +414,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
           opponent={opponentLabel(projections.get(card), viewWeek)}
           points={scorer.points(card, viewWeek)}
           blend={scorer.detail(card, viewWeek)}
+          live={viewWeek === scorer.liveWeek ? scorer.live(card) : null}
           onClose={closeCard}
         />
       )}

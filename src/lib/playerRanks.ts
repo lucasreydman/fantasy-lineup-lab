@@ -42,6 +42,13 @@ export interface RankInput {
   reliability?: (pos: string, week: number) => number
   /** Share of a player's projection to count in a given week (default: all of it). See `returnDiscount`. */
   discount?: (id: string, week: number) => number
+  /**
+   * Share of a player's game in a given week that's still to be played (default: all of
+   * it): 1 before kickoff, 0 once it's final. `points` stays the full-game projection, so
+   * who starts and what replacement scores are worked out on whole games; a player then
+   * counts for the part of his own game that's left, against the same part of replacement.
+   */
+  left?: (id: string, week: number) => number
 }
 
 /**
@@ -125,7 +132,7 @@ export interface PlayerRank {
   pos: string
   /** Projected points over the window. */
   total: number
-  /** Weeks in the window he's projected to play. */
+  /** Games in the window he's projected to play (a game in progress counts for the part still to come). */
   games: number
   /** Projected points per game played. */
   ppg: number
@@ -299,13 +306,14 @@ export function rankPlayers(input: RankInput): PlayerRankings {
     let vor = 0
     for (const w of weeks) {
       const pts = points(id, w)
-      if (pts > 0) {
-        total += pts
-        games += 1
-        vor += (pts * (input.discount?.(id, w) ?? 1) - m.replacement) * (input.reliability?.(pos, w) ?? 1)
+      const left = input.left?.(id, w) ?? 1
+      if (pts > 0 && left > 0) {
+        total += pts * left
+        games += left
+        vor += (pts * (input.discount?.(id, w) ?? 1) - m.replacement) * (input.reliability?.(pos, w) ?? 1) * left
       }
     }
-    if (games === 0) continue
+    if (games <= 0) continue
     const ppg = total / games
     const vorPerGame = vor / games
     all.push({

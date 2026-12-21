@@ -14,12 +14,20 @@ const PPR = { rec: 1, rec_yd: 0.1, rec_td: 6, rush_yd: 0.1, rush_td: 6, pass_yd:
 
 describe('marketMean', () => {
   it('is the line at even juice and shifts toward the favored side', () => {
-    expect(marketMean('rec_yds', 60.5, 0.5)).toBeCloseTo(60.5, 5)
-    expect(marketMean('rec_yds', 60.5, 0.6)).toBeGreaterThan(60.5)
-    expect(marketMean('rec_yds', 60.5, 0.4)).toBeLessThan(60.5)
+    // Passing yards: the median game is the mean game, so an even line is the expectation.
+    expect(marketMean('pass_yds', 240.5, 0.5)).toBeCloseTo(240.5, 5)
+    expect(marketMean('pass_yds', 240.5, 0.6)).toBeGreaterThan(240.5)
+    expect(marketMean('pass_yds', 240.5, 0.4)).toBeLessThan(240.5)
+    // Receiving yards are skewed: the mean sits 9% above the line's median (20% for a back).
+    expect(marketMean('rec_yds', 60.5, 0.5)).toBeCloseTo(60.5 * 1.09, 5)
+    expect(marketMean('rec_yds', 20.5, 0.5, 'RB')).toBeCloseTo(20.5 * 1.2, 5)
+    // A touchdown-pass line is a count: 0.5 at 61.6% over is 0.96 expected, 1.5 at even money about 1.68.
+    expect(marketMean('pass_tds', 0.5, 0.616)).toBeCloseTo(0.957, 2)
+    expect(marketMean('pass_tds', 1.5, 0.5)).toBeCloseTo(1.678, 2)
+    expect(marketMean('pass_int', 0.5, 0.45)).toBeCloseTo(0.598, 2)
   })
   it('caps the shift at 15% of the line', () => {
-    expect(marketMean('rec_yds', 50, 0.999)).toBeCloseTo(57.5, 5)
+    expect(marketMean('rec_yds', 50, 0.999)).toBeCloseTo(57.5 * 1.09, 5)
   })
 })
 

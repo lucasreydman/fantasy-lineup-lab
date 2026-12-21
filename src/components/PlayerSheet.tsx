@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { BLEND_LABEL, type BlendPart, type BlendResult } from '../lib/blend'
 import { newsVsTag, type Flag, type FlagLevel } from '../lib/flags'
+import { gameLabel } from '../lib/live'
+import type { PlayerLive } from '../lib/scoring'
 import { getPlayerNews } from '../lib/sleeper'
 import type { NewsItem, Player } from '../lib/types'
 import type { RowAction } from './RowActions'
@@ -58,12 +60,15 @@ interface Props {
   opponent: string
   points: number
   blend: BlendResult | null
+  /** Where his game stands, when `week` is the week in progress. */
+  live?: PlayerLive | null
   actions?: RowAction[]
   onClose: () => void
 }
 
 /** A player's card: what's wrong (if anything), this week's projection, the latest news, and what you can do. */
-export function PlayerSheet({ id, player, flags, week, opponent, points, blend, actions = [], onClose }: Props) {
+export function PlayerSheet({ id, player, flags, week, opponent, points, blend, live, actions = [], onClose }: Props) {
+  const playing = live && live.state !== 'pre' ? live : null
   const [news, setNews] = useState<NewsItem[] | null>(null)
   const [newsError, setNewsError] = useState(false)
   const [open, setOpen] = useState<number | null>(null)
@@ -117,8 +122,10 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
             </div>
           </div>
           <div className="text-right">
-            <div className="tabular text-[20px] font-semibold">{fmt(points)}</div>
-            <div className="text-[11px] text-muted">proj pts</div>
+            <div className="tabular text-[20px] font-semibold">{fmt(playing ? playing.actual : points)}</div>
+            <div className={`text-[11px] ${playing?.state === 'live' ? 'font-semibold text-up' : 'text-muted'}`}>
+              {playing ? (playing.state === 'final' ? 'final' : gameLabel(playing.game)) : 'proj pts'}
+            </div>
           </div>
           <button
             type="button"
@@ -142,8 +149,25 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
             </Block>
           )}
 
+          {playing && (
+            <Block title={`Week ${week} ${playing.state === 'final' ? 'result' : 'so far'}`}>
+              <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-[12.5px]">
+                <span className="text-muted">{playing.state === 'final' ? 'Scored' : 'Scored so far'}</span>
+                <span className="tabular text-right">{fmt(playing.actual)}</span>
+                <span className="text-muted">Projected before kickoff</span>
+                <span className="tabular text-right">{fmt(playing.proj)}</span>
+                {playing.state === 'live' && (
+                  <>
+                    <span className="border-t border-line pt-1 font-semibold">On pace for</span>
+                    <span className="tabular border-t border-line pt-1 text-right font-semibold">{fmt(playing.total)}</span>
+                  </>
+                )}
+              </div>
+            </Block>
+          )}
+
           {parts.length > 0 && blend && (
-            <Block title={`Week ${week} projection`}>
+            <Block title={`Week ${week} projection${playing ? ' before kickoff' : ''}`}>
               <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-[12.5px]">
                 <span className="text-muted">Sleeper</span>
                 <span className="tabular text-right">{fmt(blend.sleeper)}</span>

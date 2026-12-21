@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
 import { roundOfWeek, type Brackets } from './bracket'
-import { getGameStates, inGameFactor, type GameState } from './live'
+import type { LiveWeek } from './live'
+import { clocksFrom, getGameClocks, inGameFactor, type GameClock } from './liveMatchup'
 import { playoffRounds } from './power'
 import { getBrackets, getMatchupRows, getPlayerNews } from './sleeper'
 import type { League, MatchupRow } from './types'
 
 const REFRESH_MS = 60_000
 
-export interface LiveWeek {
+export interface LiveMatchups {
   /** This week's matchup rows: pairings, lineups as set right now, points so far. Null until loaded. */
   rows: MatchupRow[] | null
-  games: Map<string, GameState>
+  games: Map<string, GameClock>
   brackets: Brackets | null
   /** Any game this week has kicked off. */
   started: boolean
@@ -39,9 +40,13 @@ export function useLiveWeek(
   /** The teams worth watching in-game news for, given the week's rows (a team and whoever it plays). */
   focusOf: (rows: MatchupRow[]) => number[],
   teamOf: (id: string) => string | null | undefined,
-): LiveWeek {
+  /** The app's live week (game clocks, polled every 30 s with a game on), when it covers this week. */
+  appLive?: LiveWeek | null,
+): LiveMatchups {
   const [rows, setRows] = useState<MatchupRow[] | null>(null)
-  const [games, setGames] = useState<Map<string, GameState>>(new Map())
+  const [fetched, setGames] = useState<Map<string, GameClock>>(new Map())
+  const shared = appLive && appLive.week === week && appLive.season === league.season ? appLive : null
+  const games = useMemo(() => (shared ? clocksFrom(shared) : fetched), [shared, fetched])
   const [brackets, setBrackets] = useState<Brackets | null>(null)
   const [earlier, setEarlier] = useState<Map<number, number>>(new Map())
   const [factors, setFactors] = useState<Map<string, number>>(new Map())
@@ -57,14 +62,14 @@ export function useLiveWeek(
     let live = true
     Promise.all([
       getMatchupRows(league.league_id, week),
-      getGameStates(league.season, week).catch(() => new Map<string, GameState>()),
+      shared ? Promise.resolve(null) : getGameClocks(league.season, week).catch(() => new Map<string, GameClock>()),
       round > 0 ? getBrackets(league.league_id).catch(() => null) : Promise.resolve(null),
       Promise.all(before.map((w) => getMatchupRows(league.league_id, w).catch(() => []))),
     ]).then(
       ([r, g, b, prev]) => {
         if (!live) return
         setRows(r)
-        setGames(g)
+        if (g) setGames(g)
         if (b) setBrackets(b)
         const sum = new Map<number, number>()
         for (const wk of prev) for (const row of wk) sum.set(row.roster_id, (sum.get(row.roster_id) ?? 0) + (row.points ?? 0))
@@ -79,7 +84,7 @@ export function useLiveWeek(
     }
     // `before` is derived from roundWeeks and week.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [league.league_id, league.season, week, round, roundWeeks, tick])
+  }, [league.league_id, league.season, week, round, roundWeeks, tick, !!shared])
 
   const anyLive = [...games.values()].some((g) => g.state === 'in')
   useEffect(() => {

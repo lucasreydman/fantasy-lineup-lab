@@ -1,13 +1,14 @@
 import { useCallback, useMemo, useState } from 'react'
 import { describeStatus, matchName, playoffSeeds, roundOfWeek, seasonStatus, sidesOf, standingOrder, titleRounds, TONE_CLASS, type SeasonStatus } from '../lib/bracket'
 import { starterSlots } from '../lib/lineup'
-import { liveLine, liveTotal, liveWinChance, roundExtra, withRound, type LiveLine, type LiveTotal, type RoundExtra } from '../lib/live'
+import { liveLine, liveTotal, liveWinChance, roundExtra, withRound, type LiveLine, type LiveTotal, type RoundExtra } from '../lib/liveMatchup'
 import { playoffRounds } from '../lib/power'
 import type { ProjectionMode } from '../lib/scoring'
 import { pairRows } from '../lib/sleeper'
 import type { League, MatchupRow, Player, Team } from '../lib/types'
 import { useLeagueBoard } from '../lib/useProjections'
 import { useLiveWeek } from '../lib/useLiveWeek'
+import type { LiveWeek } from '../lib/live'
 import { BoardSheet } from './BoardSheet'
 import { shortName } from './PlayerRow'
 import { ProjectionToggle } from './ProjectionToggle'
@@ -23,6 +24,10 @@ interface Props {
   onMode: (m: ProjectionMode) => void
   /** The tab is on screen: only then does it keep refreshing during games. */
   active: boolean
+  /** The app's live week: game clocks, kept current. */
+  live?: LiveWeek | null
+  /** Changes when projections should be fetched again. */
+  refresh?: number
 }
 
 const pairKey = (p: [number, number]) => [...p].sort((a, b) => a - b).join('-')
@@ -40,10 +45,11 @@ interface Side {
 }
 
 /** You against this week's opponent, live: points so far, what's left, a projected final and a win chance. */
-export function Matchup({ league, teams, players, currentWeek, meRosterId, mode, onMode, active }: Props) {
+export function Matchup({ league, teams, players, currentWeek, meRosterId, mode, onMode, active, live: appLive, refresh }: Props) {
   const round = roundOfWeek(league.settings, currentWeek)
   const lastRoundWeek = Math.max(currentWeek, ...(round > 0 ? (playoffRounds(league.settings)[round - 1] ?? []) : []))
-  const { board, error, retry } = useLeagueBoard(league, players, currentWeek, lastRoundWeek, mode)
+  // Each player's whole-game projection (`scorer.proj`); points so far come from Sleeper's own scoring in the matchup rows.
+  const { board, error, retry } = useLeagueBoard(league, players, currentWeek, lastRoundWeek, mode, null, refresh)
   const [pick, setPick] = useState<string | null>(null)
   const [showBench, setShowBench] = useState(false)
   const [card, setCard] = useState<string | null>(null)
@@ -58,7 +64,7 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
     },
     [pick, meRosterId],
   )
-  const live = useLiveWeek(league, currentWeek, active, focusOf, teamOf)
+  const live = useLiveWeek(league, currentWeek, active, focusOf, teamOf, appLive)
   const { rows, games, brackets, updated, anyLive } = live
   const loadError = live.error
 
@@ -174,6 +180,8 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
   const myStatus = status ? describeStatus(status, nameOf, brackets ?? undefined) : null
   const playing = !!pairings.find((p) => p.includes(meRosterId))
   const win = sides ? liveWinChance(sides[0].total, sides[1].total) : 0.5
+  // Both lineups have finished: the result is in.
+  const decided = !!sides && sides[0].total.yetToPlay === 0 && sides[1].total.yetToPlay === 0
 
   return (
     <div className="space-y-4">
@@ -282,8 +290,8 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
                     <span className="h-full flex-1 bg-te/70" />
                   </div>
                   <div className="mt-1.5 flex justify-between text-[11.5px]">
-                    <span className="tabular font-semibold text-teal">{pctLabel(win)} to win</span>
-                    <span className="tabular font-semibold text-te">{pctLabel(1 - win)}</span>
+                    <span className="tabular font-semibold text-teal">{pctLabel(win, decided)} to win</span>
+                    <span className="tabular font-semibold text-te">{pctLabel(1 - win, decided)}</span>
                   </div>
                 </div>
               </section>
@@ -339,7 +347,9 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
   )
 }
 
-const pctLabel = (x: number) => (x >= 0.995 ? '>99%' : x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
+/** Never 0% or 100% while there's football left to play. */
+const pctLabel = (x: number, decided = false) =>
+  decided ? `${Math.round(x * 100)}%` : x >= 0.995 ? '>99%' : x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`
 
 function Score({ side, me, right, seed }: { side: Side; me: boolean; right?: boolean; seed: number | null }) {
   const { team, total, extra } = side

@@ -1,6 +1,7 @@
 import { type ReactNode } from 'react'
 import type { BlendResult } from '../lib/blend'
 import type { Flag } from '../lib/flags'
+import type { PlayerLive } from '../lib/scoring'
 import { moveTags, type TeamEval } from '../lib/trade'
 import type { Player, PlayerProjections, Team } from '../lib/types'
 import { useDropTarget } from '../lib/touchDrag'
@@ -25,6 +26,8 @@ interface Props {
   projections: Map<string, PlayerProjections>
   points: (id: string, week: number) => number
   detail: (id: string, week: number) => BlendResult | null
+  /** Where a player's game stands, when the week on screen is the one in progress. */
+  liveOf: (id: string) => PlayerLive | null
   horizonPoints: (id: string) => number
   showHorizon: boolean
   irEligible: (id: string) => boolean
@@ -126,6 +129,7 @@ export function TeamPanel(props: Props) {
       horizonPoints={showHorizon ? horizonPoints(id) : undefined}
       opponent={opponentLabel(projections.get(id), week)}
       blend={detail(id, week)}
+      live={props.liveOf(id)}
       flags={props.flagsFor(id)}
       week={week}
       tag={tag}

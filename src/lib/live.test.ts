@@ -1,0 +1,183 @@
+import { describe, expect, it } from 'vitest'
+import type { LiveGame } from '../../shared/live'
+import { lineupAt } from './lineup'
+import { buildLive, gameLabel, nextPoll } from './live'
+import { powerRankings, type PowerInput } from './power'
+import { makeScorer, weekLock, withLive } from './scoring'
+import type { Player, PlayerProjections, Team } from './types'
+
+const WEEK = 12
+const SCORING = { rec: 1, rec_yd: 0.1, rush_yd: 0.1, pass_yd: 0.04, pts_allow_0: 10, pts_allow_14_20: 1 }
+
+const player = (id: string, pos: string, team: string): Player => ({
+  id, first: id, last: id, pos, positions: [pos], team, injury: null, status: 'Active', practice: null, espnId: null, rank: null,
+  bodyPart: null, injuryNotes: null, injuryStart: null, practiceNote: null, newsUpdated: null,
+})
+
+const game = (home: string, away: string, state: LiveGame['state'], left: number, extra: Partial<LiveGame> = {}): LiveGame => ({
+  home, away, kickoff: Date.UTC(2026, 10, 30, 1, 20), state, left, period: 0, clock: '', halftime: false, homeScore: 0, awayScore: 0, ...extra,
+})
+
+// Three games: BUF–KC is over, CLE–LV is at halftime, TB–CAR hasn't started. DEN is on bye.
+const GAMES = [game('BUF', 'KC', 'final', 0), game('CLE', 'LV', 'live', 0.5, { period: 2, halftime: true }), game('TB', 'CAR', 'pre', 1)]
+
+const PLAYERS = new Map(
+  [
+    player('done', 'WR', 'BUF'), player('benchDone', 'WR', 'KC'), player('dnp', 'RB', 'KC'),
+    player('half', 'RB', 'CLE'), player('later', 'WR', 'TB'), player('later2', 'WR', 'CAR'), player('bye', 'WR', 'DEN'),
+    player('BUF', 'DEF', 'BUF'), player('CLE', 'DEF', 'CLE'),
+  ].map((p) => [p.id, p]),
+)
+
+/** Everyone is projected for 10 points a week (a defense for its shutout bonus), the bye player for none this week. */
+const projections = new Map<string, PlayerProjections>(
+  [...PLAYERS.values()].map((p) => {
+    const stats: Record<string, number> = p.pos === 'DEF' ? { pts_allow_0: 1 } : { rec_yd: 100 }
+    const line = { stats, opponent: 'X', away: false }
+    const byWeek: PlayerProjections = { [WEEK]: p.id === 'bye' ? null : line, [WEEK + 1]: line }
+    return [p.id, byWeek]
+  }),
+)
+
+const live = buildLive('2026', WEEK, GAMES, [
+  { player_id: 'done', team: 'BUF', opponent: 'KC', stats: { gp: 1, rec: 8, rec_yd: 142 } },
+  { player_id: 'benchDone', team: 'KC', opponent: 'BUF', stats: { gp: 1, rec_yd: 31 } },
+  { player_id: 'half', team: 'CLE', opponent: 'LV', stats: { gp: 1, rush_yd: 70 } },
+  { player_id: 'BUF', team: 'BUF', opponent: 'KC', stats: { pts_allow_14_20: 1 } },
+  { player_id: 'CLE', team: 'CLE', opponent: 'LV', stats: { pts_allow_0: 1 } },
+])
+
+const scorer = withLive(makeScorer(projections, SCORING), live, PLAYERS, SCORING)
+
+describe('live scoring', () => {
+  it('keeps the projection until kickoff', () => {
+    expect(scorer.points('later', WEEK)).toBe(10)
+    expect(scorer.ahead('later', WEEK)).toBe(10)
+    expect(scorer.live('later')?.state).toBe('pre')
+  })
+
+  it('counts what was scored once the game is final, and nothing still to come', () => {
+    expect(scorer.points('done', WEEK)).toBeCloseTo(22.2)
+    expect(scorer.ahead('done', WEEK)).toBe(0)
+    expect(scorer.proj('done', WEEK)).toBe(10)
+  })
+
+  it('scores a player who never got on the field as zero once his game is over', () => {
+    expect(scorer.points('dnp', WEEK)).toBe(0)
+    expect(scorer.live('dnp')?.state).toBe('final')
+  })
+
+  it('adds the projection for the time left to the points so far, mid-game', () => {
+    expect(scorer.live('half')).toMatchObject({ state: 'live', actual: 7, ahead: 5, total: 12 })
+    expect(scorer.points('half', WEEK)).toBe(12)
+  })
+
+  it('leans a defense from its projection to the scoreboard instead of adding them', () => {
+    // A shutout at the half: 10 now, 10 projected, so 10 on pace, not 15.
+    expect(scorer.points('CLE', WEEK)).toBe(10)
+    expect(scorer.points('BUF', WEEK)).toBe(1)
+  })
+
+  it('leaves a bye and every other week alone', () => {
+    expect(scorer.live('bye')).toBeNull()
+    expect(scorer.points('bye', WEEK)).toBe(0)
+    expect(scorer.points('done', WEEK + 1)).toBe(10)
+    expect(scorer.ahead('done', WEEK + 1)).toBe(10)
+  })
+
+  it('is the plain scorer when there is no live week', () => {
+    const base = makeScorer(projections, SCORING)
+    expect(withLive(base, null, PLAYERS, SCORING)).toBe(base)
+    expect(base.live('done')).toBeNull()
+  })
+})
+
+describe('lineup locks', () => {
+  const team = (starters: string[], active: string[]): Team => ({
+    rosterId: 1, name: 'T', ownerName: 'o', avatarUrl: null, ownerIds: [], active, reserve: [], taxi: [], starters,
+    record: { wins: 0, losses: 0, ties: 0, pf: 0 },
+  })
+  const positionsOf = (id: string) => PLAYERS.get(id)?.positions ?? []
+  const ctx = (t: Team, slots: string[]) => ({ slots, points: scorer.points, positionsOf, lock: weekLock(scorer, t) })
+
+  it('keeps a starter whose game has kicked off in his slot and fills the rest from players yet to play', () => {
+    const t = team(['done', 'bye'], ['done', 'benchDone', 'later', 'bye'])
+    const lu = lineupAt(t.active, WEEK, ctx(t, ['WR', 'WR']))
+    expect(lu.slots.map((s) => s.playerId)).toEqual(['done', 'later'])
+    expect(lu.total).toBeCloseTo(32.2)
+    // He played on the bench: on the roster, no use this week.
+    expect(lu.bench).toContain('benchDone')
+  })
+
+  it("can't start a bench player whose game is over, however he did", () => {
+    const t = team(['later', '0'], ['later', 'done'])
+    const lu = lineupAt(t.active, WEEK, ctx(t, ['WR', 'WR']))
+    expect(lu.slots.map((s) => s.playerId)).toEqual(['later', null])
+    expect(lu.total).toBe(10)
+  })
+
+  it('keeps the points of a locked starter who has since been traded away', () => {
+    const t = team(['done', 'later'], ['done', 'later'])
+    const after = lineupAt(['later', 'later2'], WEEK, ctx(t, ['WR', 'WR']))
+    expect(after.slots.map((s) => s.playerId)).toEqual(['done', 'later'])
+    expect(after.total).toBeCloseTo(32.2)
+  })
+
+  it("doesn't let a team start a player it traded for after his game", () => {
+    const t = team(['later', 'later2'], ['later', 'later2'])
+    const after = lineupAt(['later', 'later2', 'done'], WEEK, ctx(t, ['WR', 'WR']))
+    expect(after.slots.map((s) => s.playerId).sort()).toEqual(['later', 'later2'])
+  })
+
+  it('is the plain optimum in any other week and in best ball', () => {
+    const t = team(['later', 'bye'], ['done', 'later', 'bye'])
+    expect(lineupAt(t.active, WEEK + 1, ctx(t, ['WR', 'WR'])).total).toBe(20)
+    const bestBall = { slots: ['WR', 'WR'], points: scorer.points, positionsOf, lock: weekLock(scorer, t, true) }
+    expect(lineupAt(t.active, WEEK, bestBall).total).toBeCloseTo(32.2)
+  })
+})
+
+describe('power rankings with a week in progress', () => {
+  it("takes points already on the board as they stand and only plays out what's left", () => {
+    const mk = (rosterId: number, active: string[]): Team => ({
+      rosterId, name: `T${rosterId}`, ownerName: 'o', avatarUrl: null, ownerIds: [], active, reserve: [], taxi: [], starters: active,
+      record: { wins: 0, losses: 0, ties: 0, pf: 0 },
+    })
+    const teams = [mk(1, ['done']), mk(2, ['later'])]
+    const input: PowerInput = {
+      teams, slots: ['WR'], weeks: [WEEK], points: scorer.points,
+      posOf: () => 'WR', positionsOf: () => ['WR'], replacement: () => 0,
+      schedule: new Map([[WEEK, [[1, 2]]]]), playoffStart: 15, playoffTeams: 2, playoffRounds: [[15]],
+      medianGame: false, bestBall: false, sims: 400, seed: 7,
+      live: { week: WEEK, banked: { 1: 22.2, 2: 0 }, open: { 1: [], 2: ['WR'] }, started: ['done'] },
+    }
+    const out = powerRankings(input)
+    const t1 = out.teams.find((t) => t.rosterId === 1)!
+    const t2 = out.teams.find((t) => t.rosterId === 2)!
+    // Team 1's week is over: exactly what it scored, every time.
+    expect(t1.weekly[0]).toBeCloseTo(22.2, 1)
+    expect(t1.weeklySd[0]).toBe(0)
+    // Team 2 still has its game to play.
+    expect(t2.weeklySd[0]).toBeGreaterThan(1)
+  })
+})
+
+describe('polling and labels', () => {
+  const now = Date.UTC(2026, 10, 30, 1, 0)
+  it('polls every half minute with a game on', () => {
+    expect(nextPoll(live, now)).toBe(30_000)
+  })
+  it('wakes at the next kickoff when nothing is on, and idles otherwise', () => {
+    const quiet = buildLive('2026', WEEK, [game('TB', 'CAR', 'pre', 1, { kickoff: now + 90_000 }), game('BUF', 'KC', 'final', 0)], [])
+    expect(nextPoll(quiet, now)).toBe(110_000)
+    const far = buildLive('2026', WEEK, [game('TB', 'CAR', 'pre', 1, { kickoff: now + 24 * 3600_000 })], [])
+    expect(nextPoll(far, now)).toBe(300_000)
+    expect(nextPoll(buildLive('2026', WEEK, [game('BUF', 'KC', 'final', 0)], []), now)).toBe(300_000)
+  })
+  it('labels a game by where it stands', () => {
+    expect(gameLabel(GAMES[0])).toBe('Final')
+    expect(gameLabel(GAMES[1])).toBe('Half')
+    expect(gameLabel(game('A', 'B', 'live', 0.4, { period: 3, clock: '8:12' }))).toBe('Q3 8:12')
+    expect(gameLabel(game('A', 'B', 'live', 0.02, { period: 5, clock: '4:30' }))).toBe('OT 4:30')
+  })
+})

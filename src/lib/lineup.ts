@@ -117,6 +117,63 @@ export function optimizeLineup(slots: string[], players: LineupCandidate[]): Lin
   return { slots: out, bench, total }
 }
 
+/**
+ * The week in progress, for one team: once a player's game kicks off he's locked where
+ * the manager put him. A locked starter keeps his slot and his points whatever happens
+ * to the roster afterwards (trade him on Friday and Thursday's score still counts here);
+ * a locked bench player can't be started any more.
+ */
+export interface WeekLock {
+  week: number
+  /** The lineup set in Sleeper, in slot order ('0' = empty). */
+  set: string[]
+  /** Has this player's game kicked off? */
+  started: (id: string) => boolean
+}
+
+export interface LineupCtx {
+  slots: string[]
+  points: (id: string, week: number) => number
+  positionsOf: (id: string) => string[]
+  lock?: WeekLock | null
+}
+
+/**
+ * The best lineup this roster can still field in a week. Any week but the locked one is
+ * the plain optimum. In the locked week, starters whose games have kicked off stay put
+ * and only the slots still open are optimized, from players yet to play.
+ */
+export function lineupAt(ids: string[], week: number, ctx: LineupCtx): Lineup {
+  const cand = (id: string): LineupCandidate => ({ id, positions: ctx.positionsOf(id), points: ctx.points(id, week) })
+  const lock = ctx.lock
+  if (!lock || lock.week !== week) return optimizeLineup(ctx.slots, ids.map(cand))
+
+  // Sleeper lists starters in slot order; if a league's slots ever don't line up, place
+  // each locked starter in the first free slot that takes him.
+  const fixed = new Map<number, string>()
+  const aligned = lock.set.length === ctx.slots.length
+  for (const [i, id] of lock.set.entries()) {
+    if (!id || id === '0' || !lock.started(id)) continue
+    const at = aligned ? i : ctx.slots.findIndex((s, k) => !fixed.has(k) && slotAccepts(s, ctx.positionsOf(id)))
+    if (at >= 0 && at < ctx.slots.length) fixed.set(at, id)
+  }
+  const locked = new Set(fixed.values())
+  const open = ctx.slots.map((_, i) => i).filter((i) => !fixed.has(i))
+  const rest = optimizeLineup(
+    open.map((i) => ctx.slots[i]),
+    ids.filter((id) => !locked.has(id) && !lock.started(id)).map(cand),
+  )
+  const slots: LineupSlot[] = ctx.slots.map((slot, i) => {
+    const id = fixed.get(i)
+    return id ? { slot, playerId: id, points: ctx.points(id, week) } : rest.slots[open.indexOf(i)]
+  })
+  // Already played from the bench: still on the roster, no use this week.
+  const sat = ids.filter((id) => !locked.has(id) && lock.started(id))
+  const bench = [...rest.bench, ...sat].sort((a, b) => benchRank(ctx.positionsOf(a)) - benchRank(ctx.positionsOf(b)) || ctx.points(b, week) - ctx.points(a, week))
+  const total = Math.round(slots.reduce((s, x) => s + x.points, 0) * 100) / 100
+  return { slots, bench, total }
+}
+
 /** Min-cost assignment for an n x m matrix (n <= m). Returns column index per row. */
 function hungarian(a: number[][]): number[] {
   const n = a.length
@@ -195,32 +252,3 @@ export function irEligible(injury: string | null | undefined, settings: Record<s
   }
 }
 
-/**
- * The best lineup still open once games have kicked off. A player whose game has started
- * is locked where he was set: a locked starter keeps his slot, a locked bench player stays
- * on the bench. Only the slots and players still open are optimized. `set` is the lineup
- * set in Sleeper, in slot order ('0' = empty).
- */
-export function bestOpenLineup(slots: string[], set: string[], players: LineupCandidate[], locked: (id: string) => boolean): Lineup {
-  const byId = new Map(players.map((p) => [p.id, p]))
-  const fixed = slots.map((_, k) => {
-    const id = set[k]
-    return id && id !== '0' && byId.has(id) && locked(id) ? id : null
-  })
-  const sub = optimizeLineup(
-    slots.filter((_, k) => !fixed[k]),
-    players.filter((p) => !locked(p.id)),
-  )
-  let j = 0
-  const out: LineupSlot[] = slots.map((slot, k) => {
-    const id = fixed[k]
-    return id ? { slot, playerId: id, points: byId.get(id)!.points } : sub.slots[j++]
-  })
-  const starting = new Set(out.map((s) => s.playerId))
-  const bench = players
-    .filter((p) => !starting.has(p.id))
-    .sort((a, b) => benchRank(a.positions) - benchRank(b.positions) || b.points - a.points)
-    .map((p) => p.id)
-  const total = Math.round(out.reduce((s, x) => s + x.points, 0) * 100) / 100
-  return { slots: out, bench, total }
-}

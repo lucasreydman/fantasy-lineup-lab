@@ -87,6 +87,13 @@ function drawScore(rng: () => number, mean: number, pos: string): number {
   return gammaK(rng, (mean * mean) / (sd * sd)) * ((sd * sd) / mean)
 }
 
+/** A score with a given mean and spread (the rest of a game in progress): never negative, long right tail. */
+function drawAround(rng: () => number, mean: number, sd: number): number {
+  if (mean <= 0) return 0
+  if (sd <= 0) return mean
+  return gammaK(rng, (mean * mean) / (sd * sd)) * ((sd * sd) / mean)
+}
+
 // ── inputs and outputs ──────────────────────────────────────────────────────
 
 export interface PowerInput {
@@ -115,13 +122,24 @@ export interface PowerInput {
    * seeded from the standings.
    */
   liveBracket?: { matches: BracketMatch[]; round: number; seeds?: Record<number, number> } | null
-  /**
-   * This week (`weeks[0]`) as it stands: by roster, the points already scored and the share
-   * of the lineup's projection still to play. Only what's left is simulated.
-   */
-  live?: Record<number, { banked: number; share: number }> | null
   /** Points each roster already scored in the earlier week of a two-week round under way. */
   roundBanked?: Record<number, number> | null
+  /**
+   * The week in progress, by roster id. `banked` is what locked starters have on the board,
+   * taken as it stands. `inPlay` is each locked starter still on the field: what he's
+   * expected to add and how wide that still is, drawn like any other score. Only the slots
+   * still `open` are played out from scratch, by players who haven't `started`. In best
+   * ball nobody is locked; `fixed` instead pins each kicked-off player to where he stands,
+   * so a finished game isn't played again.
+   */
+  live?: {
+    week: number
+    banked: Record<number, number>
+    open: Record<number, string[]>
+    started: string[]
+    inPlay?: Record<number, { mean: number; sd: number }[]>
+    fixed?: Record<string, number>
+  } | null
   sims?: number
   seed?: number
 }
@@ -284,9 +302,13 @@ export function replacementLevels(
 interface SimPlayer {
   pos: string
   positions: string[]
-  /** Calibrated projection per week index. */
+  /** Calibrated projection per week index: what he can still score, so 0 for a week he's already locked into. */
   mean: number[]
+  /** The same, with the locked week left in: what his position is worth, whoever has already played. */
+  shown: number[]
   streamer: boolean
+  /** Best ball, the week in progress: his score as it stands, not to be drawn again. */
+  fixed?: number
 }
 
 export function powerRankings(input: PowerInput): PowerResult {
@@ -297,16 +319,29 @@ export function powerRankings(input: PowerInput): PowerResult {
   const W = weeks.length
   const startable = new Set(slots.flatMap((s) => SLOT_ELIGIBILITY[s] ?? []))
 
+  const liveAt = input.live ? weeks.indexOf(input.live.week) : -1
+  const kickedOff = new Set(liveAt >= 0 ? input.live!.started : [])
+  const slotsAt = teams.map((t) => weeks.map((_, wi) => (wi === liveAt ? (input.live!.open[t.rosterId] ?? slots) : slots)))
+  const bankedAt = teams.map((t) => (liveAt >= 0 ? (input.live!.banked[t.rosterId] ?? 0) : 0))
+  const inPlayAt = teams.map((t) => (liveAt >= 0 ? (input.live!.inPlay?.[t.rosterId] ?? []) : []))
+
   const rosters: SimPlayer[][] = teams.map((t) => {
     const own: SimPlayer[] = [...new Set([...t.active, ...t.reserve])].map((id) => {
       const pos = input.posOf(id)
-      return { pos, positions: input.positionsOf(id), mean: weeks.map((w) => calibrated(input.points(id, w), pos)), streamer: false }
+      const shown = weeks.map((w) => calibrated(input.points(id, w), pos))
+      return {
+        pos, positions: input.positionsOf(id), mean: shown.map((x, wi) => (wi === liveAt && kickedOff.has(id) ? 0 : x)), shown, streamer: false,
+        fixed: liveAt >= 0 ? input.live!.fixed?.[id] : undefined,
+      }
     })
     const streamers: SimPlayer[] = input.bestBall
       ? []
       : ['QB', 'RB', 'WR', 'TE', 'K', 'DEF']
           .filter((pos) => startable.has(pos))
-          .map((pos) => ({ pos, positions: [pos], mean: weeks.map((w) => calibrated(input.replacement(w, pos), pos)), streamer: true }))
+          .map((pos) => {
+            const mean = weeks.map((w) => calibrated(input.replacement(w, pos), pos))
+            return { pos, positions: [pos], mean, shown: mean, streamer: true }
+          })
     return [...own, ...streamers]
   })
 
@@ -323,7 +358,7 @@ export function powerRankings(input: PowerInput): PowerResult {
     }
     let hit = lineupMemo[t][wi].get(key)
     if (!hit) {
-      const lu = optimizeLineup(slots, idx.map((i) => ({ id: String(i), positions: roster[i].positions, points: roster[i].mean[wi] })))
+      const lu = optimizeLineup(slotsAt[t][wi], idx.map((i) => ({ id: String(i), positions: roster[i].positions, points: roster[i].mean[wi] })))
       hit = lu.slots.filter((s) => s.playerId !== null).map((s) => Number(s.playerId))
       lineupMemo[t][wi].set(key, hit)
     }
@@ -355,11 +390,6 @@ export function powerRankings(input: PowerInput): PowerResult {
   for (const m of titlePath) if (m.w != null) decided.set(m.m, { w: m.w, l: m.l })
   const inBracket = new Set(titlePath.flatMap((m) => [m.t1, m.t2]).filter((t): t is number => t != null))
   const beaten = new Set(titlePath.map((m) => m.l).filter((t): t is number => t != null))
-  // What this week's lineup would project with everyone playing: the live week only simulates what's left of it.
-  const liveWeek = input.live && W > 0 ? input.live : null
-  const expected0 = liveWeek
-    ? rosters.map((roster) => optimizeLineup(slots, roster.map((p, i) => ({ id: String(i), positions: p.positions, points: p.mean[0] }))).total)
-    : []
   const aliveAfter = teams.map(() => new Array<number>(roundCount).fill(0))
   const score: number[][] = teams.map(() => new Array<number>(W).fill(0))
   let gamesLeft = 0
@@ -378,21 +408,18 @@ export function powerRankings(input: PowerInput): PowerResult {
           if (roster[i].streamer) continue
           avail[i] = avail[i] ? rng() >= (MISS[roster[i].pos] ?? 0.07) : rng() < RETURN
         }
-        let total = 0
+        let total = wi === liveAt ? bankedAt[t] : 0
+        if (wi === liveAt) for (const p of inPlayAt[t]) total += drawAround(rng, p.mean, p.sd)
         if (input.bestBall) {
           const cands = []
           for (let i = 0; i < roster.length; i++)
-            if (avail[i] && roster[i].mean[wi] > 0)
+            if (wi === liveAt && roster[i].fixed !== undefined) {
+              if (roster[i].fixed! > 0) cands.push({ id: String(i), positions: roster[i].positions, points: roster[i].fixed! })
+            } else if (avail[i] && roster[i].mean[wi] > 0)
               cands.push({ id: String(i), positions: roster[i].positions, points: drawScore(rng, roster[i].mean[wi], roster[i].pos) })
-          total = optimizeLineup(slots, cands).total
+          total += optimizeLineup(slotsAt[t][wi], cands).total
         } else {
           for (const i of starters(t, wi, avail)) total += drawScore(rng, roster[i].mean[wi], roster[i].pos)
-        }
-        const lv = wi === 0 && liveWeek ? liveWeek[teams[t].rosterId] : undefined
-        if (lv) {
-          // Points on the board stand; the rest is drawn around what's left, with the swing of the part still to play.
-          const rest = lv.share * expected0[t] + Math.sqrt(lv.share) * (total - expected0[t])
-          total = lv.banked + Math.max(0, rest)
         }
         score[t][wi] = total
         weeklySum[t][wi] += total
@@ -516,7 +543,7 @@ export function powerRankings(input: PowerInput): PowerResult {
         const group = rosters[t].filter((p) => !p.streamer && p.pos === pos)
         const perWeek = weeks.map((_, wi) =>
           group
-            .map((p) => p.mean[wi])
+            .map((p) => p.shown[wi])
             .sort((a, b) => b - a)
             .slice(0, depth[pos])
             .reduce((sum, x) => sum + x, 0),

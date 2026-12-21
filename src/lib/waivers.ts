@@ -1,4 +1,4 @@
-import { optimizeLineup, SLOT_ELIGIBILITY } from './lineup'
+import { lineupAt, SLOT_ELIGIBILITY } from './lineup'
 import { scoreStats } from './scoring'
 import type { EvalContext } from './trade'
 import type { Player } from './types'
@@ -126,7 +126,7 @@ export function rankPickups(
   for (const id of roster) counts.set(posOf(id), (counts.get(posOf(id)) ?? 0) + 1)
 
   const base = ctx.weeks.map((w) =>
-    optimizeLineup(ctx.slots, roster.map((id) => ({ id, positions: ctx.positionsOf(id), points: ctx.points(id, w) }))).total,
+    lineupAt(roster, w, ctx).total,
   )
 
   const out: (Pickup & { need: number })[] = []
@@ -140,10 +140,7 @@ export function rankPickups(
       const pts = ctx.points(id, w)
       total += pts
       if (pts <= 0) return
-      const lu = optimizeLineup(
-        ctx.slots,
-        [...roster, id].map((x) => ({ id: x, positions: ctx.positionsOf(x), points: ctx.points(x, w) })),
-      )
+      const lu = lineupAt([...roster, id], w, ctx)
       const d = lu.total - base[i]
       if (d > 0.005) {
         gain += d
@@ -212,7 +209,7 @@ export function suggestMoves(
 
   const horizon = (ids: string[]) =>
     ctx.weeks.reduce(
-      (sum, w) => sum + optimizeLineup(ctx.slots, ids.map((id) => ({ id, positions: ctx.positionsOf(id), points: ctx.points(id, w) }))).total,
+      (sum, w) => sum + lineupAt(ids, w, ctx).total,
       0,
     )
   const raw = (id: string) => ctx.weeks.reduce((sum, w) => sum + ctx.points(id, w), 0)

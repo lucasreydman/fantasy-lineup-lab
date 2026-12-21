@@ -1,4 +1,4 @@
-import { optimizeLineup, type Lineup } from './lineup'
+import { lineupAt, type Lineup, type WeekLock } from './lineup'
 import type { PointsFn } from './scoring'
 import type { Team } from './types'
 import { rankPickups, type Pickup } from './waivers'
@@ -9,6 +9,8 @@ export interface EvalContext {
   weeks: number[]
   points: PointsFn
   positionsOf: (id: string) => string[]
+  /** The week in progress for this team: players whose games have kicked off are locked. */
+  lock?: WeekLock | null
 }
 
 export interface WeekResult {
@@ -93,10 +95,7 @@ export interface TeamEval {
 }
 
 function lineupFor(ids: string[], week: number, ctx: EvalContext): Lineup {
-  return optimizeLineup(
-    ctx.slots,
-    ids.map((id) => ({ id, positions: ctx.positionsOf(id), points: ctx.points(id, week) })),
-  )
+  return lineupAt(ids, week, ctx)
 }
 
 function horizonTotal(ids: string[], ctx: EvalContext): number {
@@ -310,7 +309,9 @@ function settle(team: Team, plan: TeamPlan, env: TeamEnv): Settled {
  */
 export function evaluateTeam(team: Team, plan: TeamPlan, env: TeamEnv): TeamEval {
   const { view } = env
-  const base = settle(team, { ...emptyPlan(), keeps: plan.keeps, declined: plan.declined }, { ...env, pool: [] })
+  // The baseline can fill an open roster spot from the same wire: a pickup that was there
+  // for the taking before the trade isn't something the trade earned.
+  const base = settle(team, { ...emptyPlan(), keeps: plan.keeps, declined: plan.declined }, env)
   const after = settle(team, plan, env)
 
   const weeks = view.weeks.map((week) => ({

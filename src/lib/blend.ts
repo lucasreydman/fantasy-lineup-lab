@@ -238,11 +238,57 @@ function probit(p: number): number {
   return ((((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q) / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1)
 }
 
-/** The market's expected value of a stat, from its line and the de-vigged over probability. */
-export function marketMean(market: PropMarket, line: number, overProb: number | null): number {
-  if (overProb == null) return line
+/**
+ * A line sits where the book thinks the over and under are equally likely (shifted a
+ * little by the juice): the median game, not the average one, and points are scored on the
+ * average. How far a player's mean game sits above his median game, measured on every
+ * player-season of 8+ games in Sleeper's results for 2025 Weeks 1-18 and 2026 Weeks 1-11:
+ * passing yards, attempts and completions 0.99-1.01 (no adjustment); rushing yards 1.05-1.08;
+ * receiving yards 1.07-1.11 for receivers and tight ends, 1.29 for backs (a couple of
+ * dump-offs most weeks, a long one now and then); receptions and targets 1.05.
+ */
+const MEAN_OVER_MEDIAN: Partial<Record<PropMarket, number>> = { rush_yds: 1.06, rec_yds: 1.09, rec: 1.045, rec_tgt: 1.045 }
+const RB_REC_YDS_MEAN_OVER_MEDIAN = 1.2
+
+/** Markets on a handful of events a game (a 0.5 or 1.5 line): read as a Poisson count. */
+const COUNT_MARKETS = new Set<PropMarket>(['pass_tds', 'pass_int'])
+
+/** P(X > line) for a Poisson count with mean `lambda`. */
+function poissonOver(lambda: number, line: number): number {
+  let term = Math.exp(-lambda)
+  let cdf = term
+  for (let k = 1; k <= Math.floor(line); k++) {
+    term *= lambda / k
+    cdf += term
+  }
+  return 1 - cdf
+}
+
+/** The Poisson mean at which a count goes over `line` with probability `overProb`. */
+function poissonMean(line: number, overProb: number): number {
+  const p = clamp(overProb, 0.02, 0.98)
+  let lo = 0.01
+  let hi = 12
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2
+    if (poissonOver(mid, line) < p) lo = mid
+    else hi = mid
+  }
+  return (lo + hi) / 2
+}
+
+/**
+ * The market's expected value of a stat, from its line and the de-vigged over probability.
+ * Touchdown passes and interceptions are counts of a few events, so the line is inverted
+ * exactly (a 0.5 line at 62% over means 0.96 expected, not 0.65). Everything else moves
+ * the line by the juice to get the median, then from the median to the mean.
+ */
+export function marketMean(market: PropMarket, line: number, overProb: number | null, pos?: string | null): number {
+  if (COUNT_MARKETS.has(market)) return poissonMean(line, overProb ?? 0.5)
   const scale = Math.max(line, 1)
-  return line + clamp(probit(overProb) * SD_FRAC[market] * scale, -0.15 * scale, 0.15 * scale)
+  const median = overProb == null ? line : line + clamp(probit(overProb) * SD_FRAC[market] * scale, -0.15 * scale, 0.15 * scale)
+  const skew = market === 'rec_yds' && pos === 'RB' ? RB_REC_YDS_MEAN_OVER_MEDIAN : (MEAN_OVER_MEDIAN[market] ?? 1)
+  return median * skew
 }
 
 const bookWeight = (books: number) => (books >= 2 ? 0.85 : 0.7)
@@ -336,7 +382,7 @@ export function blendPlayer(
           continue
         }
         if (pr.line == null) continue
-        const mean = marketMean(mk, pr.line, pr.overProb)
+        const mean = marketMean(mk, pr.line, pr.overProb, pos)
         if (mk === 'kick_pts') {
           const cur = 3 * (stats.fgm ?? 0) + (stats.xpm ?? 0)
           if (cur > 0) {

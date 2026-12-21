@@ -16,8 +16,9 @@ const API = 'https://api.sleeper.app/v1'
 const PROJ_API = 'https://api.sleeper.com/projections/nfl'
 const FANTASY_POS = new Set(['QB', 'RB', 'WR', 'TE', 'K', 'DEF', 'DL', 'DE', 'DT', 'LB', 'DB', 'CB', 'S'])
 
-async function get<T>(url: string): Promise<T> {
-  const res = await fetch(url)
+/** `fresh` skips the browser's own copy: for the feeds that move during a game. */
+async function get<T>(url: string, fresh = false): Promise<T> {
+  const res = await fetch(url, fresh ? { cache: 'no-store' } : undefined)
   if (!res.ok) throw new Error(`Sleeper request failed (${res.status})`)
   return res.json() as Promise<T>
 }
@@ -60,7 +61,7 @@ export async function getLeague(id: string) {
   return l
 }
 
-export const getRosters = (id: string) => get<Roster[]>(`${API}/league/${id}/rosters`)
+export const getRosters = (id: string) => get<Roster[]>(`${API}/league/${id}/rosters`, true)
 export const getLeagueUsers = (id: string) => get<LeagueUser[]>(`${API}/league/${id}/users`)
 
 type PlayerRow = [
@@ -117,7 +118,12 @@ export async function getPlayers(): Promise<Map<string, Player>> {
   )
 }
 
-const projCache = new Map<string, Promise<PlayerProjections>>()
+/** Projections move through the week (injury reports, depth charts): a copy is good for this long. */
+const PROJECTION_TTL = 10 * 60_000
+/** Finished weeks only change on a stat correction. */
+const STATS_TTL = 60 * 60_000
+
+const projCache = new Map<string, { at: number; p: Promise<PlayerProjections> }>()
 
 type RawProjections = Record<string, { stats: Record<string, number>; opponent: string | null; is_away_team?: boolean } | null>
 
@@ -125,7 +131,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 export function getPlayerProjections(id: string, season: string): Promise<PlayerProjections> {
   const key = `${season}:${id}`
-  let p = projCache.get(key)
+  const hit = projCache.get(key)
+  let p = hit && Date.now() - hit.at < PROJECTION_TTL ? hit.p : undefined
   if (!p) {
     const url = `${PROJ_API}/player/${id}?season=${season}&season_type=regular&grouping=week`
     p = (async () => {
@@ -149,7 +156,7 @@ export function getPlayerProjections(id: string, season: string): Promise<Player
         }
       }
     })()
-    projCache.set(key, p)
+    projCache.set(key, { at: Date.now(), p })
   }
   return p
 }
@@ -176,7 +183,7 @@ export async function getProjectionsFor(
 
 const OFFENSE = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map((p) => `position[]=${p}`).join('&')
 
-interface BulkRow {
+export interface StatRow {
   player_id: string
   stats: Record<string, number> | null
   opponent: string | null
@@ -192,24 +199,31 @@ interface BulkRow {
   } | null
 }
 
-const bulkCache = new Map<string, Promise<BulkRow[]>>()
+const bulkCache = new Map<string, { at: number; p: Promise<StatRow[]> }>()
+
+const weekUrl = (kind: 'projections' | 'stats', season: string, week: number) =>
+  `${kind === 'stats' ? 'https://api.sleeper.com' : 'https://api.sleeper.app'}/${kind}/nfl/${season}/${week}?season_type=regular&${OFFENSE}`
 
 /** One call for every player's line in a week: projections, or actual stats. A failure isn't cached. */
-function weekRows(kind: 'projections' | 'stats', season: string, week: number): Promise<BulkRow[]> {
+function weekRows(kind: 'projections' | 'stats', season: string, week: number): Promise<StatRow[]> {
   const key = `${kind}:${season}:${week}`
-  let p = bulkCache.get(key)
+  const hit = bulkCache.get(key)
+  let p = hit && Date.now() - hit.at < (kind === 'stats' ? STATS_TTL : PROJECTION_TTL) ? hit.p : undefined
   if (!p) {
-    const host = kind === 'stats' ? 'https://api.sleeper.com' : 'https://api.sleeper.app'
-    p = get<BulkRow[] | null>(`${host}/${kind}/nfl/${season}/${week}?season_type=regular&${OFFENSE}`)
+    p = get<StatRow[] | null>(weekUrl(kind, season, week))
       .then((rows) => rows ?? [])
       .catch((e) => {
         bulkCache.delete(key)
         throw e
       })
-    bulkCache.set(key, p)
+    bulkCache.set(key, { at: Date.now(), p })
   }
   return p
 }
+
+/** The week in progress, straight from Sleeper every time: stat lines move with the games. */
+export const fetchWeekStats = (season: string, week: number): Promise<StatRow[]> =>
+  get<StatRow[] | null>(weekUrl('stats', season, week), true).then((rows) => rows ?? [])
 
 /**
  * Projections for every player over a run of weeks, one call per week (a whole league
@@ -233,19 +247,36 @@ export async function getWeekProjections(season: string, weeks: number[]): Promi
   return out
 }
 
+/** The NFL team each player was on in each of these weeks (the weekly feed's own record): id -> week -> team. */
+export async function getWeekTeams(season: string, weeks: number[]): Promise<Map<string, Record<number, string>>> {
+  const all = await Promise.all(weeks.map((w) => weekRows('projections', season, w)))
+  const out = new Map<string, Record<number, string>>()
+  all.forEach((rows, i) => {
+    for (const r of rows) {
+      const team = r.team ?? r.player?.team
+      if (!team) continue
+      let p = out.get(r.player_id)
+      if (!p) out.set(r.player_id, (p = {}))
+      p[weeks[i]] = team
+    }
+  })
+  return out
+}
+
 /**
  * The player DB is cached for a day, and an injury tag can change in that time (Out last
  * Sunday, Questionable by Wednesday's report). The week's projection feed carries each
  * player's current tag, so lay it over the cached copy. On failure the cached tags stand.
  */
 export async function withLiveInjuries(players: Map<string, Player>, season: string, week: number): Promise<Map<string, Player>> {
-  let rows: BulkRow[]
+  let rows: StatRow[]
   try {
     rows = await weekRows('projections', season, week)
   } catch {
     return players
   }
   const out = new Map(players)
+  let changed = false
   for (const r of rows) {
     const p = out.get(r.player_id)
     const live = r.player
@@ -253,6 +284,7 @@ export async function withLiveInjuries(players: Map<string, Player>, season: str
     const injury = live.injury_status ?? null
     const team = live.team ?? p.team
     if (injury === p.injury && team === p.team) continue
+    changed = true
     out.set(p.id, {
       ...p,
       team,
@@ -265,7 +297,8 @@ export async function withLiveInjuries(players: Map<string, Player>, season: str
       ...(injury === p.injury ? {} : { practice: null, practiceNote: null }),
     })
   }
-  return out
+  // The same map back when nothing moved, so nothing downstream recomputes.
+  return changed ? out : players
 }
 
 /** What every player actually did in each of these weeks: id -> week -> stat line (only players who played). */
@@ -321,11 +354,12 @@ export function getBrackets(leagueId: string): Promise<{ winners: BracketMatch[]
   return p
 }
 
-const txCache = new Map<string, Promise<RawTrade[]>>()
+const txCache = new Map<string, { at: number; p: Promise<RawTrade[]> }>()
 
-/** Every completed transaction in a league this season, oldest first. */
+/** Every completed transaction in a league this season, oldest first. A copy is good for five minutes, so a new trade shows up. */
 function getTransactions(leagueId: string): Promise<RawTrade[]> {
-  let p = txCache.get(leagueId)
+  const hit = txCache.get(leagueId)
+  let p = hit && Date.now() - hit.at < 5 * 60_000 ? hit.p : undefined
   if (!p) {
     p = Promise.all(
       Array.from({ length: 18 }, (_, i) => get<RawTrade[] | null>(`${API}/league/${leagueId}/transactions/${i + 1}`)),
@@ -341,7 +375,7 @@ function getTransactions(leagueId: string): Promise<RawTrade[]> {
         txCache.delete(leagueId)
         throw e
       })
-    txCache.set(leagueId, p)
+    txCache.set(leagueId, { at: Date.now(), p })
   }
   return p
 }

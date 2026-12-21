@@ -58,12 +58,15 @@ export async function fetchPinnacle(): Promise<{ games: GameLine[]; props: PropL
       if (!home || !away) continue
       const pts = (type: string, desig: string, side?: string) =>
         ms.find((m) => m.type === type && (!side || m.side === side))?.prices.find((p) => p.designation === desig)?.points ?? null
-      games.push({
+      const line: GameLine = {
         home, away, kickoff: Date.parse(mu.startTime),
         spread: pts('spread', 'home'), total: pts('total', 'over'),
         homeTT: pts('team_total', 'over', 'home'), awayTT: pts('team_total', 'over', 'away'),
         source: 'pinnacle',
-      })
+      }
+      // Lines come off the board at kickoff. A game with nothing priced is no line at all,
+      // and listing it would keep the backup source from filling in.
+      if (line.spread != null || line.total != null || line.homeTT != null || line.awayTT != null) games.push(line)
       continue
     }
     if (mu.special?.category !== 'Player Props' || !mu.units || !mu.parent) continue
@@ -107,7 +110,7 @@ const UD_STATS: Record<string, PropMarket> = {
 
 interface UdFeed {
   appearances: { id: string; match_id: number | null; match_type: string; player_id: string }[]
-  games: { id: number; home_team_id: string; away_team_id: string; scheduled_at: string }[]
+  games: { id: number; home_team_id: string; away_team_id: string; scheduled_at: string; title?: string; abbreviated_title?: string }[]
   players: { id: string; first_name: string; last_name: string; sport_id: string }[]
   over_under_lines: {
     stat_value: string
@@ -120,9 +123,11 @@ interface UdFeed {
 }
 
 export async function fetchUnderdog(): Promise<PropLine[]> {
-  const teamFeed = await getJson<UdFeed>(UD_TEAMS, { headers: UD_HEADERS })
+  // The search feed only lists teams it happens to be featuring (two of them, on a Sunday
+  // night), so it's a fallback: each game in the lines feed names its own teams.
   const teams = new Map<string, string>()
-  for (const t of teamFeed.teams ?? []) {
+  const teamFeed = await getJson<UdFeed>(UD_TEAMS, { headers: UD_HEADERS }).catch(() => null)
+  for (const t of teamFeed?.teams ?? []) {
     const abbr = teamAbbr(t.abbr) ?? teamAbbr(t.name)
     if (abbr) teams.set(t.id, abbr)
   }
@@ -141,7 +146,14 @@ export async function fetchUnderdog(): Promise<PropLine[]> {
   const apps = new Map(feed.appearances.map((a) => [a.id, a]))
   const players = new Map(feed.players.map((p) => [p.id, p]))
   const games = new Map(feed.games.map((g) => [g.id, g]))
+  // "CAR @ TB": away at home.
+  for (const g of feed.games) {
+    const [away, home] = (g.abbreviated_title ?? g.title ?? '').split('@').map((x) => teamAbbr(x.trim()))
+    if (away && !teams.has(g.away_team_id)) teams.set(g.away_team_id, away)
+    if (home && !teams.has(g.home_team_id)) teams.set(g.home_team_id, home)
+  }
   const now = Date.now()
+  let priced = 0
   const out: PropLine[] = []
   for (const l of feed.over_under_lines) {
     if (l.status !== 'active' || l.live_event) continue
@@ -154,6 +166,7 @@ export async function fetchUnderdog(): Promise<PropLine[]> {
     const home = teams.get(g.home_team_id)
     const away = teams.get(g.away_team_id)
     const value = Number(l.stat_value)
+    priced++
     if (!home || !away || !Number.isFinite(value)) continue
     const price = (c: 'higher' | 'lower') => {
       const o = l.options.find((x) => x.choice === c && (x.status ?? 'active') === 'active')
@@ -172,6 +185,8 @@ export async function fetchUnderdog(): Promise<PropLine[]> {
     }
     out.push({ name, home, away, market, line: value, overProb, books: 1, sources: ['underdog'] })
   }
+  // Lines on the board and none of them usable is a broken feed, not a quiet one: say so.
+  if (priced > 0 && out.length === 0) throw new Error(`Underdog: ${priced} lines, none matched to a game`)
   return out
 }
 
