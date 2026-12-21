@@ -59,6 +59,9 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
 
   const lastWeek = Math.max(currentWeek, playoffWeeks(league.settings).end)
   const rosWeeks = useMemo(() => range(currentWeek, lastWeek), [currentWeek, lastWeek])
+  // Rankings rate everyone on the same games: every remaining week, this one included at its
+  // pre-game projection whether his game has been played yet or not.
+  const rankWeeks = rosWeeks
   const { board, error, retry } = useLeagueBoard(league, players, currentWeek, lastWeek, mode, live, refresh)
 
   const ownerOf = useMemo(() => {
@@ -69,25 +72,24 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
 
   const rankings: PlayerRankings | null = useMemo(() => {
     if (!board) return null
-    // "This week" is a live board: scores so far, on pace, then final. Rest of season and
-    // per game are about what's still to come, so a game already played drops out of them.
+    // "This week" is a live board: scores so far, on pace, then final. Rest of season and per
+    // game use pre-game projections over weeks nobody has started, so everyone has the same games.
     const proj = board.scorer.proj
     const points = win === 'week' ? board.scorer.points : proj
     const outNow = (id: string) => proj(id, currentWeek) <= 0 && opponentOf(board.projections.get(id), currentWeek) !== 'BYE'
     return rankPlayers({
       teams: teams.length,
       slots: starterSlots(league.roster_positions),
-      weeks: win === 'week' ? [currentWeek] : rosWeeks,
+      weeks: win === 'week' ? [currentWeek] : rankWeeks,
       // Anyone on an NFL team, plus anyone a manager is holding.
       ids: [...board.projections.keys()].filter((id) => players.get(id)?.team || ownerOf.has(id)),
       points,
       posOf: (id) => players.get(id)?.pos ?? '?',
       basis: win === 'game' ? 'game' : 'total',
       reliability: edgeReliability(currentWeek),
-      discount: returnDiscount(rosWeeks, proj, outNow, (id) => board.actual.get(id)?.last ?? null),
-      left: win === 'week' ? undefined : board.scorer.left,
+      discount: returnDiscount(rankWeeks, proj, outNow, (id) => board.actual.get(id)?.last ?? null),
     })
-  }, [board, teams.length, league.roster_positions, win, currentWeek, rosWeeks, players, ownerOf])
+  }, [board, teams.length, league.roster_positions, win, currentWeek, rankWeeks, players, ownerOf])
 
   const myTeam = teams.find((t) => t.rosterId === meRosterId)
   const pickups = shared?.rosterId === meRosterId ? shared.list : null
@@ -123,7 +125,14 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
     (q ? nameOf(r.id).toLowerCase().includes(q) : (all ? r.tier : r.posTier) !== null || ownerOf.has(r.id))
   const rows = rankings.players.filter(passes)
   const top = Math.max(1, ...rows.map((r) => r.value))
-  const unit = win === 'game' ? 'a game' : win === 'week' ? 'this week' : `over Weeks ${rosWeeks[0]}–${rosWeeks[rosWeeks.length - 1]}`
+  const unit =
+    win === 'game'
+      ? 'a game'
+      : win === 'week'
+        ? 'this week'
+        : rankWeeks.length > 1
+          ? `over Weeks ${rankWeeks[0]}–${rankWeeks[rankWeeks.length - 1]}`
+          : `in Week ${rankWeeks[0]}`
   const math = new Map(rankings.positions.map((m) => [m.pos, m]))
   // A player with nothing projected this week who isn't on bye is out: the week his projection resumes, if it does.
   const backWeek = (id: string) => {

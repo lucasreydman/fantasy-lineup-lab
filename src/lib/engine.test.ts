@@ -287,3 +287,4 @@ describe('stepAvailability', () => {
     expect(stepAvailability(-1, 'QB', 0.31, 0.09)).toEqual({ plays: false, state: 1 })
   })
 })
+
