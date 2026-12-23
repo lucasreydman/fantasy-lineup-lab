@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { tagOf } from '../lib/flags'
+import type { Player } from '../lib/types'
 import { SLOT_ELIGIBILITY, SLOT_LABEL } from '../lib/lineup'
 import { playerThumb } from '../lib/sleeper'
 
@@ -116,7 +118,9 @@ export function TeamAvatar({ url, name, size = 40 }: { url: string | null; name:
   )
 }
 
-export function InjuryTag({ status }: { status: string | null }) {
+/** His designation for this week's game: the worst anyone reports, not just Sleeper's. */
+export function InjuryTag({ player }: { player: Player | undefined }) {
+  const status = tagOf(player)
   if (!status) return null
   const short: Record<string, string> = {
     Questionable: 'Q', Doubtful: 'D', Out: 'O', IR: 'IR', PUP: 'PUP', Sus: 'SUS', NA: 'NA', DNR: 'DNR',
@@ -126,6 +130,24 @@ export function InjuryTag({ status }: { status: string | null }) {
   return (
     <span className="ml-1.5 align-middle text-[10px] font-bold" style={{ color }} title={status}>
       {s}
+    </span>
+  )
+}
+
+/**
+ * "didn't practice, 2% to play": the practice report on a Questionable player and what it says
+ * about this week. Leave it out once his game has kicked off.
+ */
+export function PracticeNote({ player }: { player: Player | undefined }) {
+  const w = player?.week
+  if (!w || w.status !== 'Questionable') return null
+  const said = w.cleared ? 'no game status' : w.practice ? { none: 'didn’t practice', limited: 'limited practice', full: 'full practice' }[w.practice] : null
+  const tone = w.plays >= 0.85 ? 'text-up' : w.plays > 0.5 ? 'text-warn' : 'text-down'
+  return (
+    <span className={`font-semibold ${tone}`}>
+      {' '}
+      · {said && `${said}, `}
+      {Math.round(w.plays * 100)}% to play
     </span>
   )
 }

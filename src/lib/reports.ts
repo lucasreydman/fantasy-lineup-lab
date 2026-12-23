@@ -1,0 +1,71 @@
+import type { InjurySnapshot } from '../../shared/injuries'
+import type { MarketSnapshot } from '../../shared/market'
+import { gameStatus, mergeReports, playChance, sleeperPractice, type InjuryReport } from '../../shared/whoPlays'
+import { buildBlendCtx, matchRows } from './blend'
+import { getJson, loadMarket } from './market'
+import { withLiveInjuries } from './sleeper'
+import type { Player, ThisWeek } from './types'
+
+/**
+ * This week's game for everyone with something reported: the worst status anyone has on him
+ * (unless a sportsbook is still pricing him), his latest practice, and the odds he plays. Laid
+ * over the players as `week`; `injury` stays Sleeper's tag, which is what its IR slots go by.
+ * The same map back when nothing moved, so nothing downstream recomputes.
+ */
+export function withReports(
+  players: Map<string, Player>,
+  reports: InjuryReport[],
+  market: MarketSnapshot | null,
+  now = Date.now(),
+): Map<string, Player> {
+  const ctx = market ? buildBlendCtx(market, null, players) : null
+  const byId = new Map<string, InjuryReport>()
+  // Two rows for one player: NFL.com spells his name another way. ESPN's row has the id.
+  for (const [id, rows] of matchRows(reports, players))
+    byId.set(id, rows.length > 1 ? mergeReports(rows.find((r) => r.espnId), rows.find((r) => !r.espnId), now) : rows[0])
+
+  let out: Map<string, Player> | null = null
+  for (const p of players.values()) {
+    const r = byId.get(p.id)
+    const espn = ctx?.espnById.get(p.id)?.status
+    let week: ThisWeek | undefined
+    if (p.team && p.pos !== 'DEF' && (r || p.injury || (espn && espn !== 'ACTIVE'))) {
+      const { status, fromReport } = gameStatus(p.injury, r ? r.status : undefined, espn, !!ctx?.propsById.has(p.id))
+      const practice = r?.practice ?? sleeperPractice(p.practice)
+      const kickoff = ctx?.gamesByTeam.get(p.team)?.kickoff
+      const plays = playChance(
+        status, p.pos,
+        {
+          practice, official: !!r?.official, cleared: !!r?.cleared,
+          concussion: !!r?.concussion || /concussion/i.test(`${p.bodyPart} ${p.injuryNotes}`),
+        },
+        kickoff ? kickoff - now : null,
+      )
+      if (status || practice || r?.cleared) week = { status, fromReport, practice, cleared: !!r?.cleared, plays }
+    }
+    if (JSON.stringify(week) === JSON.stringify(p.week)) continue
+    out ??= new Map(players)
+    out.set(p.id, { ...p, week })
+  }
+  return out ?? players
+}
+
+/** A copy this old says nothing about today (the offline fallback can be a day behind). */
+const TOO_OLD = 12 * 3_600_000
+
+const loadReports = () =>
+  getJson<InjurySnapshot>('/api/injuries').then((s) => (Date.now() - s.updatedAt < TOO_OLD ? s : null)).catch(() => null)
+
+/**
+ * Everything known right now about who plays this week: Sleeper's current tags, then the
+ * injury reports. When the reports can't be had, the ones already laid over stand.
+ */
+export async function withCurrentInjuries(players: Map<string, Player>, season: string, week: number): Promise<Map<string, Player>> {
+  const [tagged, reports, market] = await Promise.all([
+    withLiveInjuries(players, season, week),
+    loadReports(),
+    loadMarket().catch(() => null),
+  ])
+  if (!reports || reports.season !== season || reports.week !== week) return tagged
+  return withReports(tagged, reports.reports, market?.season === season && market.week === week ? market : null)
+}

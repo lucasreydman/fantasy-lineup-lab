@@ -119,7 +119,9 @@ export async function getPlayers(): Promise<Map<string, Player>> {
 }
 
 /** Projections move through the week (injury reports, depth charts): a copy is good for this long. */
-const PROJECTION_TTL = 10 * 60_000
+const PROJECTION_TTL = 9 * 60_000
+/** The current week's rows carry the injury tags, read again every few minutes. */
+const TAGS_TTL = 2 * 60_000
 /** Finished weeks only change on a stat correction. */
 const STATS_TTL = 60 * 60_000
 
@@ -205,10 +207,10 @@ const weekUrl = (kind: 'projections' | 'stats', season: string, week: number) =>
   `${kind === 'stats' ? 'https://api.sleeper.com' : 'https://api.sleeper.app'}/${kind}/nfl/${season}/${week}?season_type=regular&${OFFENSE}`
 
 /** One call for every player's line in a week: projections, or actual stats. A failure isn't cached. */
-function weekRows(kind: 'projections' | 'stats', season: string, week: number): Promise<StatRow[]> {
+function weekRows(kind: 'projections' | 'stats', season: string, week: number, ttl = kind === 'stats' ? STATS_TTL : PROJECTION_TTL): Promise<StatRow[]> {
   const key = `${kind}:${season}:${week}`
   const hit = bulkCache.get(key)
-  let p = hit && Date.now() - hit.at < (kind === 'stats' ? STATS_TTL : PROJECTION_TTL) ? hit.p : undefined
+  let p = hit && Date.now() - hit.at < ttl ? hit.p : undefined
   if (!p) {
     p = get<StatRow[] | null>(weekUrl(kind, season, week))
       .then((rows) => rows ?? [])
@@ -271,7 +273,7 @@ export async function getWeekTeams(season: string, weeks: number[]): Promise<Map
 export async function withLiveInjuries(players: Map<string, Player>, season: string, week: number): Promise<Map<string, Player>> {
   let rows: StatRow[]
   try {
-    rows = await weekRows('projections', season, week)
+    rows = await weekRows('projections', season, week, TAGS_TTL)
   } catch {
     return players
   }
@@ -294,7 +296,7 @@ export async function withLiveInjuries(players: Map<string, Player>, season: str
       injuryStart: live.injury_start_date ?? null,
       newsUpdated: live.news_updated ?? p.newsUpdated,
       // The cached practice report belonged to the old tag.
-      ...(injury === p.injury ? {} : { practice: null, practiceNote: null }),
+      ...(injury === p.injury ? {} : { practice: null, practiceNote: null, week: undefined }),
     })
   }
   // The same map back when nothing moved, so nothing downstream recomputes.

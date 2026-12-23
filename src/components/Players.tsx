@@ -10,7 +10,7 @@ import type { SharedPickups } from '../lib/trade'
 import { BoardSheet, opponentOf } from './BoardSheet'
 import { shortName } from './PlayerRow'
 import { ProjectionToggle } from './ProjectionToggle'
-import { fmt1, GradeChip, GradeStack, InjuryTag, PlayerAvatar, posColor, PosText, signed, Spinner, TeamAvatar } from './ui'
+import { fmt1, GradeChip, GradeStack, InjuryTag, PlayerAvatar, posColor, PosText, PracticeNote, signed, Spinner, TeamAvatar } from './ui'
 
 interface Props {
   league: League
@@ -458,7 +458,7 @@ function RankList({
                 <span className="min-w-0">
                   <span className="block break-words text-[13.5px] font-semibold">
                     {shortName(p, r.id)}
-                    <InjuryTag status={p?.injury ?? null} />
+                    <InjuryTag player={p} />
                   </span>
                   <span className="block break-words text-[11px] text-muted">
                     {p?.team ?? 'FA'}
@@ -469,6 +469,7 @@ function RankList({
                         · {gameLabel(lv.game)} {fmt1(lv.actual)}
                       </span>
                     )}
+                    {(!lv || lv.state === 'pre') && <PracticeNote player={p} />}
                     {back &&<span className="font-semibold text-warn"> · out, projected back Wk {back}</span>}
                     <span className="lg:hidden">
                       {' '}
@@ -559,7 +560,7 @@ function TierBoard({
                               <span className="tabular w-5 shrink-0 text-right text-[11px] text-faint">{r.posRank}</span>
                               <span className={`min-w-0 flex-1 break-words ${me ? 'font-semibold text-teal' : ''}`}>
                                 {shortName(p, r.id)}
-                                <InjuryTag status={p?.injury ?? null} />
+                                <InjuryTag player={p} />
                               </span>
                               {backWeek(r.id) && (
                                 <span className="shrink-0 rounded bg-warn/15 px-1 text-[9.5px] font-bold text-warn" title={`Out now; projected back Week ${backWeek(r.id)}`}>

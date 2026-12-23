@@ -47,6 +47,8 @@ export interface Scorer {
   points: PointsFn
   /** The pre-game projection, whatever has happened since. */
   proj: PointsFn
+  /** The pre-game projection for a player who's on the field: no discount for the chance he sits. */
+  ifPlays: PointsFn
   /** Points still to come: the same as `points`, minus whatever is already on the board this week. */
   ahead: PointsFn
   /** Chance he plays a later week and the share he keeps if he does, when the availability layer is on. */
@@ -61,6 +63,8 @@ export interface Scorer {
   liveWeek: number | null
 }
 
+const plain = (x: number): BlendResult => ({ points: x, sleeper: x, ifPlays: x, contrib: {} })
+
 export function makeScorer(
   projections: Map<string, PlayerProjections>,
   scoring: Record<string, number>,
@@ -74,7 +78,7 @@ export function makeScorer(
       const wk = projections.get(id)?.[week]
       r = blend
         ? blendPlayer(blend.ctx, id, blend.players.get(id), week, wk, scoring)
-        : { points: wk ? scoreStats(wk.stats, scoring) : 0, sleeper: wk ? scoreStats(wk.stats, scoring) : 0, contrib: {} }
+        : plain(wk ? scoreStats(wk.stats, scoring) : 0)
       cache.set(key, r)
     }
     return r
@@ -83,6 +87,7 @@ export function makeScorer(
   return {
     points,
     proj: points,
+    ifPlays: (id, week) => detail(id, week).ifPlays,
     ahead: points,
     detail: (id, week) => (blend ? detail(id, week) : null),
     live: () => null,
@@ -125,8 +130,10 @@ export function withLive(
     const game = gameFor(live, id, p?.team ?? (p?.pos === 'DEF' ? id : null))
     if (!game) hit = null
     else {
-      const proj = base.proj(id, live.week)
       const line = live.stats.get(id)
+      // Someone on the field is playing, whatever his tag said.
+      const onField = game.state !== 'pre' && (line?.gp ?? 0) > 0
+      const proj = onField ? base.ifPlays(id, live.week) : base.proj(id, live.week)
       const actual = game.state === 'pre' || !line ? 0 : scoreStats(line, scoring)
       const left = game.state === 'pre' ? 1 : game.state === 'final' ? 0 : game.left
       const ahead = r2(proj * left)

@@ -4,10 +4,10 @@ import { gameLabel } from '../lib/live'
 import type { PlayerLive } from '../lib/scoring'
 import type { Player, PlayerProjections } from '../lib/types'
 import { useDraggable } from '../lib/touchDrag'
-import type { Flag } from '../lib/flags'
+import { tagOf, type Flag } from '../lib/flags'
 import { PlayerSheet } from './PlayerSheet'
 import { RowActionsInline, type RowAction } from './RowActions'
-import { fmt, InjuryTag, PlayerAvatar, PosText, signed, SlotBadge, tierColor, TIER_HINT } from './ui'
+import { fmt, InjuryTag, PlayerAvatar, PosText, PracticeNote, signed, SlotBadge, tierColor, TIER_HINT } from './ui'
 
 export type RowTag =
   | 'acquired' | 'elevated' | 'benched' | 'drop' | 'autodrop' | 'traded'
@@ -155,7 +155,7 @@ export function PlayerRow({
   const aside = note ?? (replaces ? `replaces ${replaces.name} (${fmt(replaces.points)})` : null)
   const freshNews = flags.some((f) => f.label.startsWith('News in'))
   // A serious problem the injury tag doesn't already say (released, a zero season...).
-  const hidden = !player?.injury && flags.some((f) => f.level === 'danger')
+  const hidden = !tagOf(player) && flags.some((f) => f.level === 'danger')
   return (
     <div
       {...drag}
@@ -181,7 +181,7 @@ export function PlayerRow({
           >
             {name}
           </span>
-          <InjuryTag status={player?.injury ?? null} />
+          <InjuryTag player={player} />
           {hidden && (
             <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-down/20 text-[10px] font-bold text-down" title={flags[0].label}>
               !
@@ -206,6 +206,7 @@ export function PlayerRow({
           {live && gameLabel(live.game) && (
             <span className={`ml-1.5 ${live.state === 'live' ? 'font-semibold text-up' : 'text-faint'}`}>· {gameLabel(live.game)}</span>
           )}
+          {live && !playing && <PracticeNote player={player} />}
           {aside && <span className="ml-2 text-faint max-sm:hidden">{aside}</span>}
         </div>
         {/* Phones: its own line, so the name it's about isn't truncated away. */}

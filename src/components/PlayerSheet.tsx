@@ -115,7 +115,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1 text-[18px] font-semibold">
               <span className="break-words">{name}</span>
-              <InjuryTag status={player?.injury ?? null} />
+              <InjuryTag player={player} />
             </div>
             <div className="text-[12.5px] text-muted">
               <PosText pos={pos} /> {player?.team ?? 'FA'} · Week {week} {opponent}
