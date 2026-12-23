@@ -65,7 +65,7 @@ export function playerFlags(
   // The odds go with the practice that moved them.
   const odds = p.week?.status === 'Questionable' ? `${Math.round(p.week.plays * 100)}% to play` : null
   const detail = [odds, p.practiceNote].filter(Boolean).join(' · ') || undefined
-  if (p.week?.cleared) flags.push({ level: 'info', label: 'Listed without a game status', detail: odds ?? 'expected to play' })
+  if (p.week?.cleared && prac !== 'none') flags.push({ level: 'info', label: 'Listed without a game status', detail: odds ?? 'expected to play' })
   // Without a tag it's a rest day as often as not.
   else if (prac === 'none') flags.push({ level: tag ? 'warn' : 'info', label: 'Did not practice', detail })
   else if (prac === 'limited') flags.push({ level: 'info', label: 'Limited in practice', detail })

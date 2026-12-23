@@ -223,6 +223,8 @@ const EARLY_MS = 60 * 3_600_000
  * (n=148). Those are the week's last practice. The archive doesn't keep the earlier ones, so a
  * practice missed early in the week is a judgement call, not a measurement: 0.5, or 0.25 with a
  * concussion.
+ * His team's report is out and gives him no designation (`cleared`), same data: 0.983 after a full
+ * practice, 0.977 after a limited one, 0.426 (n=94) if he didn't practice.
  */
 export function playChance(status: string | null, pos: string | null, r: PracticeInfo | null, untilKickoff: number | null): number {
   if (!status) return 1
@@ -230,7 +232,7 @@ export function playChance(status: string | null, pos: string | null, r: Practic
   if (status === 'Doubtful') return 0.02
   if (status !== 'Questionable') return 1
   const qb = pos === 'QB'
-  if (r?.cleared) return 0.98
+  if (r?.cleared) return r.practice === 'none' ? 0.43 : 0.98
   if (!r?.practice) return qb ? 0.52 : 0.73
   if (r.official) return r.practice === 'none' ? 0.5 : r.practice === 'limited' ? (qb ? 0.52 : 0.75) : 0.89
   if (r.practice === 'none') {
