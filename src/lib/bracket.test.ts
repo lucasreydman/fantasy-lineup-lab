@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aliveTeams, describeStatus, playoffSeeds, roundOfWeek, seasonStatus, standingOrder, survivalWeights, type Brackets } from './bracket'
+import { aliveTeams, describeStatus, inPlayoffs, playoffSeeds, roundOfWeek, seasonStatus, standingOrder, stillAlive, survivalWeights, type Brackets } from './bracket'
 import { inGameFactor, liveLine, liveTotal, liveWinChance, roundExtra, withRound } from './liveMatchup'
 import { mergePower, powerRankings, projectLiveBracket, type PowerInput } from './power'
 import type { BracketMatch, Team } from './types'
@@ -64,6 +64,22 @@ describe('seasonStatus', () => {
     expect(seasonStatus(6, done, settings, 18)).toEqual({ kind: 'finished', place: 2 })
     expect(seasonStatus(3, done, settings, 18)).toEqual({ kind: 'finished', place: 4 })
     expect(seasonStatus(9, done, settings, 18)).toEqual({ kind: 'missed' })
+  })
+})
+
+describe('still alive filter', () => {
+  const alive = (id: number, b: Brackets, week: number) => stillAlive(id, seasonStatus(id, b, settings, week), b)
+
+  it('keeps title games and byes, and drops placement, consolation and beaten teams', () => {
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].filter((id) => alive(id, week15, 15))).toEqual([1, 3, 5, 6, 7, 10])
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].filter((id) => alive(id, week16, 16))).toEqual([1, 3, 5, 6])
+    // Results posted before the week turns over: the losers are out already.
+    expect([3, 5, 7, 10].filter((id) => alive(id, week16, 15))).toEqual([3, 5])
+    expect(alive(2, week15, 14)).toBe(true)
+  })
+
+  it('is offered only while the playoffs are on', () => {
+    expect([14, 15, 17, 18].map((w) => inPlayoffs(settings, w))).toEqual([false, true, true, false])
   })
 })
 

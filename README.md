@@ -48,7 +48,7 @@ The Matchup tab (`src/components/Matchup.tsx`) is this week's game, live: both l
 
 Game clocks are the app's live week (`GET /api/live`, below). Points so far are Sleeper's own, from the week's matchup rows.
 
-Once the playoffs start, everything reads Sleeper's own brackets (`src/lib/bracket.ts`): a team is in a playoff game, on a bye (with who it plays next), knocked out and playing for a place, in the consolation bracket, out, or finished (champion, runner-up, ...). That status shows on My team, the Matchup tab, and against every league in the league picker. Power rankings play out the rest of the real bracket, results so far standing and this week's points already on the board, and a team out of the title race is Eliminated, never Bubble.
+Once the playoffs start, everything reads Sleeper's own brackets (`src/lib/bracket.ts`): a team is in a playoff game, on a bye (with who it plays next), knocked out and playing for a place, in the consolation bracket, out, or finished (champion, runner-up, ...). That status shows on My team, the Matchup tab, and against every league in the league picker, which can be narrowed to the leagues where your team is still alive. Power rankings play out the rest of the real bracket, results so far standing and this week's points already on the board, and a team out of the title race is Eliminated, never Bubble.
 
 The live numbers are as fresh as Sleeper's (`src/lib/useLiveWeek.ts`, shared by My team and Matchup):
 

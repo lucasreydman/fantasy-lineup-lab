@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { LogoMark } from './LogoMark'
-import { myLeagueStatus, TONE_CLASS, type MyLeagueStatus } from '../lib/bracket'
+import { inPlayoffs, myLeagueStatus, TONE_CLASS, type MyLeagueStatus } from '../lib/bracket'
 import { getBrackets, getLeagues, getLeagueUsers, getRosters, getUser, leagueAvatar, scoringLabel } from '../lib/sleeper'
 import type { League } from '../lib/types'
 import { Spinner, TeamAvatar } from './ui'
@@ -15,6 +15,7 @@ interface Props {
 }
 
 const USER_KEY = 'sleeper:username'
+const ALIVE_KEY = 'setup:aliveOnly'
 
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`
 /** Leagues with games played: the ones worth a record and a playoff status. */
@@ -33,7 +34,14 @@ export function Setup({ season, week, onPick, onInstall }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [leagueId, setLeagueId] = useState('')
-  const [statuses, setStatuses] = useState<Record<string, MyLeagueStatus | null>>({})
+  const [statuses, setStatuses] = useState<Record<string, MyLeagueStatus | 'failed' | null>>({})
+  const [aliveOnly, setAliveOnly] = useState(() => {
+    try {
+      return localStorage.getItem(ALIVE_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
 
   // Each league's standing for this user, a few at a time, filling in as they land.
   useEffect(() => {
@@ -47,7 +55,8 @@ export function Setup({ season, week, onPick, onInstall }: Props) {
           const s = await myLeagueStatus(l, userId, week, { getRosters, getLeagueUsers, getBrackets })
           if (live) setStatuses((prev) => ({ ...prev, [id]: s }))
         } catch {
-          // The row just goes without a status.
+          // The row just goes without a status, and is never filtered out.
+          if (live) setStatuses((prev) => ({ ...prev, [id]: 'failed' }))
         }
       }
     }
@@ -64,6 +73,7 @@ export function Setup({ season, week, onPick, onInstall }: Props) {
     try {
       const u = await getUser(name)
       const ls = await getLeagues(u.user_id, season)
+      if (u.user_id !== userId) setStatuses({})
       setUserId(u.user_id)
       setLeagues(ls)
       try {
@@ -90,6 +100,28 @@ export function Setup({ season, week, onPick, onInstall }: Props) {
     e.preventDefault()
     lookup(username)
   }
+
+  const pickAlive = (on: boolean) => {
+    setAliveOnly(on)
+    try {
+      localStorage.setItem(ALIVE_KEY, on ? '1' : '0')
+    } catch {
+      /* non-essential */
+    }
+  }
+
+  // The filter only means something while some league is in its playoffs.
+  const all = leagues ?? []
+  const started = all.filter((l) => STARTED.has(l.status ?? ''))
+  const canFilter = started.some((l) => inPlayoffs(l.settings, week))
+  const checking = started.some((l) => statuses[l.league_id] === undefined)
+  // One whose status couldn't be read stays in: better shown than wrongly hidden.
+  const alive = started.filter((l) => {
+    const s = statuses[l.league_id]
+    return s === 'failed' || (s && s.alive !== false)
+  })
+  const filtering = canFilter && aliveOnly
+  const shown = filtering ? alive : all
 
   return (
     <div className="mx-auto max-w-xl pt-6 sm:pt-14">
@@ -127,13 +159,38 @@ export function Setup({ season, week, onPick, onInstall }: Props) {
 
       {leagues && !busy && (
         <div className="mt-6 space-y-2">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">{season} leagues</div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">{season} leagues</div>
+            {canFilter && (
+              <div className="flex rounded-full bg-panel-2 p-1 ring-1 ring-line">
+                {[false, true].map((on) => (
+                  <button
+                    key={String(on)}
+                    type="button"
+                    onClick={() => pickAlive(on)}
+                    aria-pressed={aliveOnly === on}
+                    className={`rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition ${
+                      aliveOnly === on ? 'bg-teal text-bg' : 'text-muted hover:text-ink'
+                    }`}
+                  >
+                    {on ? 'Still alive' : 'All'} <span className="tabular">{on ? (checking ? '…' : alive.length) : all.length}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           {leagues.length === 0 && (
             <p className="rounded-xl bg-panel px-4 py-4 text-[13px] text-muted ring-1 ring-line">
               No NFL leagues for {season} on this account.
             </p>
           )}
-          {leagues.map((l) => (
+          {filtering && checking && <Spinner label="Checking your playoff brackets…" />}
+          {filtering && !checking && alive.length === 0 && (
+            <p className="rounded-xl bg-panel px-4 py-4 text-[13px] text-muted ring-1 ring-line">
+              None of your teams are still in the title race.
+            </p>
+          )}
+          {shown.map((l) => (
             <button
               key={l.league_id}
               type="button"
@@ -147,7 +204,7 @@ export function Setup({ season, week, onPick, onInstall }: Props) {
                   {l.total_rosters} teams · {scoringLabel(l.scoring_settings)}
                   {l.roster_positions.includes('SUPER_FLEX') && ' · Superflex'}
                 </div>
-                {statuses[l.league_id] && <StatusLine s={statuses[l.league_id]!} />}
+                <StatusLine s={statuses[l.league_id]} />
               </div>
               <span className="text-muted">›</span>
             </button>
@@ -201,7 +258,8 @@ export function Setup({ season, week, onPick, onInstall }: Props) {
   )
 }
 
-function StatusLine({ s }: { s: MyLeagueStatus }) {
+function StatusLine({ s }: { s: MyLeagueStatus | 'failed' | null | undefined }) {
+  if (!s || s === 'failed') return null
   const record = `${s.record.wins}-${s.record.losses}${s.record.ties ? `-${s.record.ties}` : ''}`
   const regular = s.status.kind === 'regular'
   return (

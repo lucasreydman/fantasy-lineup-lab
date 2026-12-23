@@ -189,8 +189,27 @@ export function aliveTeams(winners: BracketMatch[]): Set<number> {
   return alive
 }
 
+/**
+ * Can this team still win the title? In a title-path game or on a bye, and not beaten yet
+ * (Sleeper can post a result before the NFL week turns over). A league whose playoffs
+ * haven't started counts too: nobody's out of it.
+ */
+export function stillAlive(rosterId: number, status: SeasonStatus, brackets: Brackets): boolean {
+  if (status.kind === 'regular') return true
+  if (status.kind !== 'bye' && !(status.kind === 'game' && status.title)) return false
+  return !brackets.winners.some((m) => isTitleGame(m) && m.l === rosterId)
+}
+
+/** Playoffs under way in `week`: started, and not past the last round. */
+export function inPlayoffs(settings: Record<string, unknown>, week: number): boolean {
+  const round = roundOfWeek(settings, week)
+  return round > 0 && round <= playoffRounds(settings).length
+}
+
 export interface MyLeagueStatus {
   status: SeasonStatus
+  /** Still in the hunt for the title. Null when the bracket couldn't be read. */
+  alive: boolean | null
   record: { wins: number; losses: number; ties: number }
   /** Place in the standings by record, then points for. */
   rank: number
@@ -230,6 +249,7 @@ export async function myLeagueStatus(
   const rank = 1 + rosters.filter((r) => winPts(r) > winPts(mine) || (winPts(r) === winPts(mine) && pf(r) > pf(mine))).length
   return {
     status,
+    alive: brackets ? stillAlive(mine.roster_id, status, brackets) : round > 0 ? null : true,
     record: { wins: mine.settings?.wins ?? 0, losses: mine.settings?.losses ?? 0, ties: mine.settings?.ties ?? 0 },
     rank,
     teams: rosters.length,
