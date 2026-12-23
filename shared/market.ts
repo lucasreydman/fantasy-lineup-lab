@@ -48,7 +48,10 @@ export interface ExtProj {
   name: string
   team: string | null
   pos: string | null
+  /** Empty when ESPN lists him without a projection for the week. */
   stats: Record<string, number>
+  /** ESPN's fantasy injury status: ACTIVE, QUESTIONABLE, OUT, INJURY_RESERVE, ... */
+  status?: string | null
 }
 
 export interface SourceState {

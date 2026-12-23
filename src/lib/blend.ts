@@ -1,16 +1,18 @@
 // The Blend: a context-aware projection on top of Sleeper's.
 //
 // For the week the books are pricing:
-//   0. consensus   Sleeper x ESPN stat lines, 50/50 where both project a stat
+//   0. consensus   Sleeper x ESPN stat lines, 50/50 where both project a stat; a player ESPN
+//                  lists with no projection is a zero from them
 //   1. sportsbooks player props (Pinnacle + Underdog) anchor the stats they price
 //   2. game script implied team total and spread tilt everything the books didn't price
 //   3. matchup     defense vs. position (scored with the league's settings) on the rest
-//   4. health      practice-report haircut on Questionable / Doubtful, zero for Out / IR
+//   4. health      his chance of playing, from his status and the practice reports (zero for Out / IR)
 // For later weeks the books have no prices yet, so it's Sleeper's line plus the matchup tilt.
 //
 // The method follows the War Room app's model; the code is this app's own.
 
 import type { DvpAgg, DvpSnapshot, ExtProj, GameLine, MarketSnapshot, PropLine, PropMarket } from '../../shared/market'
+import { playChance, sleeperPractice } from '../../shared/whoPlays'
 import { scoreStats } from './scoring'
 import type { Player, WeekProjection } from './types'
 
@@ -21,6 +23,7 @@ interface TeamGame {
   spread: number | null // team-relative: negative = this team favored
   implied: number | null
   oppImplied: number | null
+  kickoff: number
 }
 
 export interface BlendCtx {
@@ -30,6 +33,8 @@ export interface BlendCtx {
   avgImplied: number
   propsById: Map<string, Partial<Record<PropMarket, PropLine>>>
   espnById: Map<string, ExtProj>
+  /** ESPN has the week's projections up, so a player it lists without one is projected for zero. */
+  espnPosted: boolean
   dvp: DvpSnapshot | null
   dvpTables: WeakMap<Record<string, number>, Map<string, DvpTable>>
   stats: { props: number; propsMatched: number; espnMatched: number; games: number }
@@ -50,8 +55,8 @@ function indexGames(games: GameLine[]) {
     const away = g.awayTT ?? derive(1)
     if (home != null) implieds.push(home)
     if (away != null) implieds.push(away)
-    gamesByTeam.set(g.home, { opp: g.away, spread: g.spread, implied: home, oppImplied: away })
-    gamesByTeam.set(g.away, { opp: g.home, spread: g.spread != null ? -g.spread : null, implied: away, oppImplied: home })
+    gamesByTeam.set(g.home, { opp: g.away, spread: g.spread, implied: home, oppImplied: away, kickoff: g.kickoff })
+    gamesByTeam.set(g.away, { opp: g.home, spread: g.spread != null ? -g.spread : null, implied: away, oppImplied: home, kickoff: g.kickoff })
   }
   const avgImplied = implieds.length >= 8 ? implieds.reduce((s, x) => s + x, 0) / implieds.length : 22.5
   return { gamesByTeam, avgImplied }
@@ -67,15 +72,53 @@ const marketPositions = (m: PropMarket): string[] =>
         ? ['QB', 'RB', 'WR', 'TE']
         : ['RB', 'WR', 'TE']
 
+const indexes = new WeakMap<Map<string, Player>, { byName: Map<string, Player[]>; byEspn: Map<number, string> }>()
+
+function playerIndex(players: Map<string, Player>) {
+  let hit = indexes.get(players)
+  if (!hit) {
+    hit = { byName: new Map(), byEspn: new Map() }
+    for (const p of players.values()) {
+      if (p.espnId) hit.byEspn.set(p.espnId, p.id)
+      if (!PROP_POS.has(p.pos) || !p.team) continue
+      const n = normName(`${p.first} ${p.last}`)
+      hit.byName.set(n, [...(hit.byName.get(n) ?? []), p])
+    }
+    indexes.set(players, hit)
+  }
+  return hit
+}
+
+/** ESPN's and NFL.com's rows by Sleeper id: the exact ESPN id when Sleeper has it, else name + team + position. */
+export function matchRows<T extends { espnId: number; name: string; team: string | null; pos: string | null }>(
+  rows: T[],
+  players: Map<string, Player>,
+): Map<string, T[]> {
+  const { byName, byEspn } = playerIndex(players)
+  const out = new Map<string, T[]>()
+  for (const r of rows) {
+    let id = r.espnId ? byEspn.get(r.espnId) : undefined
+    if (!id) {
+      const cands = byName.get(normName(r.name)) ?? []
+      const pool = cands.filter((c) => (!r.team || c.team === r.team) && (!r.pos || c.pos === r.pos))
+      const final = pool.length ? pool : cands.length === 1 ? cands : []
+      id = final.length === 1 ? final[0].id : undefined
+    }
+    if (id) out.set(id, [...(out.get(id) ?? []), r])
+  }
+  return out
+}
+
+/** A real week has about 375 matched ESPN lines; well short of that, the week isn't posted yet
+ *  and a missing line means nothing. */
+const ESPN_POSTED = 200
+
 export function buildBlendCtx(market: MarketSnapshot, dvp: DvpSnapshot | null, players: Map<string, Player>): BlendCtx {
-  const byName = new Map<string, Player[]>()
+  const { byName } = playerIndex(players)
   const byLastInitial = new Map<string, Player[]>()
-  const byEspn = new Map<number, string>()
   for (const p of players.values()) {
-    if (p.espnId) byEspn.set(p.espnId, p.id)
     if (!PROP_POS.has(p.pos) || !p.team) continue
     const n = normName(`${p.first} ${p.last}`)
-    byName.set(n, [...(byName.get(n) ?? []), p])
     const parts = n.split(' ')
     if (parts.length >= 2) {
       const k = `${parts[parts.length - 1]} ${parts[0][0]}`
@@ -107,17 +150,11 @@ export function buildBlendCtx(market: MarketSnapshot, dvp: DvpSnapshot | null, p
     propsById.set(pick.id, { ...propsById.get(pick.id), [pr.market]: pr })
   }
 
-  // ESPN projections: exact ESPN id when Sleeper has it, else name + team + position.
   const espnById = new Map<string, ExtProj>()
-  for (const pr of market.espn) {
-    let id = byEspn.get(pr.espnId)
-    if (!id) {
-      const cands = byName.get(normName(pr.name)) ?? []
-      const pool = cands.filter((c) => (!pr.team || c.team === pr.team) && (!pr.pos || c.pos === pr.pos))
-      const final = pool.length ? pool : cands.length === 1 ? cands : []
-      id = final.length === 1 ? final[0].id : undefined
-    }
-    if (id && !espnById.has(id)) espnById.set(id, pr)
+  let espnLines = 0
+  for (const [id, rows] of matchRows(market.espn, players)) {
+    espnById.set(id, rows[0])
+    if (Object.keys(rows[0].stats).length) espnLines++
   }
 
   const { gamesByTeam, avgImplied } = indexGames(market.games)
@@ -128,9 +165,10 @@ export function buildBlendCtx(market: MarketSnapshot, dvp: DvpSnapshot | null, p
     avgImplied,
     propsById,
     espnById,
+    espnPosted: espnLines >= ESPN_POSTED,
     dvp,
     dvpTables: new WeakMap(),
-    stats: { props: market.props.length, propsMatched, espnMatched: espnById.size, games: market.games.length },
+    stats: { props: market.props.length, propsMatched, espnMatched: espnLines, games: market.games.length },
   }
 }
 
@@ -192,6 +230,8 @@ export const BLEND_LABEL: Record<BlendPart, string> = {
 export interface BlendResult {
   points: number
   sleeper: number
+  /** The same without the odds he sits: what counts once he's on the field. Zero for a player who's out. */
+  ifPlays: number
   contrib: Partial<Record<BlendPart, number>>
 }
 
@@ -221,7 +261,6 @@ const ESPN_KEYS = new Set([
   'pass_att', 'pass_cmp', 'pass_yd', 'pass_td', 'pass_2pt', 'pass_int', 'rush_att', 'rush_yd', 'rush_td', 'rush_2pt',
   'rec_yd', 'rec_td', 'rec_2pt', 'rec', 'rec_tgt', 'fum_lost', 'fgm_50p', 'fgm_40_49', 'fgm', 'fgmiss', 'xpm', 'xpmiss',
 ])
-const HARD_OUT = new Set(['Out', 'IR', 'PUP', 'Sus', 'COV', 'NA', 'DNR'])
 
 /** Inverse standard normal CDF (Acklam's approximation). */
 function probit(p: number): number {
@@ -295,24 +334,20 @@ const bookWeight = (books: number) => (books >= 2 ? 0.85 : 0.7)
 const ESPN_WEIGHT = 0.5
 
 /**
- * Availability for the priced week, measured on nflverse injury reports 2019-2026 (QB/RB/WR/TE
- * with an established role): Doubtful plays 0.02 (n=161); Questionable 0.73 (QB 0.52), and by
- * the last practice of the week, did not practice 0.50, limited 0.75, full 0.89.
+ * Chance he plays the priced week. The injury reports are already folded into `week`
+ * (reports.ts); without them it's Sleeper's tag and whatever practice it carries. The odds
+ * and where they were measured are in shared/whoPlays.ts.
  */
 export function healthFactor(p: Player | undefined): number {
   if (!p) return 1
   if (!p.team && p.pos !== 'DEF') return 0
-  if (p.injury && HARD_OUT.has(p.injury)) return 0
-  if (p.status && p.pos !== 'DEF' && (p.status === 'Injured Reserve' || p.status === 'PUP')) return 0
-  if (p.injury === 'Doubtful') return 0.02
-  if (p.injury === 'Questionable') {
-    const prac = (p.practice ?? '').toLowerCase()
-    if (/did not|dnp|^out/.test(prac)) return 0.5
-    if (/limited/.test(prac)) return 0.75
-    if (/full/.test(prac)) return 0.89
-    return p.pos === 'QB' ? 0.52 : 0.73
-  }
-  return 1
+  if (p.pos !== 'DEF' && (p.status === 'Injured Reserve' || p.status === 'PUP')) return 0
+  if (p.week) return p.week.plays
+  return playChance(
+    p.injury, p.pos,
+    { practice: sleeperPractice(p.practice), concussion: /concussion/i.test(`${p.bodyPart} ${p.injuryNotes}`), official: false, cleared: false },
+    null,
+  )
 }
 
 export function blendPlayer(
@@ -324,7 +359,7 @@ export function blendPlayer(
   scoring: Record<string, number>,
 ): BlendResult {
   const sleeper = wk ? scoreStats(wk.stats, scoring) : 0
-  if (wk === null) return { points: 0, sleeper: 0, contrib: {} } // bye
+  if (wk === null) return { points: 0, sleeper: 0, ifPlays: 0, contrib: {} } // bye
   const pos = player?.pos ?? null
   const team = player?.team ?? null
   const priced = week === ctx.week
@@ -349,7 +384,11 @@ export function blendPlayer(
   if (priced) {
     // 0. consensus with ESPN
     const ext = ctx.espnById.get(id)
-    if (ext) {
+    // ESPN listing him with no line is a projection of zero, not a missing opinion: that's what a
+    // player who isn't expected to play looks like before his tag changes. (Not defenses: their
+    // stats aren't among the ones read from ESPN.)
+    const espnLine = !!ext && Object.keys(ext.stats).length > 0
+    if (ext && (espnLine || (wk && ctx.espnPosted && pos !== 'DEF'))) {
       if (wk) {
         const keys = new Set([...Object.keys(ext.stats), ...Object.keys(stats).filter((k) => ESPN_KEYS.has(k))])
         for (const k of keys) stats[k] = ESPN_WEIGHT * (ext.stats[k] ?? 0) + (1 - ESPN_WEIGHT) * (stats[k] ?? 0)
@@ -454,13 +493,15 @@ export function blendPlayer(
   }
 
   let points = r2(scoreStats(stats, scoring))
+  let ifPlays = points
   // 4. health, priced week only (later weeks: Sleeper's own line already reflects long absences)
   if (priced) {
     const f = healthFactor(player)
+    if (f === 0) ifPlays = 0
     if (f < 1) {
       contrib.health = r2(points * f - points)
       points = r2(points * f)
     }
   }
-  return { points, sleeper, contrib }
+  return { points, sleeper, ifPlays, contrib }
 }

@@ -41,7 +41,7 @@ const STEPS: { title: string; body: ReactNode }[] = [
   },
   {
     title: 'Health',
-    body: 'Out and IR players go to zero. Questionable players are discounted by practice reports: did not practice 0.6×, limited 0.85×, full 1×.',
+    body: 'Out and IR players go to zero. A Questionable player counts at his chance of playing, from the latest practice report (ESPN and NFL.com): about 98% after a full practice, 80% limited, 11% if he missed the week’s last one. Quarterbacks and concussions run lower.',
   },
 ]
 

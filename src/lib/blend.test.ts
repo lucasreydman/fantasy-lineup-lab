@@ -34,8 +34,8 @@ describe('marketMean', () => {
 describe('healthFactor', () => {
   it('reads practice reports on Questionable tags', () => {
     expect(healthFactor(player('1', 'A', 'B', 'WR', 'DAL', { injury: 'Questionable', practice: 'Did Not Participate' }))).toBe(0.5)
-    expect(healthFactor(player('1', 'A', 'B', 'WR', 'DAL', { injury: 'Questionable', practice: 'Limited' }))).toBe(0.75)
-    expect(healthFactor(player('1', 'A', 'B', 'WR', 'DAL', { injury: 'Questionable', practice: 'Full' }))).toBe(0.89)
+    expect(healthFactor(player('1', 'A', 'B', 'WR', 'DAL', { injury: 'Questionable', practice: 'Limited' }))).toBe(0.8)
+    expect(healthFactor(player('1', 'A', 'B', 'WR', 'DAL', { injury: 'Questionable', practice: 'Full' }))).toBe(0.98)
     expect(healthFactor(player('1', 'A', 'B', 'WR', 'DAL', { injury: 'Questionable' }))).toBe(0.73)
     expect(healthFactor(player('1', 'A', 'B', 'QB', 'DAL', { injury: 'Questionable' }))).toBe(0.52)
     expect(healthFactor(player('1', 'A', 'B', 'WR', 'DAL', { injury: 'Doubtful' }))).toBe(0.02)
@@ -63,6 +63,30 @@ describe('blendPlayer', () => {
     // rec_yd: 0.85 * 90.5 + 0.15 * 70 = 87.43; receptions dragged up with it
     expect(r.contrib.vegas).toBeGreaterThan(1.7)
     expect(r.points).toBeGreaterThan(r.sleeper)
+  })
+
+  const consensus = (posted: number, extra: Partial<Player> = {}) => {
+    const p = player('7', 'Carnell', 'Tate', 'WR', 'TEN', { espnId: 7, ...extra })
+    const others = Array.from({ length: posted }, (_, i) => player(`x${i}`, 'A', `Player${i}`, 'WR', 'NYG', { espnId: 1000 + i }))
+    const all = new Map([p, ...others].map((x) => [x.id, x]))
+    const espn = [
+      { espnId: 7, name: 'Carnell Tate', team: 'TEN', pos: 'WR', stats: {}, status: 'QUESTIONABLE' },
+      ...others.map((x) => ({ espnId: x.espnId!, name: 'x', team: 'NYG', pos: 'WR', stats: { rec: 3 }, status: 'ACTIVE' })),
+    ]
+    const c = buildBlendCtx({ ...market, props: [], games: [], espn }, null, all)
+    return blendPlayer(c, '7', p, 5, { ...wk, opponent: null }, PPR)
+  }
+  it('counts an ESPN listing with no projection as zero, once ESPN has the week up', () => {
+    expect(consensus(250).points).toBe(8)
+    expect(consensus(50).points).toBe(16)
+    expect(consensus(250, { pos: 'DEF' }).points).toBe(16)
+  })
+
+  it('keeps the number without the odds for a player who takes the field', () => {
+    const week = { status: 'Questionable', fromReport: false, practice: 'none' as const, cleared: false, plays: 0.02 }
+    const r = blendPlayer(ctx, wr.id, { ...wr, week }, 5, wk, PPR)
+    expect(r.points).toBeCloseTo(r.ifPlays * 0.02, 1)
+    expect(blendPlayer(ctx, wr.id, { ...wr, week: { ...week, status: 'Out', plays: 0 } }, 5, wk, PPR).ifPlays).toBe(0)
   })
 
   it('leaves weeks the books are not pricing at Sleeper (no DvP loaded)', () => {

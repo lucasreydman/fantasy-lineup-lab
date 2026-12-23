@@ -19,7 +19,7 @@ async function build(): Promise<MarketSnapshot> {
     cached('pinnacle', 10 * MIN, fetchPinnacle),
     cached('underdog', 10 * MIN, fetchUnderdog),
     cached(`espn-lines-${wk.season}-${wk.week}`, 10 * MIN, () => fetchEspnLines(wk.season, wk.week)),
-    cached(`espn-proj-${wk.season}-${wk.week}`, 180 * MIN, () => fetchEspnProjections(wk.season, wk.week)),
+    cached(`espn-proj-${wk.season}-${wk.week}`, 10 * MIN, () => fetchEspnProjections(wk.season, wk.week)),
   ])
   const state = (r: PromiseSettledResult<unknown>, count: number): SourceState =>
     r.status === 'fulfilled' ? { ok: true, count } : { ok: false, count: 0, error: String(r.reason?.message ?? r.reason).slice(0, 160) }
@@ -55,15 +55,15 @@ async function build(): Promise<MarketSnapshot> {
       pinnacle: state(pin, pin.status === 'fulfilled' ? pin.value.props.length : 0),
       underdog: state(ud, ud.status === 'fulfilled' ? ud.value.length : 0),
       espnLines: state(espnLines, espnLines.status === 'fulfilled' ? espnLines.value.length : 0),
-      espnProj: state(espnProj, espn.length),
+      espnProj: state(espnProj, espn.filter((p) => Object.keys(p.stats).length).length),
     },
   }
 }
 
 export async function GET() {
   try {
-    const snap = await cached('market', 5 * MIN, build)
-    return Response.json(snap, { headers: { 'cache-control': 'public, s-maxage=300, stale-while-revalidate=1800' } })
+    const snap = await cached('market', 2 * MIN, build)
+    return Response.json(snap, { headers: { 'cache-control': 'public, s-maxage=60, stale-while-revalidate=120' } })
   } catch (e) {
     return Response.json({ error: String((e as Error).message ?? e) }, { status: 502 })
   }

@@ -1,3 +1,5 @@
+import type { Practice } from '../../shared/whoPlays'
+
 export interface Player {
   id: string
   first: string
@@ -22,6 +24,21 @@ export interface Player {
   practiceNote: string | null
   /** When Sleeper last got news for this player (ms) */
   newsUpdated: number | null
+  /** This week's game, from the injury reports (reports.ts); absent when nothing is reported. */
+  week?: ThisWeek
+}
+
+/** Where a player stands for this week's game: every source's word on him, and the odds. */
+export interface ThisWeek {
+  /** The designation to plan on. `Player.injury` stays Sleeper's own, which IR slots and later weeks go by. */
+  status: string | null
+  /** The reports or ESPN say worse than Sleeper does. */
+  fromReport: boolean
+  practice: Practice | null
+  /** His team listed its game statuses and he has none. */
+  cleared: boolean
+  /** Chance he plays. */
+  plays: number
 }
 
 export interface NewsItem {

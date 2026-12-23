@@ -117,7 +117,7 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
                     <span className="flex-1 break-words">{p ? `${p.first} ${p.last}` : id}</span>
                     <span className="text-[11px]">
                       <PosText pos={p?.pos ?? ''} /> <span className="text-muted">{p?.team ?? 'FA'}</span>
-                      <InjuryTag status={p?.injury ?? null} />
+                      <InjuryTag player={p} />
                     </span>
                   </button>
                 ))}

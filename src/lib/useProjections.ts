@@ -55,7 +55,7 @@ export function useBlend(mode: ProjectionMode, players: Map<string, Player>, ref
     return () => {
       live = false
     }
-    // `players` changes only with an injury update, which the same refresh carries.
+    // `players` changes with an injury update, which the model reads directly; the matching here doesn't depend on it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refresh, mode, have])
 

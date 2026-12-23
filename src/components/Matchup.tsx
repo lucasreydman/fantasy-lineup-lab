@@ -12,7 +12,7 @@ import type { LiveWeek } from '../lib/live'
 import { BoardSheet } from './BoardSheet'
 import { shortName } from './PlayerRow'
 import { ProjectionToggle } from './ProjectionToggle'
-import { fmt1, InjuryTag, PlayerAvatar, PosText, SlotBadge, Spinner, TeamAvatar } from './ui'
+import { fmt1, InjuryTag, PlayerAvatar, PosText, PracticeNote, SlotBadge, Spinner, TeamAvatar } from './ui'
 
 interface Props {
   league: League
@@ -119,17 +119,20 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
     return title || pairings[0]
   }, [pairings, pick, meRosterId, status, brackets, labelOf])
 
+  const stats = appLive && appLive.week === currentWeek && appLive.season === league.season ? appLive.stats : null
   const sides = useMemo((): [Side, Side] | null => {
     if (!board || !rows || !selected) return null
     const slots = starterSlots(league.roster_positions)
     const posOf = (id: string) => players.get(id)?.pos ?? '?'
     const positionsOf = (id: string) => players.get(id)?.positions ?? []
     const later = live.roundWeeks.filter((w) => w > currentWeek)
+    const onField = (id: string) => (stats?.get(id)?.gp ?? 0) > 0
     const lineOf = (row: MatchupRow, id: string) =>
       liveLine(
         id,
         row.players_points?.[id] ?? 0,
-        board.scorer.points(id, currentWeek),
+        // On the field, he's playing, whatever his tag said.
+        (onField(id) ? board.scorer.ifPlays : board.scorer.points)(id, currentWeek),
         players.get(id)?.team,
         games,
         board.projections.get(id)?.[currentWeek] === null,
@@ -152,7 +155,7 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
       return { team, row, starters, bench, week, total: withRound(week, extra), extra }
     }
     return [build(selected[0]), build(selected[1])]
-  }, [board, rows, selected, league.roster_positions, byId, players, games, currentWeek, live])
+  }, [board, rows, selected, league.roster_positions, byId, players, games, currentWeek, live, stats])
 
   if (error || loadError)
     return (
@@ -410,10 +413,11 @@ function PlayerCell({
       <span className="min-w-0 flex-1">
         <span className="block break-words text-[12.5px] font-semibold sm:text-[13px]">
           {shortName(p, line.id)}
-          <InjuryTag status={p?.injury ?? null} />
+          <InjuryTag player={p} />
         </span>
         <span className="block break-words text-[10.5px] text-muted sm:text-[11px]">
           <PosText pos={pos} /> {p?.team ?? ''} <span className={statusTone}>{status && `· ${status}`}</span>
+          {!line.bye && (!g || g.state === 'pre') && <PracticeNote player={p} />}
         </span>
       </span>
       <span className={`shrink-0 ${right ? 'text-left' : 'text-right'}`}>

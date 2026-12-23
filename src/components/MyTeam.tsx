@@ -18,7 +18,7 @@ import { BoardSheet, opponentOf } from './BoardSheet'
 import { FLAG_STYLE } from './PlayerSheet'
 import { shortName } from './PlayerRow'
 import { ProjectionToggle } from './ProjectionToggle'
-import { fmt1, GradeChip, GradeStack, InjuryTag, PlayerAvatar, PosText, signed, SlotBadge, Spinner, TeamAvatar, tierColor } from './ui'
+import { fmt1, GradeChip, GradeStack, InjuryTag, PlayerAvatar, PosText, PracticeNote, signed, SlotBadge, Spinner, TeamAvatar, tierColor } from './ui'
 
 interface Props {
   league: League
@@ -442,13 +442,14 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
         <span className="min-w-0">
           <span className="block break-words text-[13.5px] font-semibold">
             {shortName(p, id)}
-            <InjuryTag status={p?.injury ?? null} />
+            <InjuryTag player={p} />
           </span>
           <span className="block break-words text-[11px] text-muted">
             <PosText pos={pos} /> {p?.team ?? 'FA'}
             {opp && <span className="text-faint"> · {opp === 'BYE' ? 'bye' : opp}</span>}
             {when && <span className={lv?.state === 'live' ? 'font-semibold text-up' : 'text-faint'}> · {when}</span>}
             {odds !== null && <span className="font-semibold text-warn"> · {pctOf(odds)} to play</span>}
+            {w === currentWeek && actual === undefined && (!lv || lv.state === 'pre') && <PracticeNote player={p} />}
           </span>
         </span>
         <span className="md:hidden">{r && <GradeStack pos={r.pos} grade={r.grade} shade={r.shade} posRank={r.posRank} />}</span>
@@ -871,7 +872,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
                   <span className="min-w-0 flex-1 space-y-0.5">
                     <span className="flex items-center gap-1.5">
                       <span className="text-[13.5px] font-semibold">{shortName(p, pick.id)}</span>
-                      <InjuryTag status={p?.injury ?? null} />
+                      <InjuryTag player={p} />
                       {r && <GradeChip pos={r.pos} grade={r.grade} compact />}
                     </span>
                     <span className="block text-[11px] text-muted">
@@ -1050,7 +1051,7 @@ function IrRow({ id, players, onOpen, children }: { id: string; players: Map<str
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-center gap-x-1.5 text-[13px] font-semibold">
           {shortName(p, id)}
-          <InjuryTag status={p?.injury ?? null} />
+          <InjuryTag player={p} />
           <span className="text-[11px] font-normal text-muted">
             <PosText pos={p?.pos ?? '?'} /> {p?.team ?? 'FA'}
             {p?.bodyPart && <> · {p.bodyPart}</>}

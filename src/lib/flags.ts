@@ -1,3 +1,4 @@
+import { sleeperPractice } from '../../shared/whoPlays'
 import type { PointsFn } from './scoring'
 import type { Player, PlayerProjections } from './types'
 
@@ -21,6 +22,9 @@ const INJURY: Record<string, { level: FlagLevel; label: string }> = {
   DNR: { level: 'danger', label: 'Did not report' },
   COV: { level: 'danger', label: 'COVID list' },
 }
+
+/** His designation for this week's game, from whichever source says worst. */
+export const tagOf = (p: Player | undefined): string | null => (p?.week ? p.week.status : p?.injury) ?? null
 
 const RANK: Record<FlagLevel, number> = { danger: 0, warn: 1, info: 2 }
 const NEWS_WINDOW_MS = 3 * 24 * 3600 * 1000
@@ -46,18 +50,26 @@ export function playerFlags(
 
   if (!p.team && p.pos !== 'DEF') flags.push({ level: 'danger', label: 'Not on an NFL team', detail: 'Released or unsigned' })
 
-  const inj = p.injury ? INJURY[p.injury] ?? { level: 'warn' as const, label: p.injury } : null
+  const tag = tagOf(p)
+  const inj = tag ? INJURY[tag] ?? { level: 'warn' as const, label: tag } : null
   if (inj) {
-    const detail = [p.bodyPart, p.injuryNotes, since(p.injuryStart)].filter(Boolean).join(' · ')
+    const lag = p.week?.fromReport ? (p.injury ? `Sleeper still says ${p.injury}` : 'not tagged on Sleeper yet') : null
+    const detail = [p.bodyPart, p.injuryNotes, since(p.injuryStart), lag].filter(Boolean).join(' · ')
     flags.push({ ...inj, detail: detail || undefined })
   } else if (p.status && p.status !== 'Active' && p.team && p.pos !== 'DEF') {
     // Roster status without an injury tag: practice squad, inactive, etc.
     flags.push({ level: 'warn', label: p.status })
   }
 
-  const prac = (p.practice ?? '').toLowerCase()
-  if (/did not|dnp|^out/.test(prac)) flags.push({ level: 'warn', label: 'Did not practice', detail: p.practiceNote ?? undefined })
-  else if (/limited/.test(prac)) flags.push({ level: 'info', label: 'Limited in practice', detail: p.practiceNote ?? undefined })
+  const prac = p.week?.practice ?? sleeperPractice(p.practice)
+  // The odds go with the practice that moved them.
+  const odds = p.week?.status === 'Questionable' ? `${Math.round(p.week.plays * 100)}% to play` : null
+  const detail = [odds, p.practiceNote].filter(Boolean).join(' · ') || undefined
+  if (p.week?.cleared) flags.push({ level: 'info', label: 'Listed without a game status', detail: odds ?? 'expected to play' })
+  // Without a tag it's a rest day as often as not.
+  else if (prac === 'none') flags.push({ level: tag ? 'warn' : 'info', label: 'Did not practice', detail })
+  else if (prac === 'limited') flags.push({ level: 'info', label: 'Limited in practice', detail })
+  else if (prac === 'full' && tag) flags.push({ level: 'info', label: 'Full practice', detail })
 
   if (opts.proj) {
     if (opts.proj[opts.currentWeek] === null) flags.push({ level: 'warn', label: `On bye in Week ${opts.currentWeek}` })
@@ -92,7 +104,7 @@ export function newsVsTag(
 ): 'cleared' | 'out' | null {
   if (!p || !latest) return null
   const text = `${latest.title} ${latest.description ?? ''}`
-  if (RULED_OUT.test(text) && !['Out', 'IR', 'PUP', 'Sus'].includes(p.injury ?? '')) return 'out'
-  if (CLEARED.test(text) && (p.injury === 'Questionable' || p.injury === 'Doubtful')) return 'cleared'
+  if (RULED_OUT.test(text) && !['Out', 'IR', 'PUP', 'Sus'].includes(tagOf(p) ?? '')) return 'out'
+  if (CLEARED.test(text) && ['Questionable', 'Doubtful'].includes(tagOf(p) ?? '')) return 'cleared'
   return null
 }

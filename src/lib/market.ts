@@ -43,10 +43,10 @@ let marketAt = 0
 let dvpAt = 0
 
 /** Lines move and props come off the board as games kick off; matchup tables only change when a week ends. */
-const MARKET_TTL = 5 * 60_000
+const MARKET_TTL = 4 * 60_000
 const DVP_TTL = 60 * 60_000
 
-async function getJson<T>(url: string): Promise<T> {
+export async function getJson<T>(url: string): Promise<T> {
   // A hung request should fail (and be retried), not spin forever.
   const r = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(20_000) })
   const ct = r.headers.get('content-type') ?? ''
@@ -54,8 +54,8 @@ async function getJson<T>(url: string): Promise<T> {
   return r.json() as Promise<T>
 }
 
-/** Books + ESPN for the priced week, and DvP tables. DvP is optional: the Blend still works without it. */
-export function loadBlendFeeds(): Promise<[MarketSnapshot, DvpSnapshot | null]> {
+/** Books + ESPN for the priced week. */
+export function loadMarket(): Promise<MarketSnapshot> {
   const now = Date.now()
   if (!market || now - marketAt > MARKET_TTL) {
     marketAt = now
@@ -67,6 +67,12 @@ export function loadBlendFeeds(): Promise<[MarketSnapshot, DvpSnapshot | null]> 
       })
     market = p
   }
+  return market
+}
+
+/** The priced week's market and the DvP tables. DvP is optional: the Blend still works without it. */
+export function loadBlendFeeds(): Promise<[MarketSnapshot, DvpSnapshot | null]> {
+  const now = Date.now()
   if (!dvp || now - dvpAt > DVP_TTL) {
     dvpAt = now
     const p: Promise<DvpSnapshot | null> = getJson<DvpSnapshot>('/api/dvp').catch(() => {
@@ -75,5 +81,5 @@ export function loadBlendFeeds(): Promise<[MarketSnapshot, DvpSnapshot | null]> 
     })
     dvp = p
   }
-  return Promise.all([market, dvp])
+  return Promise.all([loadMarket(), dvp])
 }

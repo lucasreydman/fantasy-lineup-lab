@@ -12,7 +12,8 @@ import { Spinner, TeamAvatar } from './components/ui'
 import { buildDemo, DEMO_ID } from './lib/demo'
 import { gameLabel, useLive, type LiveWeek } from './lib/live'
 import type { SharedPickups } from './lib/trade'
-import { buildTeams, getLeague, getLeagueUsers, getPlayers, getRosters, getState, leagueAvatar, scoringLabel, withLiveInjuries } from './lib/sleeper'
+import { buildTeams, getLeague, getLeagueUsers, getPlayers, getRosters, getState, leagueAvatar, scoringLabel } from './lib/sleeper'
+import { withCurrentInjuries } from './lib/reports'
 import type { ProjectionMode } from './lib/scoring'
 import type { League, LeagueUser, NflState, Player, Team } from './lib/types'
 
@@ -103,7 +104,13 @@ export default function App() {
             : Promise.all([getLeague(leagueId), getRosters(leagueId), getLeagueUsers(leagueId)]).then(
                 ([league, rosters, users]) => ({ league, rosters, users, meId: knownUser }),
               ),
-          getPlayers().then((all) => withLiveInjuries(all, state.season, weekFor(state, state.season))),
+          // The reports are worth a short wait, not a long one: the first beat below picks up a slow answer.
+          getPlayers().then((all) =>
+            Promise.race([
+              withCurrentInjuries(all, state.season, weekFor(state, state.season)),
+              new Promise<typeof all>((done) => setTimeout(() => done(all), 6_000)),
+            ]),
+          ),
         ])
         const teams = buildTeams(rosters, users)
         if (teams.length < 2) throw new Error('This league needs at least two rosters.')
@@ -146,10 +153,11 @@ export default function App() {
   }, [state, open, loaded])
 
   // ── keeping it current ────────────────────────────────────────────────────
-  // Three beats while a league is open: the week in progress (scores and game clocks,
+  // Four beats while a league is open: the week in progress (scores and game clocks,
   // every 30 seconds with a game on), the rosters and lineups set in Sleeper (every
-  // minute with a game on, otherwise every five), and the slow feeds (projections,
-  // sportsbook lines, injury tags, the NFL week itself) every ten minutes.
+  // minute with a game on, otherwise every five), who's hurt (Sleeper's tags and the
+  // practice reports) every three, and the slow feeds (projections, sportsbook lines,
+  // the NFL week itself) every five.
   const leagueId = loaded?.league.league_id ?? null
   const liveSeason = loaded && state && loaded.league.season === state.season && state.season_type === 'regular' ? state.season : null
   const live = useLive(liveSeason, loaded?.currentWeek ?? 1)
@@ -202,14 +210,35 @@ export default function App() {
     }
   }, [leagueId, anyLive])
 
-  const playersNow = loaded?.players
   const weekNow = loaded?.currentWeek
+  const playersRef = useRef<Map<string, Player> | null>(null)
   useEffect(() => {
-    if (!refresh || !playersNow || !liveSeason || !weekNow) return
+    playersRef.current = loaded?.players ?? null
+  }, [loaded])
+  useEffect(() => {
+    if (!leagueId || !liveSeason || !weekNow) return
     let on = true
-    withLiveInjuries(playersNow, liveSeason, weekNow).then(
-      (players) => on && players !== playersNow && setLoaded((cur) => (cur && cur.players === playersNow ? { ...cur, players } : cur)),
-    )
+    let last = 0
+    const pull = async () => {
+      const players = playersRef.current
+      if (!players || document.hidden || Date.now() - last < INJURY_BEAT - 5_000) return
+      last = Date.now()
+      const next = await withCurrentInjuries(players, liveSeason, weekNow)
+      if (on && next !== players) setLoaded((cur) => (cur && cur.players === players ? { ...cur, players: next } : cur))
+    }
+    void pull()
+    const timer = window.setInterval(pull, 60_000)
+    document.addEventListener('visibilitychange', pull)
+    return () => {
+      on = false
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', pull)
+    }
+  }, [leagueId, liveSeason, weekNow])
+
+  useEffect(() => {
+    if (!refresh || !liveSeason || !weekNow) return
+    let on = true
     getState().then(
       (next) =>
         on && setState((cur) => (cur && cur.week === next.week && cur.season === next.season && cur.season_type === next.season_type ? cur : next)),
@@ -472,8 +501,10 @@ export default function App() {
   )
 }
 
-/** Projections, sportsbook lines and injury tags are fetched again this often. */
-const SLOW_BEAT = 10 * 60_000
+/** Projections and sportsbook lines are fetched again this often. */
+const SLOW_BEAT = 5 * 60_000
+/** Injury tags and practice reports, this often. */
+const INJURY_BEAT = 3 * 60_000
 
 /** In the header: the game that's on right now, or that the week's scores are all in. */
 function LiveNote({ live }: { live: LiveWeek | null }) {

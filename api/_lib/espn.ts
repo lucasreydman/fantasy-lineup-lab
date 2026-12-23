@@ -58,6 +58,7 @@ interface KonaResp {
       fullName: string
       proTeamId: number
       defaultPositionId: number
+      injuryStatus?: string
       stats?: { statSourceId: number; scoringPeriodId: number; seasonId: number; stats: Record<string, number> }[]
     }
   }[]
@@ -81,14 +82,16 @@ export async function fetchEspnProjections(season: string, week: number): Promis
   for (const { player } of data.players ?? []) {
     // statSourceId 1 = projection
     const wk = player.stats?.find((s) => s.statSourceId === 1 && s.scoringPeriodId === week && String(s.seasonId) === season)
-    if (!wk) continue
     const stats: Record<string, number> = {}
-    for (const [id, v] of Object.entries(wk.stats)) {
+    for (const [id, v] of Object.entries(wk?.stats ?? {})) {
       const key = STAT[id]
       if (key && typeof v === 'number' && v) stats[key] = Math.round(v * 100) / 100
     }
-    if (!Object.keys(stats).length) continue
-    out.push({ espnId: player.id, name: player.fullName, team: PRO_TEAM[player.proTeamId] ?? null, pos: POS[player.defaultPositionId] ?? null, stats })
+    // A player ESPN lists with no projection is kept: that's an opinion too (see blendPlayer).
+    out.push({
+      espnId: player.id, name: player.fullName, team: PRO_TEAM[player.proTeamId] ?? null, pos: POS[player.defaultPositionId] ?? null,
+      stats, status: player.injuryStatus ?? null,
+    })
   }
   return out
 }
