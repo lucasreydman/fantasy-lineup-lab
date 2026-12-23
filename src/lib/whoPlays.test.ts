@@ -123,7 +123,10 @@ describe('the odds', () => {
   })
   it('settles the rest by status', () => {
     expect([playChance(null, 'WR', null, null), playChance('Out', 'WR', null, null), playChance('Doubtful', 'WR', null, null)]).toEqual([1, 0, 0.02])
-    expect(q('none', { cleared: true })).toBe(0.98)
+  })
+  it('clears a player left without a designation, unless he did not practice', () => {
+    expect([q('full', { cleared: true }), q('limited', { cleared: true }), q(null, { cleared: true })]).toEqual([0.98, 0.98, 0.98])
+    expect([q('none', { cleared: true }), q('none', { cleared: true, concussion: true }, 'QB')]).toEqual([0.43, 0.43])
   })
   it('counts a worse status from elsewhere unless a book is pricing him', () => {
     expect(gameStatus('Questionable', 'Out', null, false)).toEqual({ status: 'Out', fromReport: true })

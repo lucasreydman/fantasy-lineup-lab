@@ -141,7 +141,7 @@ export function InjuryTag({ player }: { player: Player | undefined }) {
 export function PracticeNote({ player }: { player: Player | undefined }) {
   const w = player?.week
   if (!w || w.status !== 'Questionable') return null
-  const said = w.cleared ? 'no game status' : w.practice ? { none: 'didn’t practice', limited: 'limited practice', full: 'full practice' }[w.practice] : null
+  const said = w.cleared && w.practice !== 'none' ? 'no game status' : w.practice ? { none: 'didn’t practice', limited: 'limited practice', full: 'full practice' }[w.practice] : null
   const tone = w.plays >= 0.85 ? 'text-up' : w.plays > 0.5 ? 'text-warn' : 'text-down'
   return (
     <span className={`font-semibold ${tone}`}>
