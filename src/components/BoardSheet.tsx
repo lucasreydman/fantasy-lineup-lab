@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { playerFlags } from '../lib/flags'
 import type { Player, PlayerProjections } from '../lib/types'
 import type { LeagueBoard } from '../lib/useProjections'
@@ -12,7 +12,7 @@ export function opponentOf(proj: PlayerProjections | undefined, week: number): s
 
 /** The player card, fed from a league-wide board (My team, Player rankings). */
 export function BoardSheet({
-  id, board, players, currentWeek, rosWeeks, tradeLink, onClose,
+  id, board, players, currentWeek, rosWeeks, tradeLink, note, onClose,
 }: {
   id: string
   board: LeagueBoard
@@ -20,6 +20,8 @@ export function BoardSheet({
   currentWeek: number
   rosWeeks: number[]
   tradeLink?: string
+  /** A line on where he stands with your team. */
+  note?: ReactNode
   onClose: () => void
 }) {
   const proj = board.projections.get(id)
@@ -39,6 +41,7 @@ export function BoardSheet({
       blend={board.scorer.detail(id, currentWeek)}
       live={board.scorer.live(id)}
       tradeLink={tradeLink}
+      note={note}
       onClose={onClose}
     />
   )

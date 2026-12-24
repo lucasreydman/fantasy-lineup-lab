@@ -39,8 +39,9 @@ export function tierColor(pos: string, pts: number, bye = false): string {
   return 'var(--color-te)'
 }
 export const fmt1 = (n: number) => n.toFixed(1)
+/** Rounded to the hundredth first, so the same change reads the same however it was added up. */
 export const signed = (n: number, digits = 2) =>
-  `${n > 0.004 ? '+' : n < -0.004 ? '−' : '±'}${Math.abs(n).toFixed(digits)}`
+  `${n > 0.004 ? '+' : n < -0.004 ? '−' : '±'}${(Math.round(Math.abs(n) * 100) / 100).toFixed(digits)}`
 /** Points a move adds; a sliver still shows as one. */
 export const gainOf = (x: number) => (x > 0 && x < 0.05 ? '+<0.1' : signed(x, 1))
 export const kickLabel = (ms: number) => new Date(ms).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })

@@ -13,7 +13,8 @@ import type { SharedPickups } from '../lib/trade'
 import { BoardSheet, opponentOf } from './BoardSheet'
 import { shortName } from './PlayerRow'
 import { ProjectionToggle } from './ProjectionToggle'
-import { fmt1, GradeChip, GradeStack, InjuryTag, PlayerAvatar, posColor, PosText, PracticeNote, signed, Spinner, TeamAvatar } from './ui'
+import { Who } from './MyTeam'
+import { fmt1, gainOf, GradeChip, GradeStack, InjuryTag, PlayerAvatar, posColor, PosText, PracticeNote, signed, Spinner, TeamAvatar } from './ui'
 
 interface Props {
   league: League
@@ -180,6 +181,20 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
           ? `over Weeks ${rankWeeks[0]}–${rankWeeks[rankWeeks.length - 1]}`
           : `in Week ${rankWeeks[0]}`
   const math = new Map(rankings.positions.map((m) => [m.pos, m]))
+  /** On a free agent's card: what adding him does for you, and who makes way. */
+  const standing = (id: string) => {
+    if (!myTeam || !pickups || shared?.weeks.length === 0 || ownerOf.has(id)) return undefined
+    const pick = pickups?.find((x) => x.id === id)
+    if (!pick) return 'Free agent, and not among the pickups that help you most.'
+    const list = (ids: string[]) => ids.map((x) => <Who key={x} id={x} players={players} />)
+    return (
+      <>
+        Free agent · <span className="font-semibold text-up">{gainOf(pick.net)} pts</span> for you
+        {pick.drops.length > 0 ? <> if you drop {list(pick.drops)}</> : pick.toIr.length > 0 ? <> if you move {list(pick.toIr)} to IR</> : ', in an open roster spot'}
+        {pick.wait.length > 0 && <span className="block text-warn">Hold the drop for news on {list(pick.wait)}</span>}
+      </>
+    )
+  }
   const tradeLink = (id: string) => {
     const owner = ownerOf.get(id)
     if (!owner || !myTeam || owner.rosterId === meRosterId || !tradesOpen(league, currentWeek)) return undefined
@@ -287,6 +302,14 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
                             ))
                           : 'open roster spot'}
                       </span>
+                      {pick.wait.length > 0 && (
+                        <span className="flex flex-wrap items-center gap-x-1 text-[11.5px] text-warn">
+                          Hold the drop for news on
+                          {pick.wait.map((id) => (
+                            <Who key={id} id={id} players={players} tone="text-warn" />
+                          ))}
+                        </span>
+                      )}
                     </span>
                   </button>
                 )
@@ -372,7 +395,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
       )}
 
       {card && (
-        <BoardSheet id={card} board={board} players={players} currentWeek={currentWeek} rosWeeks={rosWeeks} tradeLink={tradeLink(card)} onClose={closeCard} />
+        <BoardSheet id={card} board={board} players={players} currentWeek={currentWeek} rosWeeks={rosWeeks} tradeLink={tradeLink(card)} note={standing(card)} onClose={closeCard} />
       )}
     </div>
   )

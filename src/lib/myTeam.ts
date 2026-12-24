@@ -312,5 +312,5 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
 
 export type Todo = ReturnType<typeof teamNow>['todo']
 
-/** The first kickoff anything on the list has to beat (ms). Keeping a starter in for a plan asks for nothing yet. */
-export const firstLock = (todo: Pick<Todo, 'moves' | 'addBy'>) => firstOf([...todo.moves.flatMap((m) => (m.step || m.swap ? [m.by] : [])), todo.addBy])
+/** The first kickoff anything on the list has to beat (ms). */
+export const firstLock = (todo: Pick<Todo, 'moves' | 'addBy'>) => firstOf([...todo.moves.map((m) => m.by), todo.addBy])

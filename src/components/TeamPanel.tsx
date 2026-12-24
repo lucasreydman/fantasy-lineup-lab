@@ -164,7 +164,7 @@ export function TeamPanel(props: Props) {
               <span className="mx-1 text-faint">→</span>
               {fmt(wr.after.total)}
             </div>
-            <Delta value={wr.after.total - wr.before.total} className="text-[12px]" />
+            <Delta value={wr.after.total - wr.before.total} className="text-[12px]" digits={1} />
           </div>
         )}
       </header>

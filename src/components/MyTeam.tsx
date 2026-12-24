@@ -204,9 +204,9 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       weighted: mine.weighted,
       anyway: mine.anyway,
       note: mine.note,
-      list: mine.pickups.map((x) => ({ id: x.id, net: x.net, drops: x.drops, toIr: x.toIr })),
+      list: mine.pickups.map((x) => ({ id: x.id, net: x.net, drops: x.drops, toIr: x.toIr, wait: [...new Set(x.drops.flatMap((id) => cutRisk(id, mine.liveWeeks[0]).map((p) => p.id)))] })),
     })
-  }, [mine, onMyPickups, team.rosterId, meRosterId, league.league_id])
+  }, [mine, cutRisk, onMyPickups, team.rosterId, meRosterId, league.league_id])
 
   if (error)
     return (
@@ -326,6 +326,8 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
   const nextLock = firstLock(todo)
   // Who the projection counts that a plan has on the bench until it's known.
   const instead = mine.lineup.slots.flatMap((s) => (s.playerId && mine.bench.includes(s.playerId) ? [s.playerId] : []))
+  /** The total of the lineup listed below, which a plan can leave short of the projection. */
+  const shownTotal = instead.length ? mine.shown.reduce((sum, s) => sum + s.points, 0) : mine.lineup.total
   const swapsLeft = todo.moves.flatMap((m) => (m.swap ? [m.swap] : []))
   /** When a step has to be done by, marked when it's the first to lock. */
   const lockNote = (by: number | null) =>
@@ -362,13 +364,13 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
           {pick.weeks.length > 0 ? (
             pick.weeks.slice(0, 3).map((x) => (
               <span key={x.week} className="tabular block text-[11.5px] text-ink/90">
-                <span className="text-muted">W{x.week}</span> starts{' '}
+                <span className="text-muted">W{x.week}</span>{' '}
                 {x.over ? (
                   <>
-                    over <Who id={x.over} players={players} /> · {fmt1(x.proj)} vs {fmt1(x.overProj)}
+                    {x.overProj > x.proj + 0.05 ? 'fills in for' : 'starts over'} <Who id={x.over} players={players} /> · {fmt1(x.proj)} vs {fmt1(x.overProj)}
                   </>
                 ) : (
-                  <>in an empty slot · {fmt1(x.proj)} proj</>
+                  <>starts in an empty slot · {fmt1(x.proj)} proj</>
                 )}
               </span>
             ))
@@ -471,7 +473,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
             )}
           </>
         }
-        note={x ? lockNote(by) : <span className="text-muted">by {kickLabel(plan!.by)}</span>}
+        note={lockNote(by)}
       >
         {x ? 'Start' : 'Keep'} <Who id={id} players={players} onOpen={setCard} />
         {!x && ' in'}
@@ -685,7 +687,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
                     : 'Loading the matchup…'
                 : game?.over
                   ? `${fmt1(us.total.actual)} to ${fmt1(them.total.actual)}`
-                  : `${us.total.actual || them.total.actual ? `${fmt1(us.total.actual)} to ${fmt1(them.total.actual)} now · ` : ''}${fmt1(us.total.live)} to ${fmt1(them.total.live)} ${bestBall ? 'on pace' : 'as set'}${best ? ` · ${best}` : ''} →`
+                  : `${us.total.actual || them.total.actual ? `${fmt1(us.total.actual)} to ${fmt1(them.total.actual)} now · ` : ''}${fmt1(us.total.live)} to ${fmt1(them.total.live)} ${bestBall ? 'on pace' : 'as set'}${week.roundWeeks.length > 1 ? ', over two weeks' : ''}${best ? ` · ${best}` : ''} →`
             }
             tone={game ? (game.win >= 0.55 ? 'text-up' : game.win <= 0.45 ? 'text-te' : 'text-ink') : 'text-muted'}
             onClick={game ? () => onNavigate('matchup') : undefined}
@@ -705,7 +707,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
               !other ? (
                 <span className="tabular text-[15px] font-bold">
                   {mine.now.started && !weekDone && <span className="mr-2 text-[11.5px] font-medium text-muted">{fmt1(mine.now.scored)} so far ·</span>}
-                  {fmt1(mine.lineup.total)}
+                  {fmt1(shownTotal)}
                 </span>
               ) : other.kind === 'future' ? (
                 <span className="tabular text-[15px] font-bold">
@@ -724,14 +726,14 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
             )}
             {instead.length > 0 && (
               <p className="border-b border-line/60 px-4 py-2 text-[11.5px] text-faint">
-                With the plan above. The total leaves the plan out and starts{' '}
+                With the plan above. If you had to settle it now, {fmt1(mine.lineup.total)} with{' '}
                 {instead.map((id, i) => (
                   <span key={id}>
                     {i > 0 && ', '}
                     <Who id={id} players={players} />
                   </span>
-                ))}
-                .
+                ))}{' '}
+                in, which is the projection at the top.
               </p>
             )}
             {mine.shown.map((s, i) =>

@@ -25,7 +25,7 @@ describe('a league in one line', () => {
   it('gives a starter to wait on only when there is nothing to do now', () => {
     const plan = { id: 'q', slot: 'QB', backup: 'late', shifts: [], odds: 0.5, gain: 4, sitsNow: false, by: 50 }
     expect(lineOf({ ...todo, moves: [{ by: 50, plan }] }, false)).toMatchObject({ first: ['Keep', { id: 'q' }, "in; if he's out,", { id: 'late' }], count: 1, gain: 0, lock: 50 })
-    expect(lineOf({ ...todo, moves: [{ by: 50, plan }, { by: 200, swap: swap() }] }, false)).toMatchObject({ first: ['Start', { id: 'a' }, 'over', { id: 'b' }], lock: 200 })
+    expect(lineOf({ ...todo, moves: [{ by: 50, plan }, { by: 200, swap: swap() }] }, false)).toMatchObject({ first: ['Start', { id: 'a' }, 'over', { id: 'b' }], lock: 50 })
   })
 
   it('puts roster moves in words', () => {

@@ -69,7 +69,7 @@ export function lineOf(
     gain: onlyAdd ? add.net : todo.gain,
     expected: onlyAdd && weighted,
     tossUp: swaps.length > 0 && swaps.every((x) => x.tossUp),
-    lock: firstLock(todo) ?? wait?.by ?? null,
+    lock: firstLock(todo),
   }
 }
 

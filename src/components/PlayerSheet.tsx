@@ -67,11 +67,13 @@ interface Props {
   actions?: RowAction[]
   /** Opens the trade lab with him coming to you: another team's player, while trades are open. */
   tradeLink?: string
+  /** A line on where he stands with your team. */
+  note?: ReactNode
   onClose: () => void
 }
 
 /** A player's card: what's wrong (if anything), this week's projection, the latest news, and what you can do. */
-export function PlayerSheet({ id, player, flags, week, opponent, points, blend, live, actions = [], tradeLink, onClose }: Props) {
+export function PlayerSheet({ id, player, flags, week, opponent, points, blend, live, actions = [], tradeLink, note, onClose }: Props) {
   const playing = live && live.state !== 'pre' ? live : null
   const [news, setNews] = useState<NewsItem[] | null>(null)
   const [newsError, setNewsError] = useState(false)
@@ -144,6 +146,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
         </div>
 
         <div tabIndex={0} className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4 focus-visible:-outline-offset-2">
+          {note && <div className="rounded-2xl bg-panel-2 px-3.5 py-2.5 text-[13px] leading-6">{note}</div>}
           {flags.length > 0 && (
             <Block title="Status">
               <div className="space-y-2">

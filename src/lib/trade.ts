@@ -443,5 +443,6 @@ export interface SharedPickups {
   anyway: TeamEval['anyway'] | null
   /** What to know before acting on the drops. */
   note: string
-  list: { id: string; net: number; drops: string[]; toIr: string[] }[]
+  /** `wait`: hurt players ahead of the one he'd drop, whose status is worth knowing before the cut. */
+  list: { id: string; net: number; drops: string[]; toIr: string[]; wait: string[] }[]
 }
