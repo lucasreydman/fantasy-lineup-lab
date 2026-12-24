@@ -20,7 +20,7 @@ const PAGES: { name: string; body: ReactNode }[] = [
     name: 'Power rankings',
     body: "Every team, from strongest to weakest. The rest of the season is played out thousands of times to give each team's chance of making the playoffs and winning the title. A chopped league has no playoffs, so there it only ranks the teams.",
   },
-  { name: 'Trade history', body: 'Every trade in your league this season, judged twice: on the day it was made, and as it stands now. Trades with draft picks are listed but not judged.' },
+  { name: 'Trade history', body: 'Every trade in your league this season, judged twice: on the day it was made, and as it stands now. In a dynasty league that covers draft picks too, back to the first season.' },
 ]
 
 type Term = { word: ReactNode; body: ReactNode }

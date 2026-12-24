@@ -106,6 +106,12 @@ export default defineConfig({
             options: { cacheName: 'lineuplab-live', networkTimeoutSeconds: 8, expiration: { maxEntries: 20, maxAgeSeconds: 86400 } },
           },
           {
+            // What players were worth in dynasty leagues on past days: never changes, and there can be a hundred of them.
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname === '/api/dynasty' && url.searchParams.has('day'),
+            handler: 'CacheFirst',
+            options: { cacheName: 'lineuplab-dynasty', expiration: { maxEntries: 200, maxAgeSeconds: 30 * 86400, purgeOnQuotaError: true } },
+          },
+          {
             // Our market feeds: fresh when online, last good copy when not. Not the player list: the app keeps its own copy.
             urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/api/') && url.pathname !== '/api/players',
             handler: 'NetworkFirst',

@@ -54,7 +54,7 @@ export function tourSteps({ name, chopped, bestBall }: TourLeague): TourStep[] {
       title: 'Where every team stands',
       body: `The rest of the season, played out thousands of times. ${chopped ? 'It shows who has the strongest team left.' : 'It shows who has the best team, and everyone\'s chance of winning the title.'}`,
     },
-    { view: 'history', target: 'history', title: 'Who won each trade', body: 'Every trade in your league, judged on the day it was made and again on how it looks now. Trades with draft picks are listed but not judged.' },
+    { view: 'history', target: 'history', title: 'Who won each trade', body: 'Every trade in your league, judged on the day it was made and again on how it looks now. In a dynasty league, draft picks count too.' },
     { title: "You're all set", body: 'Not sure what a word or number means? Tap the ? at the top. It explains everything in plain words.' },
   ]
 }
