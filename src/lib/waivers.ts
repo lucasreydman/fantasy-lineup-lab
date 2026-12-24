@@ -8,17 +8,22 @@ const OFFENSE = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF']
 
 let weekPool: { key: string; rows: Promise<{ player_id: string; stats: Record<string, number> }[]> } | null = null
 
-/** One bulk call: every projected player for a week (used only to shortlist free agents). */
+/** One bulk call: every projected player for a week (used only to shortlist free agents). A failure is thrown and not kept, so the next ask tries again. */
 function weekProjections(season: string, week: number) {
   const key = `${season}:${week}`
   if (weekPool?.key !== key) {
     const pos = OFFENSE.map((p) => `position[]=${p}`).join('&')
-    weekPool = {
+    const pool = {
       key,
-      rows: fetch(`https://api.sleeper.app/projections/nfl/${season}/${week}?season_type=regular&${pos}`)
-        .then((r) => (r.ok ? r.json() : []))
-        .catch(() => []),
+      rows: fetch(`https://api.sleeper.app/projections/nfl/${season}/${week}?season_type=regular&${pos}`).then((r) => {
+        if (!r.ok) throw new Error(`Sleeper ${r.status}`)
+        return r.json()
+      }),
     }
+    weekPool = pool
+    pool.rows.catch(() => {
+      if (weekPool === pool) weekPool = null
+    })
   }
   return weekPool.rows
 }

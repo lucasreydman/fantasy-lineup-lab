@@ -102,6 +102,8 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
   useEffect(() => {
     if (!refresh) return
     let on = true
+    // A free agent scan that came back empty (the request failed) is tried again.
+    setFreeAgents((cur) => (cur?.length ? cur : null))
     getProjectionsFor([...known.current.keys()], league.season).then((got) => on && setProjections((cur) => new Map([...cur, ...got])))
     return () => {
       on = false

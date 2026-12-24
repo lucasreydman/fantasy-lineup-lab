@@ -1,12 +1,13 @@
 import type { Player } from './types'
 import { makeScorer, type PointsFn } from './scoring'
 import { injuryStart, missedGames, outlook, stepAvailability, withAvailability } from './availability'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { playoffWeeks, tradesOpen } from './season'
 import { optimizeLineup, rosterLimit } from './lineup'
 import { scoreStats } from './scoring'
 import { emptyPlan, evaluateTeam, moveTags, planPickups, type EvalContext, type TeamEnv, type TeamPlan } from './trade'
 import type { Team } from './types'
+import { freeAgentShortlist } from './waivers'
 
 const p = (id: string, pos: string, points: number) => ({ id, positions: [pos], points })
 
@@ -271,6 +272,22 @@ describe('swaps at a full position', () => {
   it('looks past this week: a defense who is better now and on bye next week loses', () => {
     expect(planPickups(team, ['d3'], env())).toEqual([])
     expect(planPickups(team, ['d3'], env(ctx({ weeks: [16] })))[0].net).toBe(2)
+  })
+})
+
+describe('freeAgentShortlist', () => {
+  it('asks again after a failed request instead of keeping an empty wire', async () => {
+    const players = new Map([['fa', { id: 'fa', pos: 'RB', team: 'TB', injury: null } as Player]])
+    const ask = () => freeAgentShortlist('2026', 16, new Set(), players, ['RB'], { rush_yd: 0.1 })
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    fetch.mockResolvedValueOnce({ ok: false, status: 503 })
+    await expect(ask()).rejects.toThrow('503')
+    fetch.mockResolvedValue({ ok: true, json: async () => [{ player_id: 'fa', stats: { rush_yd: 50 } }] })
+    expect(await ask()).toEqual(['fa'])
+    await ask()
+    expect(fetch).toHaveBeenCalledTimes(2)
+    vi.unstubAllGlobals()
   })
 })
 
