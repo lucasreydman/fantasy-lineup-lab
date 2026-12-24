@@ -402,6 +402,8 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
     }),
   ]
 
+  const turnaround = cards.find((c) => c.id === 'flip')?.lead
+
   return (
     <div className="space-y-5">
       <div>
@@ -430,7 +432,11 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
         </p>
       </Fold>
 
-      <Fold title="Ranked lists" note={`Biggest wins, fleeces, turnarounds, busts and more${filter === 'all' ? '' : ` · ${nameOf(filter)}'s deals`}`}>
+      <Fold
+        title="Ranked lists"
+        note={`Biggest wins, fleeces, turnarounds, busts and more${filter === 'all' ? '' : ` · ${nameOf(filter)}'s deals`}`}
+        answer={turnaround && `Biggest turnaround: ${turnaround.who}, ${turnaround.value}`}
+      >
         {/* Nine rankings: three rows of three, or pairs on a phone with the last one full width. */}
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
           {cards.map((c, i) => (
