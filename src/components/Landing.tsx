@@ -9,7 +9,7 @@ import { inAppBrowser, InstallSteps, OpenElsewhere, useInstall } from './Install
 import { LogoMark } from './LogoMark'
 
 interface Props {
-  /** Carry on in the browser: the sign-in page. */
+  /** Carry on in the browser: your last league, or the sign-in page. */
   onBrowser: () => void
   onDemo: () => void
   onGuide: () => void
@@ -19,7 +19,7 @@ const line = (i: number) => ({ '--i': i }) as CSSProperties
 
 /**
  * What someone sees who opens the site on a phone: what it does, in real pictures of the demo league, and how to put it
- * on the home screen, where it works best. Not in the installed app, not on a computer, and not once you've signed in.
+ * on the home screen, where it works best. Not in the installed app, not on a computer, and not once you've chosen the browser.
  */
 export function Landing({ onBrowser, onDemo, onGuide }: Props) {
   const install = useInstall()
@@ -100,7 +100,7 @@ export function Landing({ onBrowser, onDemo, onGuide }: Props) {
         className={`fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] transition-transform duration-300 ${bar ? '' : 'translate-y-full'}`}
       >
         <div className="mx-auto grid max-w-xl grid-cols-2 gap-2.5">
-          <Other onClick={onBrowser}>Sign in here</Other>
+          <Other onClick={onBrowser}>Use browser</Other>
           <Main onClick={get}>Get the app</Main>
         </div>
       </div>
