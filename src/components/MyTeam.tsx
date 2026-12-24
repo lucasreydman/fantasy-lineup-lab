@@ -701,7 +701,7 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
             wide
             label={`Week ${currentWeek}`}
             value={status.kind === 'bye' ? 'Bye' : status.kind === 'finished' ? statusText.pill : 'Out'}
-            note={status.kind === 'bye' ? `Next: ${statusText.detail}` : status.kind === 'missed' ? 'Missed the playoffs · season over' : statusText.detail}
+            note={status.kind === 'bye' ? `Next: ${statusText.detail}` : status.kind === 'missed' ? `Missed the playoffs · ${status.next ? `next: ${status.next}` : 'season over'}` : statusText.detail}
             tone={status.kind === 'bye' ? 'text-teal' : status.kind === 'finished' && status.place === 1 ? 'text-warn' : 'text-muted'}
             onClick={() => onNavigate('matchup')}
           />

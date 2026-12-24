@@ -20,9 +20,10 @@ export type SeasonStatus =
   /** Through to a later round without playing this week. */
   | { kind: 'bye'; label: string; nextWeek: number | null; opponent: number | null; feeder: number | null }
   /** Knocked out of the playoffs, no game this week. */
-  | { kind: 'eliminated'; label: string }
+  /** `next`: a later game that's already his, e.g. for 5th place after a week off. */
+  | { kind: 'eliminated'; label: string; next?: string }
   /** Not in the playoff field (and no consolation game this week). */
-  | { kind: 'missed' }
+  | { kind: 'missed'; next?: string }
   /** The bracket is done. `place` when the winners bracket settled it. */
   | { kind: 'finished'; place: number | null }
 
@@ -157,11 +158,18 @@ export function seasonStatus(rosterId: number, brackets: Brackets, settings: Rec
       feeder: other == null ? feederOf(from) : null,
     }
   }
+  // Out of the title race, with nothing on this week, but a game for a place still to come.
+  const nextIn = (list: BracketMatch[], byM: Map<number, BracketMatch>) =>
+    [...list].sort((x, y) => x.r - y.r).find((m) => m.r > R && sidesOf(m, byM).includes(rosterId))
+  const w2 = nextIn(winners, byW)
+  const l2 = w2 ? undefined : nextIn(losers, byL)
+  const at = (w2 ?? l2) && playoffRounds(settings)[(w2 ?? l2)!.r - 1]?.[0]
+  const next = at ? { next: `${w2 ? matchName(w2, winners) : 'Consolation game'} in Week ${at}` } : {}
   if (inWinners) {
     const lost = title.find((m) => m.l === rosterId)
-    return { kind: 'eliminated', label: lost ? `Out in the ${roundName(lost.r, total).toLowerCase()}` : 'Out of the playoffs' }
+    return { kind: 'eliminated', label: lost ? `Out in the ${roundName(lost.r, total).toLowerCase()}` : 'Out of the playoffs', ...next }
   }
-  return { kind: 'missed' }
+  return { kind: 'missed', ...next }
 }
 
 export type StatusTone = 'up' | 'teal' | 'warn' | 'down' | 'muted'
@@ -193,9 +201,9 @@ export function describeStatus(
       return { pill: 'Bye', tone: 'teal', detail: `${s.label}${s.nextWeek ? ` in Week ${s.nextWeek}` : ''}${vs}` }
     }
     case 'eliminated':
-      return { pill: 'Eliminated', tone: 'down', detail: `${s.label}. Season over.` }
+      return { pill: 'Eliminated', tone: 'down', detail: `${s.label}. ${s.next ? `Next: ${s.next}` : 'Season over'}.` }
     case 'missed':
-      return { pill: 'Missed playoffs', tone: 'muted', detail: 'Season over' }
+      return { pill: 'Missed playoffs', tone: 'muted', detail: s.next ? `Next: ${s.next}` : 'Season over' }
     case 'finished':
       return s.place === 1
         ? { pill: 'Champion', tone: 'warn', detail: 'Won the league' }
