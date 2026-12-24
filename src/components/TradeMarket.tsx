@@ -1,5 +1,6 @@
 import type { TraderLine } from '../lib/history'
 import type { Team } from '../lib/types'
+import { Fold } from './Fold'
 import { signed, TeamAvatar } from './ui'
 
 /**
@@ -60,7 +61,7 @@ export function TradeMarket({
 }: {
   board: TraderLine[]
   teams: Map<number, Team>
-  meRosterId: number
+  meRosterId: number | null
   /** The manager the trade list is filtered to, if any. */
   active: number | null
   onPick: (rosterId: number | null) => void
@@ -69,13 +70,15 @@ export function TradeMarket({
   const max = Math.max(10, ...board.flatMap((b) => [b.nowNet, b.thenNet, b.read, b.injury].map(Math.abs)))
   const nameOf = (id: number) => teams.get(id)?.name ?? `Team ${id}`
 
+  const mine = board.findIndex((b) => b.rosterId === meRosterId)
+
   return (
-    <section className="rounded-2xl bg-panel p-4 ring-1 ring-line">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 className="text-[15px] font-bold tracking-tight">Who's won the trade market</h3>
-        <span className="text-[11.5px] text-muted">Points above replacement, all of a manager's deals added up</span>
-      </div>
-      <p className="mt-1 text-[12px] leading-relaxed text-muted">
+    <Fold
+      title="Who has gained the most from trades?"
+      note="All of a manager's deals added up, good and bad luck included"
+      answer={board.length > 0 && <>1. {nameOf(board[0].rosterId)}{mine > 0 && <span className="text-teal"> · You're {mine + 1} of {board.length}</span>}</>}
+    >
+      <p className="text-[12px] leading-relaxed text-muted">
         <span className="hidden sm:inline">Bars to the right are points gained, to the left points lost, all on one scale. </span>
         <span className="font-semibold text-ink">Result = Deal + Read + Luck.</span> Tap a manager to see only their trades.
       </p>
@@ -150,6 +153,6 @@ export function TradeMarket({
           </dd>
         </div>
       </dl>
-    </section>
+    </Fold>
   )
 }

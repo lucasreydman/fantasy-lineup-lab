@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import {
   fallbackFaabRate, faabRate, firstUnplayed, firstWeek, gradeTrade, KIND_LABEL, replacementByPosition, seasonStartFrom, splitReversed,
   stillToCome, traderBoard, traderRankings,
@@ -15,6 +15,7 @@ import {
 } from '../lib/sleeper'
 import type { League, Player, Team } from '../lib/types'
 import { availabilityOn, getAbsences } from '../lib/useProjections'
+import { Fold } from './Fold'
 import { shortName } from './PlayerRow'
 import { TradeMarket } from './TradeMarket'
 import { TraderRankings } from './TraderRankings'
@@ -29,7 +30,7 @@ interface Props {
   currentWeek: number
   /** First day of Week 1 (YYYY-MM-DD), when Sleeper gave it. */
   seasonStart?: string
-  meRosterId: number
+  meRosterId: number | null
   /** The week in progress: game states and stat lines so far. */
   live?: LiveWeek | null
   /** Changes when the slow feeds (projections, new trades) should be fetched again. */
@@ -106,6 +107,8 @@ const KIND_COLOR: Record<TradeKind, string> = {
   ungraded: 'var(--color-muted)',
 }
 
+/** Trades shown at a time. */
+const PAGE = 10
 const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
 const SIDE_COLOR = ['var(--color-teal)', 'var(--color-wr)', 'var(--color-te)', 'var(--color-k)']
 const dateFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
@@ -125,6 +128,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
   const [filter, setFilter] = useState<number | 'all'>('all')
   const [lensId, setLensId] = useState<LensId>('new')
   const [focus, setFocus] = useState<string | null>(null)
+  const [limit, setLimit] = useState(PAGE)
 
   // The league's last week, and not a week more: once the season is past it (Week 18, the
   // NFL playoffs) every week it covers has been played and nothing is left to project.
@@ -314,9 +318,14 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
 
   const onTeam = (t: TradeEval) => filter === 'all' || t.sides.some((s) => s.rosterId === filter)
   const ranked = (l: Lens) => trades.filter((t) => onTeam(t) && l.keep(t)).sort((a, b) => l.score(b) - l.score(a))
+  // The plain list opens on your own deals; a ranking keeps its order.
+  const isMine = (t: TradeEval) => t.sides.some((s) => s.rosterId === meRosterId)
+  const yoursFirst = (list: TradeEval[]) => [...list.filter(isMine), ...list.filter((t) => !isMine(t))]
   const lens = LENSES.find((l) => l.id === lensId)
   const playerLens = PLAYER_LENSES.find((l) => l.id === lensId)
-  const shown = lens ? ranked(lens) : []
+  const split = lensId === 'new' && filter === 'all' && trades.some(isMine) && !trades.every(isMine)
+  const shown = lens ? (split ? yoursFirst(ranked(lens)) : ranked(lens)) : []
+  const yours = split ? shown.filter(isMine).length : 0
   const movers = (sign: 1 | -1) =>
     trades
       .filter(onTeam)
@@ -326,13 +335,23 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
   const playerRows = playerLens ? movers(playerLens.sign).slice(0, 30) : []
   const count = (k: TradeKind) => trades.filter((t) => t.kind === k).length
   const { faab } = data
-  const pick = (id: LensId) => {
+  const showLens = (id: LensId) => {
     setLensId(id)
+    setLimit(PAGE)
+  }
+  const showTeam = (id: number | 'all') => {
+    setFilter(id)
+    setLimit(PAGE)
+  }
+  const pick = (id: LensId) => {
+    showLens(id)
     window.setTimeout(() => document.getElementById('trade-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0)
   }
   const jump = (id: string) => {
     setFilter('all')
     setLensId('new')
+    // Far enough down the list to have his card on the page.
+    setLimit(Math.max(PAGE, yoursFirst([...trades].sort((a, b) => b.when - a.when)).findIndex((t) => t.id === id) + 1))
     setFocus(id)
   }
   const pname = (id: string) => shortName(players.get(id), id)
@@ -388,14 +407,16 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
       <div>
         <h2 className="text-xl font-bold tracking-tight">Trade history</h2>
         <p className="mt-0.5 text-[12.5px] leading-relaxed text-muted">
-          {trades.length} trades this season, each graded on the day it was made and as it stands now: {count('robbery')}{' '}
-          were fleeces (lopsided on the day and still, injuries aside), {count('held')} have the same side still ahead, {count('flipped')}{' '}
-          have turned around and {count('aged')} were even and have since broken one way. {trades.filter((t) => t.mood === 'win-win').length} are win-wins (both sides' players have beaten what they
-          were dealt for) and {trades.filter((t) => t.mood === 'lose-lose').length} are lose-loses.{' '}
+          {trades.length} {trades.length === 1 ? 'trade' : 'trades'} {over ? `in ${league.season}` : 'this season'}, each graded on the day it was made and {over ? 'on how it finished' : 'as it stands now'}.{' '}
           {count('ungraded') > 0 &&
             `${count('ungraded')} ${count('ungraded') === 1 ? 'has' : 'have'} no verdict because ${count('ungraded') === 1 ? 'it' : 'they'} moved draft picks, which aren't priced. `}
           {data.reversed > 0 &&
             `${data.reversed} more ${data.reversed === 1 ? 'was' : 'were'} reversed by the commissioner and ${data.reversed === 1 ? "isn't" : "aren't"} counted. `}
+        </p>
+      </div>
+
+      <Fold title="How grades work">
+        <p className="text-[12.5px] leading-relaxed text-muted">
           Value is points above replacement: what a player scores over the waiver-wire starter you'd play instead, counted in the
           weeks he was projected to beat that starter (the weeks you'd have played him), good games and bad.{' '}
           {faab.rate > 0
@@ -406,12 +427,9 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
               }, so $10 ${over ? '' : `is worth ${fmt1(10 * faab.rate * (endWeek - currentWeek + 1))} today and `}was worth ${fmt1(10 * faab.rate * endWeek)} in Week 1.`
             : 'This league has no FAAB budget to price, so FAAB in a deal is listed but not counted.'}
         </p>
-      </div>
+      </Fold>
 
-      <section>
-        <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
-          Rankings{filter !== 'all' && ` · ${nameOf(filter)}'s deals`}
-        </h3>
+      <Fold title="Ranked lists" note={`Biggest wins, fleeces, turnarounds, busts and more${filter === 'all' ? '' : ` · ${nameOf(filter)}'s deals`}`}>
         {/* Nine rankings: three rows of three, or pairs on a phone with the last one full width. */}
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
           {cards.map((c, i) => (
@@ -451,14 +469,14 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
             </button>
           ))}
         </div>
-      </section>
+      </Fold>
 
       <TraderRankings
         ranks={ranks}
         teams={byId}
         meRosterId={meRosterId}
         active={filter === 'all' ? null : filter}
-        onPick={(id) => setFilter(id ?? 'all')}
+        onPick={(id) => showTeam(id ?? 'all')}
         onJump={jump}
       />
 
@@ -467,14 +485,14 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
         teams={byId}
         meRosterId={meRosterId}
         active={filter === 'all' ? null : filter}
-        onPick={(id) => setFilter(id ?? 'all')}
+        onPick={(id) => showTeam(id ?? 'all')}
       />
 
       <div id="trade-list" className="scroll-mt-20 space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <select
             value={lensId}
-            onChange={(e) => setLensId(e.target.value as LensId)}
+            onChange={(e) => showLens(e.target.value as LensId)}
             aria-label="Rank trades by"
             className="rounded-full bg-teal px-3.5 py-2 text-[12.5px] font-semibold text-bg outline-none"
           >
@@ -486,7 +504,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
           </select>
           <select
             value={filter}
-            onChange={(e) => setFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))}
+            onChange={(e) => showTeam(e.target.value === 'all' ? 'all' : Number(e.target.value))}
             aria-label="Filter by team"
             className="rounded-full bg-panel-2 px-3.5 py-2 text-[12.5px] font-semibold outline-none ring-1 ring-line focus:ring-teal"
           >
@@ -501,7 +519,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
             {lens ? `${shown.length} of ${trades.length} trades` : `${playerRows.length} players`}
           </span>
         </div>
-        <p className="text-[12.5px] text-muted">{(lens ?? playerLens)?.blurb}</p>
+        <p className="text-[12.5px] text-muted">{split ? 'Your trades, then everyone else\'s, most recent first.' : (lens ?? playerLens)?.blurb}</p>
       </div>
 
       {(lens ? shown.length : playerRows.length) === 0 && (
@@ -548,20 +566,33 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
 
       {lens && (
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
-          {shown.map((t, i) => (
-            <TradeCard
-              key={t.id}
-              trade={t}
-              players={players}
-              nameOf={nameOf}
-              currentWeek={currentWeek}
-              byId={byId}
-              focused={focus === t.id}
-              rank={lens.id === 'new' ? null : i + 1}
-              metric={lens.metric(t)}
-            />
+          {shown.slice(0, limit).map((t, i) => (
+            <Fragment key={t.id}>
+                {split && (i === 0 || i === yours) && (
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted lg:col-span-2">{i === 0 ? 'Your trades' : 'Everyone else'}</h3>
+                )}
+                <TradeCard
+                  trade={t}
+                  players={players}
+                  nameOf={nameOf}
+                  currentWeek={currentWeek}
+                  byId={byId}
+                  focused={focus === t.id}
+                  rank={lens.id === 'new' ? null : i + 1}
+                  metric={lens.metric(t)}
+                />
+            </Fragment>
           ))}
         </div>
+      )}
+      {lens && shown.length > limit && (
+        <button
+          type="button"
+          onClick={() => setLimit(limit + PAGE)}
+          className="w-full rounded-full bg-panel-3 px-4 py-2.5 text-[13px] font-semibold hover:bg-line"
+        >
+          Show {Math.min(PAGE, shown.length - limit)} more of {shown.length - limit}
+        </button>
       )}
     </div>
   )
