@@ -212,6 +212,12 @@ export default function App() {
   /** Nothing to advise on yet, and why. */
   const waiting = !loaded || over || out ? null : undrafted(loaded.league, loaded.teams) ? 'draft' : loaded.noProjections ? 'projections' : null
   const standIn = waiting && (loaded!.noProjections || (view !== 'players' && view !== 'history'))
+  // While you find your team, the downloads its advice needs are already coming.
+  const asking = loaded && loaded.mine === null && !over && !waiting ? loaded.league : null
+  useEffect(() => {
+    if (asking) void preloadAdvice(asking, loaded!.currentWeek)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asking])
   const liveSeason = loaded && state && !over && loaded.league.season === state.season && state.season_type === 'regular' ? state.season : null
   const live = useLive(liveSeason, loaded?.currentWeek ?? 1, !!loaded && startsDefenders(loaded.league))
   const anyLive = live?.anyLive ?? false
