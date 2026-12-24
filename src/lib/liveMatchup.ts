@@ -4,9 +4,10 @@
 
 import type { LiveGame, LiveSnapshot } from '../../shared/live'
 import { gameLabel, type LiveWeek } from './live'
-import { optimizeLineup } from './lineup'
+import { lineupAt, optimizeLineup, starterSlots } from './lineup'
 import { phi, scoreSd } from './power'
-import { onPace } from './scoring'
+import { onPace, weekLock, type Scorer } from './scoring'
+import type { League, MatchupRow, Player, PlayerProjections, Team } from './types'
 
 /** One NFL game as a matchup sees it. */
 export interface GameClock {
@@ -217,3 +218,90 @@ export function roundExtra(
   }
   return { banked, projected, variance }
 }
+
+export interface Side {
+  team: Team
+  starters: { slot: string; line: LiveLine | null }[]
+  bench: LiveLine[]
+  /** The matchup: this week, plus the other week of a two-week round. */
+  total: LiveTotal
+  extra: RoundExtra | undefined
+}
+
+export interface WeekGame {
+  sides: [Side, Side]
+  /** Chance the first side wins with both lineups as they're set in Sleeper. */
+  win: number
+  /** The same if both managers still set their best lineup. */
+  bestWin: number
+  /** Everyone has played: the result is in. */
+  over: boolean
+}
+
+/**
+ * This week's game between two teams, the one answer My team and Matchup both show. The
+ * lineups are the ones set in Sleeper, the points so far Sleeper's own.
+ */
+export function gameFor(
+  pair: [Team, Team],
+  ctx: {
+    league: League
+    players: Map<string, Player>
+    week: number
+    board: { scorer: Scorer; projections: Map<string, PlayerProjections> }
+    rows: MatchupRow[]
+    games: Map<string, GameClock>
+    roundWeeks: number[]
+    earlier: Map<number, number>
+    factorOf: (id: string) => number
+  },
+): WeekGame {
+  const { league, players, week, board, games } = ctx
+  const { scorer } = board
+  const slots = starterSlots(league.roster_positions)
+  const posOf = (id: string) => players.get(id)?.pos ?? '?'
+  const positionsOf = (id: string) => players.get(id)?.positions ?? []
+  const later = ctx.roundWeeks.filter((w) => w > week)
+
+  const sideOf = (team: Team) => {
+    const row = ctx.rows.find((r) => r.roster_id === team.rosterId)
+    const set = row?.starters ?? []
+    const lineOf = (id: string) =>
+      liveLine(
+        id,
+        row?.players_points?.[id] ?? 0,
+        // The whole game's projection; on the field, he's playing, whatever his tag said.
+        scorer.live(id)?.proj ?? scorer.proj(id, week),
+        players.get(id)?.team,
+        games,
+        board.projections.get(id)?.[week] === null,
+        ctx.factorOf(id),
+        posOf(id),
+      )
+    const starters = slots.map((slot, i) => ({ slot, line: set[i] && set[i] !== '0' ? lineOf(set[i]) : null }))
+    const sidelined = new Set([...team.reserve, ...team.taxi, ...set])
+    const bench = (row?.players ?? []).filter((id) => !sidelined.has(id)).map(lineOf)
+    bench.sort((a, b) => b.actual - a.actual || b.proj - a.proj)
+    // A two-week round: the earlier week's points and the later week's projection count too.
+    const extra = roundExtra(ctx.earlier.get(team.rosterId) ?? 0, later, slots, team.active, scorer.points, positionsOf, posOf)
+    const totalOf = (lines: (LiveLine | null)[]) => withRound(liveTotal(lines.filter((l) => l !== null), posOf), extra)
+    const best = lineupAt(team.active, week, { slots, points: scorer.points, positionsOf, lock: weekLock(scorer, { ...team, starters: set }) })
+    return {
+      side: { team, starters, bench, extra, total: totalOf(starters.map((s) => s.line)) },
+      best: totalOf(best.slots.map((s) => (s.playerId ? lineOf(s.playerId) : null))),
+    }
+  }
+
+  const [a, b] = pair.map(sideOf)
+  const over =
+    [a, b].every((x) => x.side.total.yetToPlay === 0 && x.side.total.variance <= 1e-9) &&
+    [a, b].some((x) => x.side.starters.some((s) => s.line?.game && s.line.game.state !== 'pre'))
+  return { sides: [a.side, b.side], win: liveWinChance(a.side.total, b.side.total), bestWin: liveWinChance(a.best, b.best), over }
+}
+
+/** A win chance in words: never 0% or 100% while there's football left to play. */
+export const winLabel = (x: number, over = false) => (!over && x >= 0.995 ? '>99%' : !over && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
+
+/** "53% if both set their best", when that isn't what the lineups as set already say. */
+export const bestNote = (g: WeekGame) =>
+  g.over || winLabel(g.bestWin) === winLabel(g.win) ? null : `${winLabel(g.bestWin)} if both set their best`

@@ -3,7 +3,7 @@ import { playerFlags, type Flag } from '../lib/flags'
 import { irEligible, irTags, lineupAt, rosterLimit, starterSlots, type Lineup } from '../lib/lineup'
 import { aliveTeams, describeStatus, playoffSeeds, seasonStatus, standingOrder, survivalWeights, TONE_CLASS } from '../lib/bracket'
 import { gameLabel, type LiveWeek } from '../lib/live'
-import { roundExtra } from '../lib/liveMatchup'
+import { bestNote, gameFor, roundExtra, winLabel } from '../lib/liveMatchup'
 import { edgeReliability, rankPlayers } from '../lib/playerRanks'
 import { positionDepth, scoreSd } from '../lib/power'
 import { weekLock, type ProjectionMode } from '../lib/scoring'
@@ -40,8 +40,6 @@ interface Props {
 }
 
 const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
-/** Never 100% or 0% while there's football left to play. */
-const winPctLabel = (p: number) => (p >= 0.995 ? '>99%' : p < 0.005 ? '<1%' : `${Math.round(p * 100)}%`)
 /** A share of the weeks left: 100% only when it's certain. */
 const pct = (x: number) => (x >= 1 ? '100%' : x >= 0.995 ? '>99%' : x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`
@@ -209,25 +207,15 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
     const later = week.roundWeeks.filter((w) => w > currentWeek)
     const extraOf = (t: Team) =>
       roundExtra(week.earlier.get(t.rosterId) ?? 0, later, slots, t.active, points, leagueView.positionsOf, leagueView.posOf)
-    const opp =
+    // The waiver weights' chance to win: both teams at their best, since a target is judged on the best lineup too.
+    const bestWin =
       oppIdx >= 0 && oppNow
         ? (() => {
             const xa = extraOf(team)
             const xb = extraOf(teams[oppIdx])
-            const mineTotal = now.total + (xa ? xa.banked + xa.projected : 0)
-            const theirs = oppNow.total + (xb ? xb.banked + xb.projected : 0)
-            const gap = mineTotal - theirs
+            const gap = now.total + (xa ? xa.banked + xa.projected : 0) - oppNow.total - (xb ? xb.banked + xb.projected : 0)
             const spread = Math.sqrt(now.variance + oppNow.variance + (xa?.variance ?? 0) + (xb?.variance ?? 0))
-            return {
-              team: teams[oppIdx],
-              mine: mineTotal,
-              total: theirs,
-              scored: { me: now.scored + (xa?.banked ?? 0), them: oppNow.scored + (xb?.banked ?? 0) },
-              now: oppNow,
-              // Nothing left to play on either side: the result is in.
-              winPct: spread > 0.01 ? phi(gap / spread) : gap > 0 ? 1 : gap < 0 ? 0 : 0.5,
-              over: spread <= 0.01 && (now.started || oppNow.started),
-            }
+            return spread > 0.01 ? phi(gap / spread) : gap > 0 ? 1 : gap < 0 ? 0 : 0.5
           })()
         : null
 
@@ -245,7 +233,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
         return sum + phi((me.total - them.total) / Math.sqrt(variance(me) + variance(them) || 1))
       }, 0) / rivals.length
     }
-    const weights = survivalWeights({ weeks: rosWeeks, settings: league.settings, currentWeek, status, currentWin: opp?.winPct ?? null, futureWin })
+    const weights = survivalWeights({ weeks: rosWeeks, settings: league.settings, currentWeek, status, currentWin: bestWin, futureWin })
     // This week, a pickup only helps from a game not yet started; once every game has, the week is out of reach.
     const games = live && live.week === currentWeek ? [...live.games.values()] : []
     if (games.length && games.every((g) => g.state !== 'pre')) weights.set(currentWeek, 0)
@@ -321,7 +309,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       anyway: baseline?.anyway ?? null,
       note,
       ir: { comingBack, staying, returns: baseline?.returns ?? [], open: irOpen, slots: env.irSlots, stashable, tags: irTags(league.settings) },
-      lineup, check, alerts, pickups, opp, now, weights, weighted, liveWeeks,
+      lineup, check, alerts, pickups, now, weights, weighted, liveWeeks,
       seed: seeds?.get(team.rosterId) ?? null,
       weekRank: rankOf(leagueView.thisWeek.map((l) => l.total), i),
       rosAvg: leagueView.rosAvg[i],
@@ -332,6 +320,13 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       })),
     }
   }, [board, leagueView, team, teams, players, currentWeek, rosWeeks, slots, league.roster_positions, league.settings, pairings, week, brackets, status, seeds, noGame, live])
+
+  // This week's game as the Matchup tab has it: both lineups as set in Sleeper.
+  const game = useMemo(() => {
+    const pair = pairings.find((p) => p.includes(team.rosterId))
+    const opp = pair && teams.find((t) => t.rosterId !== team.rosterId && pair.includes(t.rosterId))
+    return board && week.rows && opp ? gameFor([team, opp], { ...week, league, players, week: currentWeek, board, rows: week.rows }) : null
+  }, [board, week, pairings, team, teams, league, players, currentWeek])
 
   // Another week's lineup: what was started and scored for one already played, the best projected one for one to come.
   const other = useMemo(() => {
@@ -429,6 +424,8 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
   const n = teams.length
   const rankTone = (rank: number) => (rank <= Math.max(1, Math.round(n / 3)) ? 'text-up' : rank > n - Math.max(1, Math.round(n / 3)) ? 'text-te' : 'text-ink')
   const playedThisSeason = team.record.wins + team.record.losses + team.record.ties > 0
+  const [us, them] = game?.sides ?? []
+  const best = game && bestNote(game)
   // Every starter's game is over: the number on the board is the week's score.
   const weekDone = mine.now.started && mine.now.toPlay === 0 && mine.now.playing === 0
   const leftNote = (s: { toPlay: number; playing: number }) =>
@@ -595,27 +592,25 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
         ) : (
           <Tile
             label={
-              mine.opp
-                ? `${status?.kind === 'game' ? (status.title || status.bracket !== 'losers' ? `${status.label} · ` : 'Consolation · ') : ''}vs ${mine.opp.team.name}`
+              them
+                ? `${status?.kind === 'game' ? (status.title || status.bracket !== 'losers' ? `${status.label} · ` : 'Consolation · ') : ''}vs ${them.team.name}`
                 : 'This week'
             }
-            value={!mine.opp ? '–' : mine.opp.over ? (mine.opp.winPct > 0.5 ? 'Won' : mine.opp.winPct < 0.5 ? 'Lost' : 'Tied') : winPctLabel(mine.opp.winPct)}
-            unit={mine.opp && !mine.opp.over ? 'to win' : undefined}
+            value={!game ? '–' : game.over ? (game.win > 0.5 ? 'Won' : game.win < 0.5 ? 'Lost' : 'Tied') : winLabel(game.win)}
+            unit={game && !game.over ? 'to win' : undefined}
             note={
-              !mine.opp
+              !us || !them
                 ? week.rows
                   ? 'No matchup on the schedule'
                   : week.error
                     ? "Couldn't load the matchup"
                     : 'Loading the matchup…'
-                : mine.opp.over
-                  ? `${fmt1(mine.opp.scored.me)} to ${fmt1(mine.opp.scored.them)}`
-                  : mine.now.started || mine.opp.now.started
-                    ? `${fmt1(mine.opp.scored.me)} to ${fmt1(mine.opp.scored.them)} now · ${fmt1(mine.opp.mine)} to ${fmt1(mine.opp.total)} on pace · live matchup →`
-                    : `${fmt1(mine.opp.mine)} to ${fmt1(mine.opp.total)} projected · live matchup →`
+                : game?.over
+                  ? `${fmt1(us.total.actual)} to ${fmt1(them.total.actual)}`
+                  : `${us.total.actual || them.total.actual ? `${fmt1(us.total.actual)} to ${fmt1(them.total.actual)} now · ` : ''}${fmt1(us.total.live)} to ${fmt1(them.total.live)} on pace, lineups as set${best ? ` · ${best}` : ''} · live matchup →`
             }
-            tone={mine.opp ? (mine.opp.winPct >= 0.55 ? 'text-up' : mine.opp.winPct <= 0.45 ? 'text-te' : 'text-ink') : 'text-muted'}
-            onClick={mine.opp ? () => onNavigate('matchup') : undefined}
+            tone={game ? (game.win >= 0.55 ? 'text-up' : game.win <= 0.45 ? 'text-te' : 'text-ink') : 'text-muted'}
+            onClick={game ? () => onNavigate('matchup') : undefined}
           />
         )}
         <Tile

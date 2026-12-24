@@ -51,7 +51,7 @@ The first tab (`src/components/MyTeam.tsx`): this week's best lineup against the
 
 ## Matchup and the playoffs
 
-The Matchup tab (`src/components/Matchup.tsx`) is this week's game, live: both lineups as set in Sleeper, each starter's points so far (Sleeper's live scoring), his game clock, and a projected final, the points so far plus his projection for the part of his game still to play (`src/lib/liveMatchup.ts`). The win chance comes from how far the projections still in play typically miss, so it firms up as games finish. It refreshes every minute while games are on, every five otherwise, whenever you come back to it and as each game ends; if a refresh fails the last numbers stay up and it says so. Every game in the league that week is one tap away.
+The Matchup tab (`src/components/Matchup.tsx`) is this week's game, live: both lineups as set in Sleeper, each starter's points so far (Sleeper's live scoring), his game clock, and a projected final, the points so far plus his projection for the part of his game still to play (`src/lib/liveMatchup.ts`). The win chance comes from how far the projections still in play typically miss, so it firms up as games finish. My team's tile shows the same figure from the same function (`gameFor`); where it differs, both add what the chance would be if both managers set their best lineup. The waiver weights use that best-lineup chance. It refreshes every minute while games are on, every five otherwise, whenever you come back to it and as each game ends; if a refresh fails the last numbers stay up and it says so. Every game in the league that week is one tap away.
 
 Game clocks are the app's live week (`GET /api/live`, below). Points so far are Sleeper's own, from the week's matchup rows.
 

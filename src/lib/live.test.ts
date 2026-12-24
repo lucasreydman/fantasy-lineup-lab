@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest'
 import type { LiveGame } from '../../shared/live'
 import { lineupAt } from './lineup'
 import { buildLive, gameLabel, nextPoll } from './live'
+import { bestNote, clocksFrom, gameFor } from './liveMatchup'
 import { powerRankings, type PowerInput } from './power'
 import { makeScorer, weekLock, withLive } from './scoring'
-import type { Player, PlayerProjections, Team } from './types'
+import type { League, MatchupRow, Player, PlayerProjections, Team } from './types'
 
 const WEEK = 12
 const SCORING = { rec: 1, rec_yd: 0.1, rush_yd: 0.1, pass_yd: 0.04, pts_allow_0: 10, pts_allow_14_20: 1 }
@@ -134,6 +135,40 @@ describe('lineup locks', () => {
     expect(lineupAt(t.active, WEEK + 1, ctx(t, ['WR', 'WR'])).total).toBe(20)
     const bestBall = { slots: ['WR', 'WR'], points: scorer.points, positionsOf, lock: weekLock(scorer, t, true) }
     expect(lineupAt(t.active, WEEK, bestBall).total).toBeCloseTo(32.2)
+  })
+})
+
+describe('the week\'s game, as My team and Matchup both show it', () => {
+  const team = (rosterId: number, active: string[]): Team => ({
+    rosterId, name: `T${rosterId}`, ownerName: 'o', avatarUrl: null, ownerIds: [], active, reserve: [], taxi: [], starters: [],
+    record: { wins: 0, losses: 0, ties: 0, pf: 0 },
+  })
+  const row = (roster_id: number, starters: string[], players: string[], players_points: Record<string, number> = {}): MatchupRow =>
+    ({ roster_id, matchup_id: 1, starters, players, players_points, points: 0 })
+  const play = (rows: [MatchupRow, MatchupRow], settings: Record<string, number> = {}) =>
+    gameFor([team(1, rows[0].players!), team(2, rows[1].players!)], {
+      league: { roster_positions: ['WR', 'BN'], settings } as unknown as League,
+      players: PLAYERS, week: WEEK, board: { scorer, projections }, rows, games: clocksFrom(live), roundWeeks: [WEEK], earlier: new Map(), factorOf: () => 1,
+    })
+
+  it('goes by the lineups as set, and says what it would be if both set their best', () => {
+    // Team 2 has a man on bye in its one spot, with a better one on the bench.
+    const g = play([row(1, ['later'], ['later']), row(2, ['bye'], ['bye', 'later2'])])
+    expect(g.sides.map((s) => s.total.live)).toEqual([10, 0])
+    expect(g.win).toBeGreaterThan(0.75)
+    expect(g.bestWin).toBeCloseTo(0.5)
+    expect(bestNote(g)).toBe('50% if both set their best')
+    expect(g.over).toBe(false)
+  })
+
+  it("keeps quiet about the best lineups when they're the ones set", () => {
+    expect(bestNote(play([row(1, ['later'], ['later']), row(2, ['later2'], ['bye', 'later2'])]))).toBeNull()
+  })
+
+  it('is over once everyone in both lineups has played, whoever sat', () => {
+    const g = play([row(1, ['done'], ['done', 'later'], { done: 22.2 }), row(2, ['benchDone'], ['benchDone'], { benchDone: 3.1 })])
+    expect(g).toMatchObject({ over: true, win: 1 })
+    expect(g.sides.map((s) => s.total.actual)).toEqual([22.2, 3.1])
   })
 })
 
