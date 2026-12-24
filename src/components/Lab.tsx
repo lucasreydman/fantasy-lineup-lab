@@ -56,8 +56,12 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
   const [partnerId, setPartnerId] = useState(initial.partner)
   const [send, setSend] = useState(initial.send)
   const [receive, setReceive] = useState(initial.receive)
-  const [horizon, setHorizon] = useState(initial.horizon)
-  const [viewWeek, setViewWeek] = useState(initial.horizon.start)
+  // An old link can start in a week already played: today's rosters say nothing about those.
+  const [horizon, setHorizon] = useState(() => {
+    const start = Math.max(currentWeek, initial.horizon.start)
+    return { start, end: Math.max(start, initial.horizon.end) }
+  })
+  const [viewWeek, setViewWeek] = useState(horizon.start)
   const [moves, setMoves] = useState<Record<number, Moves>>({})
   const [fetched, setProjections] = useState<Map<string, PlayerProjections>>(new Map())
   const blend = useBlend(mode, players, refresh)

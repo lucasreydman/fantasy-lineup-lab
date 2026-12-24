@@ -21,7 +21,8 @@ export function HorizonPicker({ current, lastWeek, playoffs, value, onChange }: 
   const seasonEnd = Math.max(current, playoffs.end)
   const presets: { label: string; h: Horizon }[] = [
     { label: 'This week', h: { start: current, end: current } },
-    { label: 'Next 3 weeks', h: { start: current, end: Math.min(seasonEnd, current + 2) } },
+    // Only while there's more season than that; otherwise it's the rest of the season.
+    ...(current + 2 < seasonEnd ? [{ label: 'Next 3 weeks', h: { start: current, end: current + 2 } }] : []),
     // Once the playoffs start there's no regular season left to show.
     ...(current < playoffs.start
       ? [{ label: 'Rest of reg. season', h: { start: current, end: playoffs.start - 1 } }]
@@ -31,7 +32,7 @@ export function HorizonPicker({ current, lastWeek, playoffs, value, onChange }: 
       ? [{ label: 'Playoffs', h: { start: Math.max(current, playoffs.start), end: playoffs.end } }]
       : []),
   ].filter((p, i, all) => all.findIndex((q) => q.h.start === p.h.start && q.h.end === p.h.end) === i)
-  const weeks = Array.from({ length: lastWeek }, (_, i) => i + 1)
+  const weeks = Array.from({ length: lastWeek - current + 1 }, (_, i) => current + i)
   const select = 'rounded-lg bg-panel-3 px-2 py-1.5 text-[12px] font-medium outline-none ring-1 ring-line focus:ring-teal'
   return (
     <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
