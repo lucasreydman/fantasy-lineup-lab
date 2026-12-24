@@ -32,6 +32,23 @@ body {
 }
 
 .tabular {
+@layer base {
+  /* Keyboard focus. Inputs draw their own ring. */
+  :focus-visible {
+    outline: 2px solid var(--color-teal);
+    outline-offset: 2px;
+  }
+}
+/* Full-width rows sit in cards that clip: the ring goes inside. */
+.overflow-hidden .w-full:focus-visible {
+  outline-offset: -2px;
+}
+/* Team pickers are an invisible select over the team's name. */
+label:has(> select:focus-visible) {
+  outline: 2px solid var(--color-teal);
+  outline-offset: 2px;
+}
+
   font-variant-numeric: tabular-nums;
 }
 

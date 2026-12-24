@@ -500,7 +500,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
             value={lensId}
             onChange={(e) => showLens(e.target.value as LensId)}
             aria-label="Rank trades by"
-            className="rounded-full bg-teal px-3.5 py-2 text-[12.5px] font-semibold text-bg outline-none"
+            className="rounded-full bg-teal px-3.5 py-2 text-[12.5px] font-semibold text-bg"
           >
             {[...LENSES, ...PLAYER_LENSES].map((l) => (
               <option key={l.id} value={l.id}>
