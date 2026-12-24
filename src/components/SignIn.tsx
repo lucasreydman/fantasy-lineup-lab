@@ -2,7 +2,6 @@ import { useState, type CSSProperties, type FormEvent, type ReactNode } from 're
 import type { Account } from '../lib/account'
 import { plainError, readEntry } from '../lib/links'
 import { getLeague, getUser } from '../lib/sleeper'
-import { SiteCode } from './SiteCode'
 
 interface Props {
   onSignIn: (account: Account, keep: boolean) => void
@@ -12,8 +11,6 @@ interface Props {
   onGuide: () => void
   /** Back to the page about the app, on a phone. */
   onAbout?: () => void
-  /** On a computer: how to get it on a phone. */
-  pocket: boolean
 }
 
 const WHAT: { title: string; body: string; icon: ReactNode }[] = [
@@ -25,8 +22,8 @@ const WHAT: { title: string; body: string; icon: ReactNode }[] = [
 /** Its place in the line as the page arrives. */
 const line = (i: number) => ({ '--i': i }) as CSSProperties
 
-/** The first page: what this is, and the one thing to type. */
-export function SignIn({ onSignIn, onLeague, onDemo, onGuide, onAbout, pocket }: Props) {
+/** The one thing to type. `action` is what the button says. */
+export function SignInForm({ onSignIn, onLeague, action }: Pick<Props, 'onSignIn' | 'onLeague'> & { action: string }) {
   const [entry, setEntry] = useState('')
   const [keep, setKeep] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -57,8 +54,54 @@ export function SignIn({ onSignIn, onLeague, onDemo, onGuide, onAbout, pocket }:
   }
 
   return (
-    <div className={pocket ? 'mx-auto grid max-w-xl gap-x-14 pt-6 sm:pt-12 lg:max-w-5xl lg:grid-cols-[minmax(0,1fr)_20rem]' : 'mx-auto max-w-xl pt-6 sm:pt-12'}>
-      <div>
+    <form onSubmit={submit} noValidate className="rounded-2xl bg-panel p-4 sm:p-5">
+      <label htmlFor="username" className="text-[15px] font-semibold">
+        Your Sleeper username
+      </label>
+      <input
+        id="username"
+        name="username"
+        value={entry}
+        onChange={(e) => {
+          setEntry(e.target.value)
+          setError(null)
+        }}
+        aria-describedby="username-help"
+        aria-invalid={!!error}
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        autoComplete="username"
+        enterKeyHint="go"
+        className="mt-2 w-full rounded-xl bg-bg px-4 py-3 text-[16px] outline-none ring-1 ring-line focus:ring-2 focus:ring-brand"
+      />
+      {error && (
+        <p role="alert" className="mt-2 text-[13px] leading-relaxed text-down">
+          {error}
+        </p>
+      )}
+      <p id="username-help" className="mt-2 text-[12.5px] leading-relaxed text-muted">
+        No password needed. It's the username on your Sleeper profile, not your team name or email.
+      </p>
+      <label className="mt-2 flex cursor-pointer items-center gap-3 py-2.5 text-[14px]">
+        <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} className="size-5 shrink-0 cursor-pointer accent-brand" />
+        Keep me signed in
+      </label>
+      <button
+        type="submit"
+        disabled={busy}
+        className="mt-1 w-full rounded-xl bg-brand px-5 py-3.5 text-[15px] font-semibold text-bg transition hover:brightness-110 disabled:opacity-60"
+      >
+        {busy ? 'Finding you on Sleeper…' : action}
+      </button>
+    </form>
+  )
+}
+
+/** Signing in, in the installed app or a phone's browser. On a computer it's part of the landing page. */
+export function SignIn({ onSignIn, onLeague, onDemo, onGuide, onAbout }: Props) {
+  return (
+    <div className="mx-auto max-w-xl pt-6 sm:pt-12">
       {onAbout && (
         <button type="button" onClick={onAbout} className="-mt-4 mb-1 flex min-h-11 items-center gap-1.5 text-[14px] font-semibold text-muted">
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -74,47 +117,9 @@ export function SignIn({ onSignIn, onLeague, onDemo, onGuide, onAbout, pocket }:
         Lineup Lab reads your Sleeper fantasy football leagues and tells you what to do each week to win.
       </p>
 
-      <form onSubmit={submit} noValidate style={line(2)} className="rise mt-6 rounded-2xl bg-panel p-4 sm:p-5">
-        <label htmlFor="username" className="text-[15px] font-semibold">
-          Your Sleeper username
-        </label>
-        <input
-          id="username"
-          name="username"
-          value={entry}
-          onChange={(e) => {
-            setEntry(e.target.value)
-            setError(null)
-          }}
-          aria-describedby="username-help"
-          aria-invalid={!!error}
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          autoComplete="username"
-          enterKeyHint="go"
-          className="mt-2 w-full rounded-xl bg-bg px-4 py-3 text-[16px] outline-none ring-1 ring-line focus:ring-2 focus:ring-brand"
-        />
-        {error && (
-          <p role="alert" className="mt-2 text-[13px] leading-relaxed text-down">
-            {error}
-          </p>
-        )}
-        <p id="username-help" className="mt-2 text-[12.5px] leading-relaxed text-muted">
-          No password needed. It's the username on your Sleeper profile, not your team name or email.
-        </p>
-        <label className="mt-2 flex cursor-pointer items-center gap-3 py-2.5 text-[14px]">
-          <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} className="size-5 shrink-0 cursor-pointer accent-brand" />
-          Keep me signed in
-        </label>
-        <button
-          type="submit"
-          disabled={busy}
-          className="mt-1 w-full rounded-xl bg-brand px-5 py-3.5 text-[15px] font-semibold text-bg transition hover:brightness-110 disabled:opacity-60"
-        >
-          {busy ? 'Finding you on Sleeper…' : 'Sign in'}
-        </button>
-      </form>
+      <div style={line(2)} className="rise mt-6">
+        <SignInForm onSignIn={onSignIn} onLeague={onLeague} action="Sign in" />
+      </div>
 
       <button type="button" onClick={onDemo} style={line(4)} className="rise mt-3 w-full rounded-xl bg-panel-3 px-4 py-3.5 text-[14px] font-semibold transition hover:bg-line">
         Try a demo league first
@@ -142,15 +147,6 @@ export function SignIn({ onSignIn, onLeague, onDemo, onGuide, onAbout, pocket }:
           How it works
         </button>
       </p>
-      </div>
-      {pocket && (
-        <aside style={line(6)} className="rise mt-10 self-start rounded-3xl bg-panel p-6 lg:mt-2">
-          <h2 className="text-[26px] leading-[1.05]">Want it in your pocket?</h2>
-          <p className="mt-2.5 mb-5 text-[14px] leading-relaxed text-muted">Point your phone's camera at this. On your phone it goes on your home screen and opens like any other app.</p>
-          <SiteCode size={176} />
-          <p className="mt-4 text-[13px] text-muted">fantasy-lineup-lab.vercel.app</p>
-        </aside>
-      )}
     </div>
   )
 }

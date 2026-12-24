@@ -3,19 +3,23 @@ import { flushSync } from 'react-dom'
 import { colorsOf, pickedTheme, setTheme, THEMES, type Theme } from '../lib/themes'
 import { Sheet } from './Sheet'
 
+/** The whole screen fades from one scheme to the other, where the browser can. */
+export function changeTheme(t: Theme, then: () => void) {
+  const change = () => {
+    setTheme(t)
+    flushSync(then)
+  }
+  if (document.startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(change)
+  else change()
+}
+
 /** Pick the app's colors. Each one is shown as a small piece of the app, and the app changes behind as you tap. */
 export function Colors({ onClose }: { onClose: () => void }) {
   const [on, setOn] = useState(pickedTheme)
   const group = useRef<HTMLDivElement>(null)
 
   const pick = (t: Theme) => {
-    const change = () => {
-      setTheme(t)
-      flushSync(() => setOn(t))
-    }
-    // The whole screen fades from one to the other, where the browser can.
-    if (document.startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(change)
-    else change()
+    changeTheme(t, () => setOn(t))
   }
 
   return (

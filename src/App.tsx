@@ -135,7 +135,7 @@ export default function App() {
   const labState = useRef<LabState | null>(null)
   const install = useInstall()
   const onPhone = install.platform !== 'desktop' && !install.installed
-  const landing = onPhone && !leagueParam && !loaded && (front || (!account && !safeGet(BROWSER_KEY)))
+  const landing = !install.installed && !leagueParam && !loaded && (onPhone ? front || (!account && !safeGet(BROWSER_KEY)) : !account)
   /** The browser it is, from now on: into the league you last had open, or the page before it. */
   const useBrowser = () => {
     safeSet(BROWSER_KEY, '1')
@@ -624,7 +624,7 @@ export default function App() {
             <Logo />
             <Wordmark className={`h-[18px] w-auto ${loaded ? 'hidden sm:block' : ''}`} />
           </button>
-          {!install.installed && !landing && (
+          {!install.installed && !(landing && onPhone) && (
             <div className={loaded ? 'order-last hidden sm:block' : account ? 'ml-auto hidden sm:block' : 'ml-auto'}>
               <InstallButton onClick={() => setSheet('install')} />
             </div>
@@ -682,7 +682,7 @@ export default function App() {
         )}
         {landing ? (
           <Suspense fallback={<Opening />}>
-            <Landing onBrowser={useBrowser} onDemo={() => pick(DEMO_ID)} onGuide={() => setSheet('guide')} />
+            <Landing onBrowser={useBrowser} onSignIn={signIn} onLeague={(id) => pick(id)} onDemo={() => pick(DEMO_ID)} onGuide={() => setSheet('guide')} />
           </Suspense>
         ) : error && !loaded && (account || leagueParam) ? null : loading || (!state && (account || leagueParam)) || (leagueParam && !loaded) ? (
           <Loader
@@ -877,7 +877,6 @@ export default function App() {
                     }
                   : undefined
               }
-              pocket={install.platform === 'desktop'}
             />
           )}
           </Suspense>
