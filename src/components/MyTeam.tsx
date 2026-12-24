@@ -346,12 +346,14 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
     const pts = row.players_points ?? {}
     const scored = (id: string) => pts[id] ?? 0
     const started = new Set(starters)
-    const bench = (row.players ?? []).filter((id) => !started.has(id)).sort((a, b) => scored(b) - scored(a))
+    // Taxi players can't be started. Sleeper keeps only today's taxi list, so that's the one used.
+    const could = (row.players ?? []).filter((id) => started.has(id) || !team.taxi.includes(id))
+    const bench = could.filter((id) => !started.has(id)).sort((a, b) => scored(b) - scored(a))
     const total = row.points ?? starters.reduce((sum, id) => sum + scored(id), 0)
     const oppRow = row.matchup_id != null ? pastRows.rows.find((r) => r.matchup_id === row.matchup_id && r.roster_id !== row.roster_id) : undefined
     const oppTeam = oppRow ? teams.find((t) => t.rosterId === oppRow.roster_id) : undefined
     // The best lineup the roster had, knowing the scores: what the bench left behind.
-    const best = lineupAt(row.players ?? [], viewWeek, { slots, points: scored, positionsOf: leagueView.positionsOf, lock: null }).total
+    const best = lineupAt(could, viewWeek, { slots, points: scored, positionsOf: leagueView.positionsOf, lock: null }).total
     return {
       kind: 'past' as const,
       slots: slots.map((slot, i) => ({ slot, playerId: starters[i] && starters[i] !== '0' ? starters[i] : null })),
@@ -359,6 +361,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       scored,
       total,
       best,
+      noTaxi: could.length < (row.players ?? []).length,
       opp: oppTeam && oppRow ? { team: oppTeam, points: oppRow.points ?? 0 } : null,
     }
   }, [board, leagueView, viewWeek, currentWeek, team, teams, slots, pastRows, mine])
@@ -732,7 +735,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
                   )}
                   {other.best - other.total > 0.05 && (
                     <span className="basis-full text-[11.5px] text-faint">
-                      Best possible from that roster: {fmt1(other.best)} ({fmt1(other.best - other.total)} left on the bench)
+                      Best possible from that roster: {fmt1(other.best)} ({fmt1(other.best - other.total)} left on the bench){other.noTaxi ? ", without today's taxi squad" : ''}
                     </span>
                   )}
                 </div>
