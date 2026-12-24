@@ -159,6 +159,17 @@ describe('live scoring', () => {
     expect(inGameFactor([n('Doubtful to return (hamstring)', 2_000)], kickoff)).toBe(0.2)
     // Old news (before kickoff) isn't about this game.
     expect(inGameFactor([n('Ruled out for Week 14', 500)], kickoff)).toBe(1)
+    // Back in: the older report no longer counts. Not back yet, or hurt again: it does.
+    const doubt = n('Kelce questionable to return with knee injury', 2_000)
+    expect(inGameFactor([n("Kelce (knee) has returned to Sunday's game", 3_000), doubt], kickoff)).toBe(1)
+    expect(inGameFactor([n('Kelce, questionable to return earlier, is back in the game', 3_000)], kickoff)).toBe(1)
+    expect(inGameFactor([n('Kelce has not returned to the game', 3_000), doubt], kickoff)).toBe(0.5)
+    expect(inGameFactor([n("Kelce hasn't returned to the game", 3_000), doubt], kickoff)).toBe(0.5)
+    expect(inGameFactor([n('Kelce ruled out after he returned to the game', 4_000), doubt], kickoff)).toBe(0)
+    // Kickoff unknown: today's news counts, last week's doesn't.
+    const now = 10 * 86_400_000
+    expect(inGameFactor([n('Ruled out for Week 14', now - 7 * 86_400_000)], 0, now)).toBe(1)
+    expect(inGameFactor([n('Ruled out for the rest of the game', now - 3600_000)], 0, now)).toBe(0)
     const games = new Map([['CIN', { state: 'in' as const, remaining: 0.5, label: 'Q2', kickoff }]])
     const hurt = liveLine('chase', 6, 20, 'CIN', games, false, 0)
     expect(hurt.live).toBe(6)

@@ -80,7 +80,7 @@ async function fromSleeper(season: string, week: number): Promise<Map<string, Ga
       remaining: state === 'post' ? 0 : state === 'in' ? 0.5 : 1,
       // The schedule has the day but no kickoff time, so a game to come just says so.
       label: state === 'post' ? 'Final' : state === 'in' ? 'Live' : 'Not started',
-      kickoff: Date.parse(g.date) || 0,
+      kickoff: 0,
     }
     out.set(g.home, game)
     out.set(g.away, game)
@@ -124,12 +124,21 @@ export function liveLine(
   return { id, actual, proj, live: onPace(actual, proj, remaining * f, pos), remaining: remaining * f, game, bye, factor: f }
 }
 
-/** What the news says about a player mid-game: 0 if he's out for the rest of it, a share if he might come back, 1 if nothing. */
-export function inGameFactor(news: readonly { title: string; description: string | null; published: number }[], kickoff: number): number {
+/** A game that's on kicked off no longer ago than this: how far back to read when the kickoff isn't known. */
+const GAME_MS = 4 * 3600_000
+
+/**
+ * What the news, newest first, says about a player mid-game: 0 if he's out for the rest of
+ * it, a share if he might come back, 1 if nothing, or if he's back in. `kickoff` is 0 when
+ * the source doesn't say.
+ */
+export function inGameFactor(news: readonly { title: string; description: string | null; published: number }[], kickoff: number, now = Date.now()): number {
+  const since = kickoff || now - GAME_MS
   for (const n of news) {
-    if (n.published < kickoff) break
+    if (n.published < since) break
     const text = `${n.title} ${n.description ?? ''}`
     if (/(ruled out|won'?t return|will not return|not return to|out for the (rest of the )?(game|day|night)|carted off|done for the day)/i.test(text)) return 0
+    if (/(?<!\b(not|never|yet)\s|n['’]t\s)(returned to|back in|re-?entered) (the |this |\w+day['’]s )?(game|contest|matchup|action)\b/i.test(text)) return 1
     if (/doubtful to return/i.test(text)) return 0.2
     if (/questionable to return/i.test(text)) return 0.5
   }

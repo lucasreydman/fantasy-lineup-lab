@@ -124,10 +124,10 @@ export function useLiveWeek(
   useEffect(() => {
     if (!rows || !anyLive) return
     let live = true
-    // Only starters whose own game is on: news since its kickoff is about this game.
+    // Only starters whose own game is on: news since its kickoff is about this game. A defense (its id is the team's) can't be hurt.
     const ids = rows
       .filter((r) => focus.includes(r.roster_id))
-      .flatMap((r) => (r.starters ?? []).filter((id) => id && id !== '0' && games.get(teamOf(id) ?? '')?.state === 'in'))
+      .flatMap((r) => (r.starters ?? []).filter((id) => id && id !== '0' && id !== teamOf(id) && games.get(teamOf(id) ?? '')?.state === 'in'))
     Promise.all(
       ids.map((id) =>
         getPlayerNews(id, 2 * 60_000).then(
