@@ -76,6 +76,9 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // A new version takes over as soon as it's saved. The plugin only sets these itself when it does the registering.
+        skipWaiting: true,
+        clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,woff2}'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
