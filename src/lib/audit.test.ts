@@ -253,6 +253,20 @@ describe('prices from before kickoff', () => {
     expect(out.props.map((p) => p.name)).toEqual(['A'])
   })
 
+  it('puts the kept line back when the game is still listed without its numbers', () => {
+    const bare = { spread: null, total: null, source: 'espn' as const }
+    const fresh = snap({ games: [{ ...game('CLE', 'LV', 1000), ...bare }, { ...game('TB', 'CAR', 9000), ...bare }] })
+    const out = withPreKick(fresh, kept, 5000)
+    expect(out.games[0]).toEqual(kept.games[0])
+    // Not kicked off yet: no price is what the books say now.
+    expect(out.games[1]).toEqual(fresh.games[1])
+    // What's kept from here still has the line, so the next look has it too.
+    expect(withPreKick(fresh, out, 6000).games[0]).toEqual(kept.games[0])
+    // A line that's really there wins.
+    const moved = snap({ games: [{ ...game('CLE', 'LV', 1000), spread: -7 }] })
+    expect(withPreKick(moved, kept, 5000).games[0].spread).toBe(-7)
+  })
+
   it('starts clean in a new week', () => {
     const next = snap({ week: 13 })
     expect(withPreKick(next, kept, 5000)).toBe(next)

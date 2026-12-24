@@ -1,26 +1,32 @@
-import type { DvpSnapshot, MarketSnapshot } from '../../shared/market'
+import type { DvpSnapshot, GameLine, MarketSnapshot } from '../../shared/market'
 
 /**
  * Books pull a game's lines and props the moment it kicks off, and the projection they
  * fed would change with them: a player's "projected before kickoff" number, and what he's
  * expected to add in the time left, would drift mid-game. So the last prices seen before
  * each kickoff are kept (on this device, for the week) and laid back in once the books
- * have dropped them. First opened after a kickoff, there's nothing to restore and that
+ * have dropped them: ESPN goes on listing a game after kickoff, only without its numbers, so
+ * a row with no spread or total counts as dropped. First opened after a kickoff, there's nothing to restore and that
  * game's players fall back to the Sleeper + ESPN consensus.
  */
 const KEEP_KEY = 'market:prekick:v1'
 const pairOf = (x: { home: string; away: string }) => `${x.home}|${x.away}`
+const priced = (g: GameLine) => g.spread !== null || g.total !== null
 
 export function withPreKick(fresh: MarketSnapshot, kept: MarketSnapshot | null, now = Date.now()): MarketSnapshot {
   if (!kept || kept.season !== fresh.season || kept.week !== fresh.week) return fresh
   const kickoff = new Map<string, number>()
   for (const g of [...kept.games, ...fresh.games]) if (g.kickoff) kickoff.set(pairOf(g), g.kickoff)
   const started = (x: { home: string; away: string }) => (kickoff.get(pairOf(x)) ?? Infinity) <= now
+  const lines = new Map(kept.games.filter((g) => started(g) && priced(g)).map((g) => [pairOf(g), g]))
   const haveGame = new Set(fresh.games.map(pairOf))
   const haveProp = new Set(fresh.props.map((p) => `${p.name}|${p.market}|${pairOf(p)}`))
   return {
     ...fresh,
-    games: [...fresh.games, ...kept.games.filter((g) => started(g) && !haveGame.has(pairOf(g)))],
+    games: [
+      ...fresh.games.map((g) => (priced(g) ? g : (lines.get(pairOf(g)) ?? g))),
+      ...kept.games.filter((g) => started(g) && !haveGame.has(pairOf(g))),
+    ],
     props: [...fresh.props, ...kept.props.filter((p) => started(p) && !haveProp.has(`${p.name}|${p.market}|${pairOf(p)}`))],
   }
 }
