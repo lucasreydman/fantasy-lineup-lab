@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import impact from '../assets/landing/impact.webp'
-import matchupPage from '../assets/landing/matchup-page.webp'
 import matchup from '../assets/landing/matchup.webp'
 import pickups from '../assets/landing/pickups.webp'
-import powerPage from '../assets/landing/power-page.webp'
 import power from '../assets/landing/power.webp'
 import team from '../assets/landing/team.webp'
 import trade from '../assets/landing/trade.webp'
@@ -12,7 +10,7 @@ import { colorsOf, pickedTheme, THEMES, type Theme } from '../lib/themes'
 import { changeTheme } from './Colors'
 import { inAppBrowser, InstallSteps, OpenElsewhere, useInstall } from './InstallApp'
 import { LogoMark } from './LogoMark'
-import { ScanCode } from './SiteCode'
+import { ScanCode, SiteCode } from './SiteCode'
 import { SignInForm } from './SignIn'
 
 interface Props {
@@ -24,11 +22,11 @@ interface Props {
   onGuide: () => void
 }
 
-/** The team page in each scheme but the first, by the scheme's id. */
+/** Three pages of the app in every scheme, as `night-power`. The first one's team page is its own, larger file. */
 const SCHEMES = Object.fromEntries(
   Object.entries(import.meta.glob<string>('../assets/landing/schemes/*.webp', { eager: true, import: 'default' })).map(([path, url]) => [path.split('/').pop()!.replace('.webp', ''), url]),
 )
-const teamIn = (t: Theme) => SCHEMES[t.id] ?? team
+const teamIn = (t: Theme) => SCHEMES[`${t.id}-team`] ?? team
 
 const line = (i: number) => ({ '--i': i }) as CSSProperties
 const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -72,7 +70,7 @@ export function Landing({ onBrowser, onSignIn, onLeague, onDemo, onGuide }: Prop
     <div>
       <section className="grid items-center gap-x-10 pt-3 lg:min-h-[calc(100vh-90px)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:pt-0">
         <div>
-          <h1 className="rise text-[clamp(46px,14.5vw,68px)] leading-[1.12] lg:text-[clamp(72px,7.6vw,104px)] lg:leading-[1.05]">
+          <h1 className="hero-title rise text-[clamp(46px,14.5vw,68px)] leading-[1.12] lg:text-[clamp(72px,7.6vw,104px)] lg:leading-[1.05]">
             Set your <span className="text-brand lg:block">best lineup.</span>
           </h1>
           <p style={line(1)} className="rise mt-3.5 max-w-[34rem] text-[16px] leading-relaxed text-muted lg:text-[19px]">
@@ -95,7 +93,10 @@ export function Landing({ onBrowser, onSignIn, onLeague, onDemo, onGuide }: Prop
             )}
           </div>
         </div>
-        <Phones front={teamIn(theme)} />
+        <div className="hero-side flex min-w-0 flex-col">
+          <Phones theme={theme} />
+          {desk && <HeroCode />}
+        </div>
       </section>
 
       <section className="come mt-12 border-y border-line py-7 text-center lg:mt-6">
@@ -173,7 +174,7 @@ export function Landing({ onBrowser, onSignIn, onLeague, onDemo, onGuide }: Prop
         </div>
         <div className="mx-auto w-[74%] max-w-[300px] lg:w-full">
           <Frame>
-            <img src={teamIn(theme)} width={780} height={1688} alt={`The app in ${theme.name}`} loading="lazy" className="block h-auto w-full rounded-[35px]" />
+            <img src={teamIn(theme)} width={780} height={1740} alt={`The app in ${theme.name}`} loading="lazy" className="block h-auto w-full rounded-[35px]" />
           </Frame>
         </div>
       </section>
@@ -245,24 +246,37 @@ const Frame = ({ children }: { children: ReactNode }) => (
   <div className="rounded-[44px] bg-[#05080f] p-[9px] shadow-[0_30px_60px_-10px_rgb(0_0_0/0.7)] ring-1 ring-line">{children}</div>
 )
 
+/** On a computer, in the first view: the code for your phone, across the foot of the phones. */
+const HeroCode = () => (
+  <div style={line(5)} className="rise relative z-10 mt-5 flex items-center gap-4 rounded-3xl bg-panel-2 p-4 ring-1 ring-line max-lg:order-first lg:mx-auto lg:-mt-32 lg:max-w-[29rem] lg:shadow-[0_24px_50px_-12px_rgb(0_0_0/0.8)]">
+    <SiteCode size={116} />
+    <div className="min-w-0 flex-1">
+      <h2 className="text-[23px] leading-[1.12]">Get it on your phone</h2>
+      <p className="mt-1.5 text-[14px] leading-snug text-muted">
+        Scan with your camera to open it. Then on iPhone, tap <b className="text-ink">Share</b>, then <b className="text-ink">Add to Home Screen</b>. On Android, tap <b className="text-ink">Get the app</b>.
+      </p>
+    </div>
+  </div>
+)
+
 /** The app itself, under the lights: one phone on a phone, three where there's room. */
-function Phones({ front }: { front: string }) {
+function Phones({ theme }: { theme: Theme }) {
   return (
     <div className="relative -mx-4 mt-9 overflow-hidden px-4 pb-10 lg:mx-0 lg:mt-0 lg:overflow-visible lg:py-8">
       <div aria-hidden className="glow absolute -inset-x-1/4 -top-6 h-[420px] lg:inset-[-12%] lg:h-auto" />
       <div aria-hidden className="fan fan-left hidden lg:block">
         <Frame>
-          <img src={matchupPage} width={780} height={1688} alt="" className="block h-auto w-full rounded-[35px]" />
+          <img src={SCHEMES[`${theme.id}-matchup`]} width={780} height={1740} alt="" className="block h-auto w-full rounded-[35px]" />
         </Frame>
       </div>
       <div aria-hidden className="fan fan-right hidden lg:block">
         <Frame>
-          <img src={powerPage} width={780} height={1688} alt="" className="block h-auto w-full rounded-[35px]" />
+          <img src={SCHEMES[`${theme.id}-power`]} width={780} height={1740} alt="" className="block h-auto w-full rounded-[35px]" />
         </Frame>
       </div>
-      <div style={line(4)} className="rise relative mx-auto w-[82%] max-w-[330px] lg:w-[54%] lg:max-w-[310px]">
+      <div style={line(4)} className="fan-front rise relative mx-auto w-[82%] max-w-[330px] lg:w-[50%] lg:max-w-[272px]">
         <Frame>
-          <img src={front} width={780} height={1688} alt="Lineup Lab on a phone: this week's moves in order, the projected score and the chance of winning" fetchPriority="high" className="block h-auto w-full rounded-[35px]" />
+          <img src={teamIn(theme)} width={780} height={1740} alt="Lineup Lab on a phone: this week's moves in order, the projected score and the chance of winning" fetchPriority="high" className="block h-auto w-full rounded-[35px]" />
         </Frame>
       </div>
     </div>

@@ -36,7 +36,7 @@ describe('color schemes', () => {
     expect(low).toEqual([])
   })
 
-  it('keeps Night game the same as index.css', () => {
+  it('keeps Night Game the same as index.css', () => {
     const css = readFileSync('src/index.css', 'utf8')
     for (const [k, c] of Object.entries(colorsOf(THEMES[0]))) expect(css).toContain(`--color-${k}: ${c};`)
   })

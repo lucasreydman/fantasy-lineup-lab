@@ -1,5 +1,5 @@
 /**
- * The app's color schemes: Night game, which is the brand, and nine to pick from, most of them palettes people already
+ * The app's color schemes: Night Game, which is the brand, and nine to pick from, most of them palettes people already
  * know from their code editor. Each is a full set of the tokens in index.css, tuned so every text color reads on every
  * panel (themes.test.ts). The logo and the app icon stay the same in all of them.
  */
@@ -17,7 +17,7 @@ export interface Theme {
 }
 
 export const THEMES: Theme[] = [
-  { id: 'night', name: 'Night game', colors: '#0b1533 #152247 #1d2d5a #283b72 #364a85 #ffffff #c3cde9 #aab6da #ff8a33 #45e3a0 #ff9095 #ffd24d #ff8db3 #1fd3c0 #7dbcff #ffd0a0 #d6a4ff #b9c58c #f0d264 #8fb0ff' },
+  { id: 'night', name: 'Night Game', colors: '#0b1533 #152247 #1d2d5a #283b72 #364a85 #ffffff #c3cde9 #aab6da #ff8a33 #45e3a0 #ff9095 #ffd24d #ff8db3 #1fd3c0 #7dbcff #ffd0a0 #d6a4ff #b9c58c #f0d264 #8fb0ff' },
   { id: 'blackout', name: 'Blackout', colors: '#000000 #101113 #1a1c1f #282b30 #3d4148 #ffffff #c9cdd3 #a9afb8 #ff8a33 #45e3a0 #ff9095 #ffd24d #ff8db3 #1fd3c0 #7dbcff #ffd0a0 #d6a4ff #b9c58c #f0d264 #8fb0ff' },
   { id: 'dracula', name: 'Dracula', colors: '#1e1f29 #282a36 #323443 #3e4153 #565b7c #f8f8f2 #cfd2e3 #b6bad2 #c7a2f9 #50fa7b #ff9494 #f1fa8c #ff8dcf #45e0cf #8be9fd #ffb86c #c5cbe0 #b9c58c #f0d264 #8be9fd' },
   { id: 'nord', name: 'Nord', colors: '#20252e #2a303c #323947 #3c4455 #56617a #eceff4 #d0d7e3 #b6c0d1 #8fc4d2 #b0d98a #ffa0a6 #f2cf7c #ff9fc4 #62dcb0 #a3bbff #f2b183 #d4acf2 #c2c89a #ebcb8b #f2b183' },
