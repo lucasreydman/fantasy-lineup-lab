@@ -274,7 +274,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                   <span className="text-right">{seasonOver ? 'pts' : 'pts · proj'}</span>
                 </header>
                 {sides[0].starters.map((s, i) => (
-                  <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-line/60 px-3 py-2 last:border-b-0 sm:px-4">
+                  <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-line/60 px-3 py-1.5 last:border-b-0 sm:px-4 sm:py-2">
                     <PlayerCell line={s.line} players={players} onOpen={seasonOver ? undefined : setCard} />
                     <SlotBadge slot={s.slot} />
                     <PlayerCell line={sides[1].starters[i]?.line ?? null} players={players} onOpen={seasonOver ? undefined : setCard} right />
@@ -296,7 +296,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                 </button>
                 {showBench &&
                   Array.from({ length: Math.max(sides[0].bench.length, sides[1].bench.length) }, (_, i) => (
-                    <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-t border-line/60 px-3 py-2 sm:px-4">
+                    <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-t border-line/60 px-3 py-1.5 sm:px-4 sm:py-2">
                       <PlayerCell line={sides[0].bench[i] ?? null} players={players} onOpen={seasonOver ? undefined : setCard} empty="" />
                       <SlotBadge slot="BN" />
                       <PlayerCell line={sides[1].bench[i] ?? null} players={players} onOpen={seasonOver ? undefined : setCard} right empty="" />
@@ -415,7 +415,7 @@ function PlayerCell({
       onClick={() => onOpen?.(line.id)}
       className={`flex min-w-0 items-center gap-2 rounded-lg text-left transition enabled:hover:bg-panel-2 ${right ? 'flex-row-reverse text-right' : ''}`}
     >
-      <span className="hidden sm:block">
+      <span className="max-sm:hidden">
         <PlayerAvatar id={line.id} pos={pos} size={30} />
       </span>
       <span className="min-w-0 flex-1">
@@ -429,8 +429,12 @@ function PlayerCell({
         </span>
       </span>
       <span className={`shrink-0 ${right ? 'text-left' : 'text-right'}`}>
-        <span className={`tabular block text-[14px] font-bold ${g?.state === 'pre' && !line.actual ? 'text-faint' : ''}`}>{fmt1(line.actual)}</span>
-        {onOpen && <span className="tabular block text-[10.5px] text-muted">{line.bye ? 'bye' : fmt1(line.live)}</span>}
+        {/* Phones: over his points, so the name keeps the width. */}
+        <span className={`mb-0.5 flex sm:hidden ${right ? '' : 'justify-end'}`}>
+          <PlayerAvatar id={line.id} pos={pos} size={26} />
+        </span>
+        <span className={`tabular block text-[14px] font-bold max-sm:leading-tight ${g?.state === 'pre' && !line.actual ? 'text-faint' : ''}`}>{fmt1(line.actual)}</span>
+        {onOpen && <span className="tabular block text-[10.5px] text-muted max-sm:leading-tight">{line.bye ? 'bye' : fmt1(line.live)}</span>}
       </span>
     </button>
   )
