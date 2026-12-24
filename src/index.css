@@ -30,7 +30,7 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-/* The brand, "Night game": navy, white, and one accent, orange, that no position uses. README has the kit. */
+/* The brand, "Night game": navy, white, and one accent, orange, that no position uses. README has the kit. The other schemes are in lib/themes.ts, and replace these. */
 @theme {
   --color-bg: #0b1533;
   --color-panel: #152247;
@@ -52,6 +52,8 @@
   --color-k: #d6a4ff;
   --color-def: #b9c58c;
   --color-idp: #f0d264;
+  /* The other side in a chart of two. */
+  --color-them: #8fb0ff;
   --font-sans: 'Figtree', ui-sans-serif, system-ui, sans-serif;
   --font-slab: 'Alfa Slab One', 'Figtree', ui-serif, serif;
   /* One feel for everything that moves: quick off the mark, soft landing. */

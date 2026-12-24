@@ -72,7 +72,7 @@ export default defineConfig({
       registerType: 'autoUpdate',
       // Registered in src/lib/update.ts, which also reloads into a new version.
       injectRegister: false,
-      includeAssets: ['favicon.svg', 'icon.svg', 'apple-touch-icon.png'],
+      includeAssets: ['favicon.svg', 'mark.svg', 'icon.svg', 'apple-touch-icon.png'],
       manifest: {
         name: 'Lineup Lab',
         short_name: 'Lineup Lab',

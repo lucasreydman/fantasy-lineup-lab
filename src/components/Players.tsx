@@ -722,7 +722,7 @@ function TierBoard({
         })}
       </div>
       <p className="text-[11.5px] text-faint">
-        <span className="font-semibold text-brand">Orange</span> is yours, <span className="font-semibold text-up">FA</span> is on waivers
+        <span className="font-semibold text-brand">This color</span> is yours, <span className="font-semibold text-up">FA</span> is on waivers
         {backs.length > 0 && <>, <span className="font-semibold text-warn">WK {backs[0]}</span> means out now and likely back that week</>}.
         Numbers are points over replacement{perGame ? ' a game' : ''}.
       </p>

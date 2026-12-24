@@ -50,6 +50,7 @@ const VIEWS: Tab<View>[] = [
 // Each page's code comes on its own: the one you're opening first, the rest once the phone is idle.
 const Guide = lazily(() => import('./components/Guide').then((m) => m.Guide))
 const Lab = lazily(() => import('./components/Lab').then((m) => memo(m.Lab)))
+const Colors = lazily(() => import('./components/Colors').then((m) => m.Colors))
 const LeagueSheet = lazily(() => import('./components/LeagueSheet').then((m) => m.LeagueSheet))
 const Matchup = lazily(() => import('./components/Matchup').then((m) => memo(m.Matchup)))
 const MyTeam = lazily(() => import('./components/MyTeam').then((m) => memo(m.MyTeam)))
@@ -113,7 +114,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
   // `pick` marks the address "/" as the picker you asked for, so a refresh there stays there.
   const [leagueParam, setLeagueParam] = useState(openingLeague)
-  const [sheet, setSheet] = useState<'install' | 'leagues' | 'guide' | 'tour' | null>(null)
+  const [sheet, setSheet] = useState<'install' | 'leagues' | 'guide' | 'tour' | 'colors' | null>(null)
   const closeSheet = () => setSheet(null)
   const [view, setView] = useState<View>(() => readParams().view)
   const [visited, setVisited] = useState<Set<View>>(() => new Set<View>([readParams().view]))
@@ -564,7 +565,7 @@ export default function App() {
   const settledIn = !!loaded && loaded.mine !== null
   useEffect(() => {
     if (!settledIn) return
-    return whenIdle([...VIEWS.map((v) => PAGE[v.id].preload), LeagueSheet.preload, Guide.preload, Tour.preload], 2500)
+    return whenIdle([...VIEWS.map((v) => PAGE[v.id].preload), LeagueSheet.preload, Colors.preload, Guide.preload, Tour.preload], 2500)
   }, [settledIn])
   useEffect(() => {
     if (account && !settledIn) return whenIdle([MyTeam.preload, WhichTeam.preload])
@@ -831,6 +832,7 @@ export default function App() {
               mode={safeGet(MODE_KEY) === 'sleeper' ? 'sleeper' : 'lab'}
               onPick={(id) => pick(id)}
               onSignOut={signOut}
+              onColors={() => setSheet('colors')}
               onInstall={install.installed ? undefined : () => setSheet('install')}
             />
           ) : (
@@ -852,8 +854,10 @@ export default function App() {
       {sheet === 'install' && <InstallSheet onClose={closeSheet} />}
       <Suspense fallback={null}>
       {sheet === 'guide' && <Guide onClose={closeSheet} onTour={canTour ? () => setSheet('tour') : undefined} />}
+      {sheet === 'colors' && <Colors onClose={closeSheet} />}
       {sheet === 'leagues' && loaded && (
         <LeagueSheet
+          onColors={() => setSheet('colors')}
           account={account}
           current={loaded.league}
           leagues={leagues}

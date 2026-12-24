@@ -1,6 +1,7 @@
 import type { Account } from '../lib/account'
 import { leagueAvatar, scoringLabel } from '../lib/sleeper'
 import type { League } from '../lib/types'
+import { ColorsButton } from './Colors'
 import { Sheet } from './Sheet'
 import { Dots, Spinner, TeamAvatar } from './ui'
 
@@ -13,12 +14,13 @@ interface Props {
   onPick: (leagueId: string) => void
   /** The page with every league and what to do in each. */
   onHome: () => void
+  onColors: () => void
   onSignOut: () => void
   onClose: () => void
 }
 
 /** Behind the league's name: your other leagues, and your account. */
-export function LeagueSheet({ account, current, leagues, error, onRetry, onPick, onHome, onSignOut, onClose }: Props) {
+export function LeagueSheet({ account, current, leagues, error, onRetry, onPick, onHome, onColors, onSignOut, onClose }: Props) {
   // A league that isn't yours (a link, or the demo) is still the one you're in.
   const all = leagues?.some((l) => l.league_id === current.league_id) ? leagues : [current, ...(leagues ?? [])]
   return (
@@ -67,12 +69,15 @@ export function LeagueSheet({ account, current, leagues, error, onRetry, onPick,
         </div>
       )}
       {account && (
-        <div className="px-4 pb-4">
+        <div className="px-4 pb-2.5">
           <button type="button" onClick={onHome} className="w-full rounded-xl bg-panel-3 px-4 py-3 text-[14px] font-semibold transition hover:bg-line">
             See what to do in every league
           </button>
         </div>
       )}
+      <div className="px-4 pb-4">
+        <ColorsButton onClick={onColors} />
+      </div>
       <div className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-4">
         {account ? (
           <>

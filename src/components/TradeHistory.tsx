@@ -116,7 +116,7 @@ const KIND_COLOR: Record<TradeKind, string> = {
 const PAGE = 10
 const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
 const OTHERS = ['var(--color-wr)', 'var(--color-te)', 'var(--color-k)', 'var(--color-qb)']
-/** One color a side. Orange is only ever you. */
+/** One color a side. The accent is only ever you. */
 const sideColors = (trade: TradeEval, me: number | null) => {
   let k = 0
   return trade.sides.map((s) => (s.rosterId === me ? 'var(--color-brand)' : OTHERS[k++ % OTHERS.length]))

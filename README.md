@@ -197,7 +197,7 @@ Installable PWA (manifest, icons, offline app shell; offline, Sleeper data falls
 
 - **Mark**: a flask in the shape of a football, laces and all. The masters are in `brand/`: full, small (thicker glass, fewer stitches, for under 48px), on light, and one color. `src/components/LogoMark.tsx` draws it in the app.
 - **Wordmark**: Alfa Slab One, with the laces as the I (`brand/wordmark.svg`).
-- **Colors** (`src/index.css`): navy `#0b1533` behind navy panels `#152247`, white text, and one accent, orange, for what's selected, tappable or yours: `#ff7a1a` in the logo, `#ff8a33` for text and buttons so it reads on every panel. No position is orange, which is why TE is apricot here. Green means up, coral down, yellow careful.
+- **Colors** (`src/index.css`): navy `#0b1533` behind navy panels `#152247`, white text, and one accent, orange, for what's selected, tappable or yours: `#ff7a1a` in the logo, `#ff8a33` for text and buttons so it reads on every panel. No position is orange, which is why TE is apricot here. Green means up, coral down, yellow careful. In the app you can pick from nine other schemes (`src/lib/themes.ts`); the logo and app icon don't change.
 - **Type**: Alfa Slab One for headings and big numbers (the `display` class), Figtree for everything else (both SIL Open Font License, served from `src/assets`). Small headings stay in Figtree.
 - **Win chance** is drawn as field position (`FieldBar`): yard lines every ten, midfield marked.
 - Sentence case, no outlines around cards, no name cut off with an ellipsis, a headshot by every player.

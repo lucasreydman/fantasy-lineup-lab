@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState, type CSSProperties, type FormEvent } from 'react'
 import type { Account } from '../lib/account'
+import { ColorsButton } from './Colors'
 import { Loader } from './Loader'
 import { LogoMark } from './LogoMark'
 import { Who } from './bits'
@@ -27,6 +28,7 @@ interface Props {
   onRetry: () => void
   onPick: (leagueId: string) => void
   onSignOut: () => void
+  onColors: () => void
   /** Shown when not already running as the installed app */
   onInstall?: () => void
   /** Looks up Sleeper's week again, in case it has moved on. */
@@ -48,7 +50,7 @@ const playing = (l: League, state: NflState) =>
   hasStarted(l, state) && state.season_type === 'regular' && l.season === state.season && !seasonOver(l, state)
 
 /** Your leagues, each with where you stand in it and the first thing to do. */
-export function Setup({ state, account, leagues, error, onRetry, mode, onPick, onSignOut, onInstall, onRecheck }: Props) {
+export function Setup({ state, account, leagues, error, onRetry, mode, onPick, onSignOut, onColors, onInstall, onRecheck }: Props) {
   const { season } = state
   const week = weekFor(state, season)
   const userId = account.id
@@ -288,6 +290,9 @@ export function Setup({ state, account, leagues, error, onRetry, mode, onPick, o
         Try a demo league →
       </button>
 
+      <div className="mt-6">
+        <ColorsButton onClick={onColors} />
+      </div>
       {onInstall && (
         <button
           type="button"
