@@ -108,12 +108,14 @@ interface TeamCtx extends LeagueCtx {
   chopped?: number | null
   /** Chopped leagues: how many teams started the week. */
   field?: number | null
+  /** Dynasty: what a player is worth beyond this season, in points (`keepWorth`). */
+  keep?: (id: string) => number
   /** The time, for the waiver runs still to come (ms). */
   at?: number
 }
 
 /** One team's week: what to do now, its best lineup, pickups, and where it stands. */
-export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, slots, bestBall, board, leagueView, pairings, week, brackets, status, seeds, noGame, live, chopped, field, at = Date.now() }: TeamCtx) {
+export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, slots, bestBall, board, leagueView, pairings, week, brackets, status, seeds, noGame, live, chopped, field, keep, at = Date.now() }: TeamCtx) {
   const points = board.scorer.points
   const i = teams.indexOf(team)
   // Sleeper stays on a week for a while after its last game. The moves to make then are for the next one.
@@ -229,6 +231,7 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
     points: (id: string, w: number) => (w === currentWeek && tooLate.has(id) ? 0 : points(id, w) * (weights.get(w) ?? 1)),
     positionsOf: leagueView.positionsOf,
     noTeam: (id: string) => players.get(id)?.team === null,
+    keep,
     lock: next ? null : lock,
   }
   const env: TeamEnv = {
@@ -377,7 +380,7 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
   const shown = bestBall ? placed : lateInWidest(placed, { positionsOf: leagueView.positionsOf, kickoff, started })
 
   const cuts = pickups.flatMap((x) => x.drops)
-  const note = env.keepers && (cuts.length || baseline?.anyway.drops.length || comingBack.some((r) => r.drop))
+  const note = env.keepers && !keep && (cuts.length || baseline?.anyway.drops.length || comingBack.some((r) => r.drop))
     ? "Drops are judged on this season only, not on a player's value next year."
     : ''
 

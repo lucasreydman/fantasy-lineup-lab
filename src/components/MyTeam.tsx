@@ -7,6 +7,8 @@ import { gameLabel, type LiveWeek } from '../lib/live'
 import { chopFor, chopLabel, chopTone } from '../lib/chopped'
 import { bestNote, gameFor, winLabel, withLineups } from '../lib/liveMatchup'
 import { tossUp, type RosterStep, type Swap } from '../lib/moves'
+import { keepWorth } from '../lib/dynasty'
+import { useLongTerm } from '../lib/useLongTerm'
 import { firstLock, INACTIVES_MS, leagueNumbers, newsLate, sitsOut, teamNow, tooClose } from '../lib/myTeam'
 import type { Plan } from '../lib/plan'
 import type { ProjectionMode } from '../lib/scoring'
@@ -123,12 +125,15 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
   const chopped = chop?.teams.find((x) => x.side.team.rosterId === team.rosterId)?.chance ?? null
   const field = chop?.teams.length ?? null
 
+  // Dynasty: who to drop depends on what he's worth later, so the list waits for that.
+  const future = useLongTerm()
+  const keep = useMemo(() => (future.data ? keepWorth(future.data.snap, league.roster_positions) : undefined), [future.data, league.roster_positions])
   const mine = useMemo(
     () =>
-      board && leagueView
-        ? teamNow({ league, team, teams, players, currentWeek, rosWeeks, slots, bestBall, board, leagueView, pairings, week, brackets, status, seeds, noGame, live, chopped, field })
+      board && leagueView && future.settled
+        ? teamNow({ league, team, teams, players, currentWeek, rosWeeks, slots, bestBall, board, leagueView, pairings, week, brackets, status, seeds, noGame, live, chopped, field, keep })
         : null,
-    [board, leagueView, team, teams, players, currentWeek, rosWeeks, slots, league, pairings, week, brackets, status, seeds, noGame, live, bestBall, chopped, field],
+    [board, leagueView, team, teams, players, currentWeek, rosWeeks, slots, league, pairings, week, brackets, status, seeds, noGame, live, bestBall, chopped, field, keep, future.settled],
   )
 
   // Once the week is final the page opens on the next one.

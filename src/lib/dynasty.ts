@@ -9,7 +9,7 @@
 import type { DynastySnapshot } from '../../shared/dynasty'
 import { judge, splitReversed, type PickRef, type TradedPlayer, type TradeEval, type TradeSide } from './history'
 import { getJson } from './market'
-import { getCommissionerMoves, getDrafts, getLeague, getRosterDrops, getTrades, type RookieDraft } from './sleeper'
+import { getCommissionerMoves, getDrafts, getLeague, getRosterDrops, getTradedPicks, getTrades, type RookieDraft } from './sleeper'
 import type { League, RawTrade, Team } from './types'
 
 export const isDynasty = (l: Pick<League, 'settings'>) => Number(l.settings.type) === 2
@@ -233,4 +233,81 @@ export async function gradeDynasty(league: League, teams: Team[], everySeason: b
     reversed: loaded.reduce((s, x) => s + x.reversed.length, 0),
     day: today.day,
   }
+}
+
+/** What a player counts for beyond this season, in the points a cut is judged on: a stash worth 2,000 isn't dropped for five points. */
+export const keepWorth = (snap: DynastySnapshot, slots: string[]) => {
+  const qb = startsTwoQbs(slots) ? 1 : 0
+  return (id: string) => (snap.players[id]?.[qb] ?? 0) / VALUE_PER_POINT
+}
+
+/** Every pick still to be used, by who holds it now: this year's until its draft is over, and the next three years'. */
+export function picksHeld(
+  league: Pick<League, 'season' | 'status' | 'settings'>,
+  teams: Pick<Team, 'rosterId'>[],
+  traded: { season: string; round: number; roster_id: number; owner_id: number }[],
+  drafts: Pick<RookieDraft, 'season' | 'startup' | 'playerAt'>[],
+): Map<number, PickRef[]> {
+  const year = Number(league.season)
+  const draft = drafts.find((d) => d.season === league.season)
+  const used = teams.some((t) => draft?.playerAt(1, t.rosterId))
+  const toCome = (league.status === 'pre_draft' || league.status === 'drafting') && !used && !draft?.startup
+  const rounds = Number(league.settings.draft_rounds)
+  const owner = new Map(traded.map((p) => [pickId({ ...p, from: p.roster_id }), p.owner_id]))
+  const held = new Map<number, PickRef[]>(teams.map((t) => [t.rosterId, []]))
+  for (const y of toCome ? [year, year + 1, year + 2] : [year + 1, year + 2, year + 3])
+    for (let round = 1; round <= (rounds > 0 && rounds <= 10 ? rounds : 4); round++)
+      for (const { rosterId: from } of teams) {
+        const pick = { season: String(y), round, from }
+        held.get(owner.get(pickId(pick)) ?? from)?.push(pick)
+      }
+  return held
+}
+
+/** A dynasty league as it's worth for the years ahead. */
+export interface LongTerm {
+  /** The day the values are from. */
+  day: string
+  /** What a player or a pick (`pickId`) is worth. */
+  worth: (id: string) => number
+  /** Where a player stands among everyone, and at his position; null for someone nobody rates. */
+  rank: (id: string) => { overall: number; pos: number } | null
+  /** Everyone with a value, best first. */
+  players: string[]
+  /** Roster id -> the picks it holds, best first. */
+  picks: Map<number, string[]>
+  snap: DynastySnapshot
+}
+
+export async function loadLongTerm(league: League, teams: Team[], posOf: (id: string) => string): Promise<LongTerm> {
+  const [snap, traded, list] = await Promise.all([getValues(), getTradedPicks(league.league_id), getDrafts(league.league_id)])
+  const qb = startsTwoQbs(league.roster_positions) ? 1 : 0
+  const drafts = new Map(list.map((d) => [d.season, d]))
+  const tier = pickTiers(teams)
+  const worth = (id: string) => {
+    const pick = readPickId(id)
+    if (!pick) return snap.players[id]?.[qb] ?? 0
+    const next = Number(pick.season) === Number(league.season) + 1
+    return pickValue(snap, qb, pick, teams.length, { slot: drafts.get(pick.season)?.slotOf.get(pick.from), tier: next ? tier(pick.from) : undefined })
+  }
+  const players = Object.keys(snap.players).filter((id) => worth(id) > 0).sort((a, b) => worth(b) - worth(a))
+  const ranks = new Map<string, { overall: number; pos: number }>()
+  const seen = new Map<string, number>()
+  players.forEach((id, i) => {
+    const n = (seen.get(posOf(id)) ?? 0) + 1
+    seen.set(posOf(id), n)
+    ranks.set(id, { overall: i + 1, pos: n })
+  })
+  const held = picksHeld(league, teams, traded, list)
+  const picks = new Map([...held].map(([id, ps]) => [id, ps.map(pickId).sort((a, b) => worth(b) - worth(a))]))
+  return { day: snap.day, worth, rank: (id) => ranks.get(id) ?? null, players, picks, snap }
+}
+
+/** Two sides of a trade by what they're worth for the years ahead. The gap that matters grows with the deal, as in Trade history. */
+export function longTermDeal(send: string[], receive: string[], worth: (id: string) => number) {
+  const sum = (ids: string[]) => ids.reduce((s, id) => s + worth(id), 0)
+  const [out, back] = [sum(send), sum(receive)]
+  const net = back - out
+  const size = Math.max(out, back)
+  return { out, back, net, even: Math.abs(net) < Math.max(150, size * 0.08), lopsided: Math.abs(net) >= Math.max(800, size * 0.3) }
 }

@@ -165,6 +165,12 @@ Dynasty trades are graded on market value, not points (`src/lib/dynasty.ts`), pi
 - **Size of a gap** goes with the size of the deal: under 8% of the bigger haul (150 at least) is even, over 30% (800 at least) lopsided.
 - **Every season** follows the league back to its first. Values don't adjust for tight end bonuses or league size, and FAAB isn't counted.
 
+The same values work through the rest of the app (`src/lib/useLongTerm.ts`, `src/components/LongTerm.tsx`):
+
+- **Drops** (`chooseDrops`): cutting a player costs the points this season loses plus his market value at 40 to the point, so a stash isn't cut for a few points. A pickup has to be worth more than who it costs. A player left on IR isn't cut, so his value isn't counted. If the values can't be read, drops go by this season and My team says so.
+- **Trade lab**: picks can be added to either side (`pick:season:round:roster` in the link), from Sleeper's record of who holds which. A second verdict gives the long-term gap beside this season's.
+- **Power rankings** and **Player rankings** get a Long-term view, and a player's card shows his value and rank.
+
 In other leagues, draft picks are listed but not valued. Sleeper keeps each past week's final projection, not what it was forecasting for later weeks on a given day, so "on the day" is the projection a player carried into the trade rather than a stored rest-of-season forecast.
 
 ## Player news and trade alerts

@@ -568,6 +568,10 @@ export function getDrafts(leagueId: string): Promise<RookieDraft[]> {
   return p
 }
 
+/** Future draft picks that have changed hands: `roster_id` is whose pick it was, `owner_id` who has it now. */
+export const getTradedPicks = async (leagueId: string) =>
+  (await ofLeague<{ season: string; round: number; roster_id: number; owner_id: number }[] | null>(leagueId, 'traded_picks')) ?? []
+
 /** Who was on each roster in each of these (played) weeks: week -> roster id -> player ids. */
 export async function getRosterWeeks(leagueId: string, weeks: number[]): Promise<Map<number, Map<number, Set<string>>>> {
   const all = await Promise.all(
@@ -627,6 +631,9 @@ export function scoringLabel(scoring: Record<string, number>): string {
 }
 
 const SOURCES: Record<string, string> = { fantasy_pros: 'FantasyPros', rotowire: 'Rotowire', rotoballer: 'RotoBaller' }
+/** The league's kind and scoring: "Dynasty · PPR". */
+export const leagueLabel = (l: Pick<League, 'settings' | 'scoring_settings'>) => `${Number(l.settings.type) === 2 ? 'Dynasty · ' : ''}${scoringLabel(l.scoring_settings)}`
+
 /** "fantasy_pros" -> "FantasyPros"; unknown feeds get title-cased ("some_feed" -> "Some Feed"). */
 const sourceName = (s: string | undefined) =>
   !s ? 'News' : (SOURCES[s] ?? s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()))

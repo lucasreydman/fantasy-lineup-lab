@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Flag } from '../lib/flags'
 import type { Player } from '../lib/types'
 import { shortName } from './PlayerRow'
+import { MARKET, PickBadge, pickLabel, pickOf } from './unit'
 import { fmt1, InjuryTag, PlayerAvatar, PosText } from './ui'
 
 interface SideProps {
@@ -16,15 +17,22 @@ interface SideProps {
   onOpen: (id: string) => void
   points: (id: string) => number | null
   span: string
+  /** Dynasty: the picks this side can send, what each is worth, and whose they are. */
+  picks?: string[]
+  worth?: (id: string) => number
+  nameOf: (id: number) => string
+  owner: number
 }
 
 const DOT: Record<string, string> = { danger: 'bg-down', warn: 'bg-warn' }
 
 const POS_ORDER = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF']
 
-function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, flagsFor, onOpen, points, span }: SideProps) {
+function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, flagsFor, onOpen, points, span, picks, worth, nameOf, owner }: SideProps) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
+  const [showPicks, setShowPicks] = useState(false)
+  const onPicks = showPicks && !!picks?.length
   const ref = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -63,6 +71,17 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
       <div className="flex flex-wrap items-center gap-2">
         {selected.map((id) => {
           const p = players.get(id)
+          const pick = pickOf(id)
+          if (pick)
+            return (
+              <span key={id} className="pop-in flex items-center gap-2 rounded-full bg-panel-2 py-1 pr-1 pl-1 text-[13px]">
+                <PickBadge round={pick.round} size={24} />
+                <span className="min-w-0 font-medium break-words">{pickLabel(pick, nameOf, owner)}</span>
+                <button type="button" onClick={() => onRemove(id)} aria-label="Remove" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted hover:bg-line hover:text-ink">
+                  ×
+                </button>
+              </span>
+            )
           const worst = flagsFor(id)[0]
           return (
             <span key={id} className="pop-in flex items-center gap-2 rounded-full bg-panel-2 py-1 pr-1 pl-1 text-[13px]">
@@ -98,7 +117,7 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
             onClick={() => setOpen((o) => !o)}
             className="flex h-8 items-center gap-1.5 rounded-full border border-dashed border-line px-3 text-[13px] text-muted transition hover:border-brand hover:text-brand"
           >
-            <span className="text-base leading-none">+</span> Add player
+            <span className="text-base leading-none">+</span> {picks?.length ? 'Add player or pick' : 'Add player'}
           </button>
           {open && (
             <div className="pop-in absolute top-full right-0 left-0 z-10 mt-2 max-w-80 overflow-hidden rounded-xl bg-panel-2 shadow-2xl ring-1 ring-line">
@@ -107,17 +126,36 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
                   autoFocus
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
-                  placeholder="Search roster…"
+                  placeholder={onPicks ? 'Search picks…' : 'Search roster…'}
                   className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-[13px] outline-none placeholder:text-faint"
                 />
                 <button type="button" onClick={() => setOpen(false)} className="px-3 py-2.5 text-[13px] font-semibold text-brand hover:underline">
                   Done
                 </button>
               </div>
-              <div className="px-3 pt-2 pb-1 text-right text-[11px] text-faint">Proj pts, {span}</div>
+              {!!picks?.length && (
+                <div className="flex gap-1 px-3 pt-2">
+                  {['Players', 'Draft picks'].map((label, i) => (
+                    <button key={label} type="button" aria-pressed={onPicks === !!i} onClick={() => setShowPicks(!!i)} className={`flex-1 rounded-full px-3 py-1.5 text-[12px] font-semibold transition ${onPicks === !!i ? 'bg-panel-3 text-ink ring-1 ring-faint/60' : 'text-muted hover:text-ink'}`}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="px-3 pt-2 pb-1 text-right text-[11px] text-faint">{onPicks ? 'Long-term value' : `Proj pts, ${span}`}</div>
               <div className="max-h-56 overflow-y-auto">
-                {options.length === 0 && <div className="px-3 py-3 text-[12px] text-faint">No players</div>}
-                {options.map(({ id, p, pts }) => (
+                {onPicks &&
+                  picks!
+                    .filter((id) => !selected.includes(id) && pickLabel(pickOf(id)!, nameOf, owner).toLowerCase().includes(q.trim().toLowerCase()))
+                    .map((id) => (
+                      <button key={id} type="button" onClick={() => onAdd(id)} className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] hover:bg-panel-3">
+                        <PickBadge round={pickOf(id)!.round} size={26} />
+                        <span className="min-w-0 flex-1 break-words">{pickLabel(pickOf(id)!, nameOf, owner)}</span>
+                        <span className="tabular shrink-0 font-semibold">{MARKET.n(worth?.(id) ?? 0)}</span>
+                      </button>
+                    ))}
+                {!onPicks && options.length === 0 && <div className="px-3 py-3 text-[12px] text-faint">No players</div>}
+                {!onPicks && options.map(({ id, p, pts }) => (
                   <button
                     key={id}
                     type="button"
@@ -150,6 +188,12 @@ interface Props {
   partnerName: string
   myPool: string[]
   partnerPool: string[]
+  myPicks?: string[]
+  partnerPicks?: string[]
+  worth?: (id: string) => number
+  nameOf: (id: number) => string
+  me: number
+  partner: number
   send: string[]
   receive: string[]
   players: Map<string, Player>
@@ -176,6 +220,10 @@ export function TradeBar(props: Props) {
           subtitle={`to ${props.partnerName}`}
           selected={props.send}
           pool={props.myPool}
+          picks={props.myPicks}
+          worth={props.worth}
+          nameOf={props.nameOf}
+          owner={props.me}
           players={props.players}
           onAdd={(id) => props.onSend(id, true)}
           onRemove={(id) => props.onSend(id, false)}
@@ -190,6 +238,10 @@ export function TradeBar(props: Props) {
           subtitle={`from ${props.partnerName}`}
           selected={props.receive}
           pool={props.partnerPool}
+          picks={props.partnerPicks}
+          worth={props.worth}
+          nameOf={props.nameOf}
+          owner={props.partner}
           players={props.players}
           onAdd={(id) => props.onReceive(id, true)}
           onRemove={(id) => props.onReceive(id, false)}

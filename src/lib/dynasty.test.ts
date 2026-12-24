@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { picksLookRight, pickKey, readIds, readValues, type DynastySnapshot } from '../../shared/dynasty'
-import { gradeDynastyTrade, pickId, pickTiers, pickValue, startsTwoQbs, valueDay, type DynastyCtx } from './dynasty'
+import { gradeDynastyTrade, longTermDeal, pickId, picksHeld, pickTiers, pickValue, startsTwoQbs, valueDay, type DynastyCtx } from './dynasty'
 import { traderRankings } from './history'
-import type { RawTrade } from './types'
+import { chooseDrops, planPickups, type EvalContext, type TeamEnv } from './trade'
+import type { RawTrade, Team } from './types'
 
 const day = (d: string) => Date.parse(`${d}T12:00:00Z`)
 const trade = (id: string, on: string, more: Partial<RawTrade>): RawTrade => ({
@@ -92,4 +93,50 @@ describe("DynastyProcess's files", () => {
 it('looks values up by the Friday they came out', () => {
   expect(['2026-12-18', '2026-12-24', '2026-12-25'].map((d) => valueDay(day(d)))).toEqual(['2026-12-18', '2026-12-18', '2026-12-25'])
   expect([startsTwoQbs(['QB', 'SUPER_FLEX']), startsTwoQbs(['QB', 'FLEX'])]).toEqual([true, false])
+})
+
+describe('dropping a player in a dynasty league', () => {
+  // One WR slot, three spots. 'star' starts, 'vet' backs him up on his bye, 'kid' never plays this season.
+  const pts: Record<string, number[]> = { star: [15, 0], vet: [8, 8], kid: [0, 0], scrub: [1, 1], fa: [9, 12] }
+  const ctx = (keep?: (id: string) => number): EvalContext => ({ slots: ['WR'], limit: 4, weeks: [1, 2], points: (id, w) => pts[id]?.[w - 1] ?? 0, positionsOf: () => ['WR'], keep })
+  const worth = (id: string) => ({ star: 90, kid: 50, vet: 1 })[id] ?? 0
+  it('cuts the one with nothing ahead of him, not the stash', () => {
+    expect(chooseDrops(['star', 'vet', 'kid', 'scrub'], 1, new Set(), ctx())).toEqual(['kid'])
+    expect(chooseDrops(['star', 'vet', 'kid', 'scrub'], 1, new Set(), ctx(worth))).toEqual(['scrub'])
+  })
+  it("suggests no pickup that isn't worth who has to go", () => {
+    const team = { rosterId: 1, active: ['star', 'kid'], reserve: [], taxi: [] } as unknown as Team
+    const env = (keep?: (id: string) => number): TeamEnv => {
+      const c = { ...ctx(keep), limit: 2 }
+      return { view: c, decide: c, irSlots: 0, irEligible: () => false, pool: [], posOf: () => 'WR', keepers: true }
+    }
+    expect(planPickups(team, ['fa'], env()).map((p) => p.drops)).toEqual([['kid']])
+    expect(planPickups(team, ['fa'], env(worth))).toEqual([])
+  })
+})
+
+describe('picks a team holds', () => {
+  const teams = [{ rosterId: 1 }, { rosterId: 2 }]
+  const swap = [{ season: '2027', round: 1, roster_id: 1, owner_id: 2 }]
+  const names = (m: ReturnType<typeof picksHeld>, id: number) => m.get(id)!.map(pickId)
+  it("follows trades, and leaves out this year's once they're used", () => {
+    const held = picksHeld({ season: '2026', status: 'in_season', settings: { draft_rounds: 2 } }, teams, swap, [])
+    expect(names(held, 1)).not.toContain('pick:2027:1:1')
+    expect(names(held, 2)).toEqual(expect.arrayContaining(['pick:2027:1:1', 'pick:2027:1:2', 'pick:2029:2:2']))
+    expect(names(held, 2)).not.toContain('pick:2026:1:2')
+    expect(held.get(1)!.length + held.get(2)!.length).toBe(12)
+  })
+  it("counts this year's until the draft", () => {
+    const held = picksHeld({ season: '2026', status: 'pre_draft', settings: { draft_rounds: 2 } }, teams, [], [])
+    expect(names(held, 1)).toContain('pick:2026:1:1')
+    expect(names(held, 1)).not.toContain('pick:2029:1:1')
+  })
+})
+
+describe('a trade by long-term value', () => {
+  const worth = (id: string) => ({ a: 5000, b: 4800, c: 1000 })[id] ?? 0
+  it('says when it is close and when it is not', () => {
+    expect(longTermDeal(['a'], ['b'], worth)).toMatchObject({ net: -200, even: true, lopsided: false })
+    expect(longTermDeal(['c'], ['a'], worth)).toMatchObject({ net: 4000, even: false, lopsided: true })
+  })
 })

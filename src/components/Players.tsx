@@ -13,6 +13,8 @@ import type { SharedPickups } from '../lib/trade'
 import { BoardSheet, opponentOf } from './BoardSheet'
 import { Loader } from './Loader'
 import { shortName } from './PlayerRow'
+import { useLongTerm } from '../lib/useLongTerm'
+import { LongTermPlayers } from './LongTerm'
 import { ProjectionToggle } from './ProjectionToggle'
 import { LostForGood, Who } from './bits'
 import { Dots, fmt1, gainOf, GradeChip, InjuryTag, PlayerAvatar, plainError, posColor, PosText, PracticeNote, signed, TeamAvatar } from './ui'
@@ -35,7 +37,7 @@ interface Props {
   undrafted?: boolean
 }
 
-type Window = 'ros' | 'game' | 'week'
+type Window = 'ros' | 'game' | 'week' | 'years'
 type Owned = 'all' | 'fa' | 'mine'
 type Layout = 'list' | 'board'
 
@@ -98,6 +100,7 @@ function useScored(board: LeagueBoard | null, weeks: number[]) {
 }
 
 function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, onMode, live, refresh, undrafted = false, pickups: shared = null }: Props) {
+  const { data: future } = useLongTerm()
   const [win, setWin] = useState<Window>('ros')
   const [pos, setPos] = useState('ALL')
   const [owned, setOwned] = useState<Owned>('all')
@@ -346,6 +349,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
             { v: 'ros', label: 'Rest of season' },
             { v: 'game', label: 'Per game' },
             { v: 'week', label: `Week ${currentWeek}` },
+            ...(future ? [{ v: 'years' as const, label: 'Long-term' }] : []),
           ]}
         />
         <Seg
@@ -362,14 +366,14 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
             { v: 'mine', label: 'Mine' },
           ]}
         />
-        <Seg
+        {win !== 'years' && <Seg
           value={layout}
           onChange={setLayout}
           options={[
             { v: 'list', label: 'List' },
             { v: 'board', label: 'Tier board' },
           ]}
-        />
+        />}
         <input
           type="search"
           value={query}
@@ -380,7 +384,20 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
         />
       </div>
 
-      {rows.length === 0 ? (
+      {win === 'years' && future ? (
+        <LongTermPlayers
+          data={future}
+          players={players}
+          ownerOf={ownerOf}
+          meRosterId={meRosterId}
+          passes={(id) =>
+            (all || players.get(id)?.pos === pos) &&
+            (owned === 'all' || (owned === 'fa' ? !ownerOf.has(id) : ownerOf.get(id)?.rosterId === meRosterId)) &&
+            (!q || nameOf(id).toLowerCase().includes(q))
+          }
+          onOpen={setCard}
+        />
+      ) : rows.length === 0 ? (
         <div className="rounded-2xl bg-panel px-5 py-10 text-center text-[13px] text-muted ring-1 ring-transparent">
           No players match. {q ? 'Check the spelling, or clear the filters.' : 'Try a different filter.'}
         </div>

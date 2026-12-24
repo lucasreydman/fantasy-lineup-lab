@@ -6,6 +6,7 @@ import { choppedWeek, finalWeek } from '../lib/season'
 import { carryPairs, getBrackets, getMatchupRows, getRenewal, pairRows } from '../lib/sleeper'
 import type { BracketMatch, League, MatchupRow, Player, Team } from '../lib/types'
 import { Card, Empty, WeekNav } from './bits'
+import { LongTermTeams } from './LongTerm'
 import { FinishedSeason } from './Outlook'
 import { Loader } from './Loader'
 import { shortName } from './PlayerRow'
@@ -115,7 +116,13 @@ function Ending({ league, teams, players, meRosterId, over, view, refresh }: Pro
     )
 
   const { places, champion, text } = seasonResult(meRosterId, league, teams, winners)
-  if (view === 'power') return <FinishedSeason winners={winners} teams={teams} meRosterId={meRosterId} places={places} />
+  if (view === 'power')
+    return (
+      <div className="space-y-6">
+        <FinishedSeason winners={winners} teams={teams} meRosterId={meRosterId} places={places} />
+        <LongTermTeams teams={teams} players={players} meRosterId={meRosterId} />
+      </div>
+    )
   const { wins, losses, ties, pf } = me.record
   const winner = champion !== null && champion !== meRosterId ? teams.find((t) => t.rosterId === champion) : undefined
   return (

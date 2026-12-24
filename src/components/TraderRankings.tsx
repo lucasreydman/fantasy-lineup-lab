@@ -22,9 +22,13 @@ function verdict(r: TraderRank, u: Unit): string {
     deal >= 10 && read >= 10
       ? 'Wins the deals on the day, and the players have delivered since.'
       : deal >= 10 && read <= -10
-        ? "Wins the deals on paper, but the players haven't backed it up."
+        ? deal + read >= 0
+          ? 'Wins the deals on the day, though some of that has slipped since.'
+          : "Wins the deals on paper, but the players haven't backed it up."
         : deal <= -10 && read >= 10
-          ? 'Overpays on the day, bailed out by how the players turned out.'
+          ? deal + read >= 0
+            ? 'Overpays on the day, bailed out by how the players turned out.'
+            : 'Overpays on the day, and has won only some of it back since.'
           : deal <= -10 && read <= -10
             ? 'Loses the deals on the day, and they have got worse since.'
             : deal >= 10

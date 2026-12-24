@@ -21,6 +21,9 @@ import { Loader } from './Loader'
 import { FA, IR, TeamPanel, type MoveKey } from './TeamPanel'
 import { TradeBar } from './TradeBar'
 import { Dots, TeamAvatar } from './ui'
+import { keepWorth, readPickId } from '../lib/dynasty'
+import { useLongTerm } from '../lib/useLongTerm'
+import { LongTermTrade } from './LongTerm'
 
 export interface LabState {
   me: number
@@ -48,6 +51,7 @@ interface Props {
 type Moves = Omit<TeamPlan, 'incoming' | 'outgoing'>
 
 const owns = (t: Team, id: string) => t.active.includes(id) || t.reserve.includes(id) || t.taxi.includes(id)
+const isPick = (id: string) => !!readPickId(id)
 const allPlayers = (t: Team) => [...t.active, ...t.reserve, ...t.taxi]
 const toggle = (list: string[], id: string, on: boolean) =>
   on ? (list.includes(id) ? list : [...list, id]) : list.filter((x) => x !== id)
@@ -56,9 +60,13 @@ const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a +
 export function Lab({ league, teams, players, currentWeek, initial, mode, onMode, onStateChange, live, refresh = 0 }: Props) {
   const [meId, setMeId] = useState(initial.me)
   const [partnerId, setPartnerId] = useState(initial.partner)
+  const future = useLongTerm()
+  // Players, and in a dynasty league draft picks. Only the players land on a roster.
   const [send, setSend] = useState(initial.send)
   const [receive, setReceive] = useState(initial.receive)
   // An old link can start in a week already played: today's rosters say nothing about those.
+  const sentPlayers = useMemo(() => send.filter((id) => !isPick(id)), [send])
+  const gotPlayers = useMemo(() => receive.filter((id) => !isPick(id)), [receive])
   const [horizon, setHorizon] = useState(() => {
     const start = Math.max(currentWeek, initial.horizon.start)
     return { start, end: Math.max(start, initial.horizon.end) }
@@ -76,9 +84,11 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
   // player has since been traded or dropped), and a piece the sender doesn't own would
   // otherwise land on a roster twice.
   useEffect(() => {
-    setSend((s) => (s.every((id) => owns(me, id)) ? s : s.filter((id) => owns(me, id))))
-    setReceive((r) => (r.every((id) => owns(partner, id)) ? r : r.filter((id) => owns(partner, id))))
-  }, [me, partner])
+    // Who holds a pick isn't known until the values are in; in other leagues there are none.
+    const has = (t: Team) => (id: string) => (isPick(id) ? !future.settled || !!future.data?.picks.get(t.rosterId)?.includes(id) : owns(t, id))
+    setSend((s) => (s.every(has(me)) ? s : s.filter(has(me))))
+    setReceive((r) => (r.every(has(partner)) ? r : r.filter(has(partner))))
+  }, [me, partner, future])
 
   useEffect(() => {
     onStateChange({ me: me.rosterId, partner: partner.rosterId, send, receive, horizon })
@@ -177,8 +187,9 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
       points: scorer.points,
       positionsOf: (id) => players.get(id)?.positions ?? [],
       noTeam: (id) => players.get(id)?.team === null,
+      keep: future.data ? keepWorth(future.data.snap, league.roster_positions) : undefined,
     }),
-    [league.roster_positions, horizon, scorer, players],
+    [league.roster_positions, horizon, scorer, players, future.data],
   )
   // Rest of season = through the league's last playoff week (from its settings).
   const playoffs = useMemo(() => playoffWeeks(league.settings), [league.settings])
@@ -210,21 +221,21 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
     () =>
       evaluateTeam(
         me,
-        { ...movesOf(me.rosterId), incoming: receive, outgoing: send },
+        { ...movesOf(me.rosterId), incoming: gotPlayers, outgoing: sentPlayers },
         env(freeAgents?.filter((id) => !movesOf(partner.rosterId).adds.includes(id)) ?? null, me),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [me, partner.rosterId, receive, send, moves, view, decide, freeAgents, isIrEligible],
+    [me, partner.rosterId, gotPlayers, sentPlayers, moves, view, decide, freeAgents, isIrEligible],
   )
   const partnerEval = useMemo(() => {
     const taken = new Set([...meEval.adds, ...meEval.autoAdds])
     return evaluateTeam(
       partner,
-      { ...movesOf(partner.rosterId), incoming: send, outgoing: receive },
+      { ...movesOf(partner.rosterId), incoming: sentPlayers, outgoing: gotPlayers },
       env(freeAgents?.filter((id) => !taken.has(id)) ?? null, partner),
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [partner, receive, send, moves, view, decide, freeAgents, meEval, isIrEligible])
+  }, [partner, gotPlayers, sentPlayers, moves, view, decide, freeAgents, meEval, isIrEligible])
 
   // The waiver wire is only scanned once a roster actually has room.
   const needWire = missing === 0 && (meEval.scanning || partnerEval.scanning)
@@ -275,7 +286,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
   // Automatic moves you'd make without the trade aren't something it brings you.
   const { adds: addsAnyway, activations: offIrAnyway } = meEval.beforeMoves
   const incoming = [
-    ...receive.map((id) => ({ id, via: 'trade' as const })),
+    ...gotPlayers.map((id) => ({ id, via: 'trade' as const })),
     ...[...meEval.adds, ...meEval.autoAdds.filter((id) => !addsAnyway.includes(id))].map((id) => ({ id, via: 'pickup' as const })),
     ...[...meEval.activations, ...meEval.autoActivations.filter((id) => !offIrAnyway.includes(id))].map((id) => ({ id, via: 'ir' as const })),
   ]
@@ -338,7 +349,6 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
     else if (owns(partner, id)) setReceive((r) => toggle(r, id, !r.includes(id)))
   }
 
-  const hasTrade = send.length + receive.length > 0
   const closed = tradesClosed(league, currentWeek)
   const weekIdx = view.weeks.indexOf(viewWeek)
 
@@ -397,6 +407,12 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
         partnerName={partner.name}
         myPool={allPlayers(me)}
         partnerPool={allPlayers(partner)}
+        myPicks={future.data?.picks.get(me.rosterId)}
+        partnerPicks={future.data?.picks.get(partner.rosterId)}
+        worth={future.data?.worth}
+        nameOf={(id) => teams.find((t) => t.rosterId === id)?.name ?? `Team ${id}`}
+        me={me.rosterId}
+        partner={partner.rosterId}
         send={send}
         receive={receive}
         players={players}
@@ -446,9 +462,12 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
             partner={{ name: partner.name, avatarUrl: partner.avatarUrl, ev: partnerEval }}
             week={viewWeek}
             onWeek={setViewWeek}
-            hasTrade={hasTrade}
+            hasTrade={sentPlayers.length + gotPlayers.length > 0}
             players={players}
+            dynasty={future.dynasty}
           />
+
+          <LongTermTrade me={me} partner={partner} send={send} receive={receive} players={players} nameOf={(id) => teams.find((t) => t.rosterId === id)?.name ?? `Team ${id}`} />
 
           <TradeAlerts incoming={incoming} players={players} flagsFor={flagsFor} onOpen={setCard} />
 
