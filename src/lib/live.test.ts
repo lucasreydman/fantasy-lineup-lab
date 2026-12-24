@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { LiveGame } from '../../shared/live'
 import { lineupAt } from './lineup'
 import { buildLive, gameLabel, nextPoll } from './live'
-import { bestNote, clocksFrom, gameFor, lastPlayers } from './liveMatchup'
+import { bestNote, clocksFrom, gameFor, lastPlayers, withLineups } from './liveMatchup'
 import { powerRankings, type PowerInput } from './power'
 import { makeScorer, weekLock, withLive } from './scoring'
 import type { League, MatchupRow, Player, PlayerProjections, Team } from './types'
@@ -108,6 +108,19 @@ describe('lineup locks', () => {
     expect(lu.total).toBeCloseTo(32.2)
     // He played on the bench: on the roster, no use this week.
     expect(lu.bench).toContain('benchDone')
+  })
+
+  it("locks the lineup set for the week, where Sleeper's roster still has last week's", () => {
+    const stale = team(['benchDone', 'bye'], ['done', 'benchDone', 'later', 'bye'])
+    const locked = (rows: MatchupRow[]) => {
+      const [t] = withLineups([stale], rows)
+      return lineupAt(t.active, WEEK, ctx(t, ['WR', 'WR'])).slots.map((s) => s.playerId)
+    }
+    const row = (starters: string[] | null) => ({ roster_id: 1, matchup_id: 1, points: 0, starters }) as MatchupRow
+    expect(locked([row(['done', 'later'])])).toEqual(['done', 'later'])
+    expect(locked([row(['0', '0'])])).toEqual(['benchDone', 'later'])
+    expect(locked([row(null)])).toEqual(['benchDone', 'later'])
+    expect(locked([])).toEqual(['benchDone', 'later'])
   })
 
   it("can't start a bench player whose game is over, however he did", () => {

@@ -4,7 +4,7 @@ import { describeStatus, playoffSeeds, seasonStatus, standingOrder, TONE_CLASS }
 import { playerFlags, unsaid } from '../lib/flags'
 import { gameLabel, type LiveWeek } from '../lib/live'
 import { chopFor, chopLabel, chopTone } from '../lib/chopped'
-import { bestNote, gameFor, winLabel } from '../lib/liveMatchup'
+import { bestNote, gameFor, winLabel, withLineups } from '../lib/liveMatchup'
 import { tossUp, type RosterStep, type Swap } from '../lib/moves'
 import { firstLock, leagueNumbers, sitsOut, teamNow } from '../lib/myTeam'
 import type { Plan } from '../lib/plan'
@@ -46,7 +46,7 @@ const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a +
 const pct = (x: number) => (x >= 1 ? '100%' : x >= 0.995 ? '>99%' : x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`
 
-export function MyTeam({ league, teams, everyone, players, currentWeek, meRosterId, mode, onMode, onNavigate, live, refresh, active, onMyPickups }: Props) {
+export function MyTeam({ league, teams: rostered, everyone, players, currentWeek, meRosterId, mode, onMode, onNavigate, live, refresh, active, onMyPickups }: Props) {
   const [teamId, setTeamId] = useState(meRosterId)
   const [card, setCard] = useState<string | null>(null)
   // The week the lineup and bench show, when it isn't the one the page opens on: earlier ones as played, later ones projected.
@@ -80,17 +80,22 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
   const slots = useMemo(() => starterSlots(league.roster_positions), [league.roster_positions])
   const bestBall = league.settings.best_ball === 1
 
-  const team = teams.find((t) => t.rosterId === teamId) ?? teams[0]
-  const isMe = team.rosterId === meRosterId
+  const shownId = (rostered.find((t) => t.rosterId === teamId) ?? rostered[0]).rosterId
 
   // The week's matchups from Sleeper (pairings, the playoff brackets, the earlier week of a
   // two-week round) and in-game news for this team and whoever it plays.
   const teamOf = useCallback((id: string) => players.get(id)?.team, [players])
   const focusOf = useCallback(
-    (r: MatchupRow[]) => pairRows(r).find((p) => p.includes(team.rosterId)) ?? [team.rosterId],
-    [team.rosterId],
+    (r: MatchupRow[]) => pairRows(r).find((p) => p.includes(shownId)) ?? [shownId],
+    [shownId],
   )
   const week = useLiveWeek(league, currentWeek, active, focusOf, teamOf, live)
+  // The lineups everyone has set, as the Matchup tab reads them.
+  const teams = useMemo(() => withLineups(rostered, week.rows), [rostered, week.rows])
+  /** Before they're in, the list would open on last week's lineup. */
+  const lineupsIn = !!week.rows || !!week.error
+  const team = teams.find((t) => t.rosterId === shownId)!
+  const isMe = shownId === meRosterId
   const { brackets } = week
   const pairings = useMemo(() => (week.rows ? pairRows(week.rows) : []), [week.rows])
 
@@ -210,7 +215,7 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
 
   // Your own list (not another team's you're looking at) goes to the Players tab too.
   useEffect(() => {
-    if (!mine || !onMyPickups || team.rosterId !== meRosterId) return
+    if (!mine || !lineupsIn || !onMyPickups || team.rosterId !== meRosterId) return
     onMyPickups({
       leagueId: league.league_id,
       rosterId: meRosterId,
@@ -222,7 +227,7 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
       forGood: mine.lastGame ? { game: mine.lastGame, ids: [...(mine.anyway?.drops ?? []), ...mine.pickups.flatMap((x) => x.drops)].filter(mine.forGood) } : null,
       list: mine.pickups.map((x) => ({ id: x.id, net: x.net, drops: x.drops, toIr: x.toIr, wait: [...new Set(x.drops.flatMap((id) => cutRisk(id, mine.liveWeeks[0]).map((p) => p.id)))] })),
     })
-  }, [mine, cutRisk, onMyPickups, team.rosterId, meRosterId, league.league_id])
+  }, [mine, lineupsIn, cutRisk, onMyPickups, team.rosterId, meRosterId, league.league_id])
 
   if (error)
     return (
@@ -233,7 +238,7 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
         </button>
       </div>
     )
-  if (!board || !leagueView || !mine)
+  if (!board || !leagueView || !mine || !lineupsIn)
     return (
       <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-line">
         <Spinner label="Loading your team…" />

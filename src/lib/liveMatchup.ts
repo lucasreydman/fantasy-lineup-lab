@@ -261,6 +261,21 @@ export interface WeekCtx {
   factorOf: (id: string) => number
 }
 
+const isSet = (starters: string[] | null | undefined) => !!starters?.some((id) => id && id !== '0')
+
+/**
+ * The lineup each team has set this week: its matchup row's. Sleeper's roster can still have last
+ * week's, so it only stands in while the row has none.
+ */
+export function withLineups(teams: Team[], rows: MatchupRow[] | null | undefined): Team[] {
+  if (!rows?.length) return teams
+  const byId = new Map(rows.map((r) => [r.roster_id, r.starters]))
+  return teams.map((t) => {
+    const starters = byId.get(t.rosterId)
+    return isSet(starters) ? { ...t, starters: starters! } : t
+  })
+}
+
 /** One team's week, and its total had it set its best lineup. */
 export function sideFor(team: Team, ctx: WeekCtx): { side: Side; best: LiveTotal } {
   const { league, players, week, board, games } = ctx
@@ -272,13 +287,14 @@ export function sideFor(team: Team, ctx: WeekCtx): { side: Side; best: LiveTotal
   const later = ctx.roundWeeks.filter((w) => w > week)
 
   const row = ctx.rows.find((r) => r.roster_id === team.rosterId)
+  const [asSet] = withLineups([team], ctx.rows)
   // A best lineup can use a player who only has to be moved off IR. In best ball he scores nothing until he is.
   const roster = bestBall ? team.active : readyRoster(team, week, scorer.points, players, league.settings)
   const best = lineupAt(roster, week, {
-    slots, points: scorer.points, positionsOf, lock: weekLock(scorer, { ...team, starters: row?.starters ?? [] }, bestBall),
+    slots, points: scorer.points, positionsOf, lock: weekLock(scorer, asSet, bestBall),
   })
   const bestIds = best.slots.map((s) => s.playerId)
-  const set = bestBall ? bestIds : (row?.starters ?? [])
+  const set = bestBall ? bestIds : (asSet.starters ?? [])
   const lineOf = (id: string) =>
     liveLine(
       id,

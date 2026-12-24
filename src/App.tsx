@@ -15,12 +15,13 @@ import { Spinner, TeamAvatar } from './components/ui'
 import { asReplayed, buildDemo, DEMO_ID } from './lib/demo'
 import { labFromLink, plainError } from './lib/links'
 import { gameLabel, useLive, type LiveWeek } from './lib/live'
+import { withLineups } from './lib/liveMatchup'
 import type { SharedPickups } from './lib/trade'
-import { buildTeams, getLeague, getLeagueUsers, getPlayers, getRosters, getState, getWeekProjections, leagueAvatar, NoProjections, olderPlayers, preloadAdvice, scoringLabel, startsDefenders } from './lib/sleeper'
+import { buildTeams, getLeague, getLeagueUsers, getMatchupRows, getPlayers, getRosters, getState, getWeekProjections, leagueAvatar, NoProjections, olderPlayers, preloadAdvice, scoringLabel, startsDefenders } from './lib/sleeper'
 import { withCurrentInjuries } from './lib/reports'
 import type { ProjectionMode } from './lib/scoring'
 import { beforeSeason, choppedWeek, finalWeek, isChopped, playoffWeeks, seasonOver, undrafted, weekFor } from './lib/season'
-import type { League, LeagueUser, NflState, Player, Team } from './lib/types'
+import type { League, LeagueUser, MatchupRow, NflState, Player, Team } from './lib/types'
 
 interface Loaded {
   league: League
@@ -221,6 +222,25 @@ export default function App() {
   const liveSeason = loaded && state && !over && loaded.league.season === state.season && state.season_type === 'regular' ? state.season : null
   const live = useLive(liveSeason, loaded?.currentWeek ?? 1, !!loaded && startsDefenders(loaded.league))
   const anyLive = live?.anyLive ?? false
+
+  // Who's locked in which slot, for the trade lab and Power rankings: the week's own lineups, read again at each
+  // kickoff. My team and Matchup keep their own copy fresher.
+  const kickedOff = live ? [...live.games.values()].filter((g) => g.state !== 'pre').length : 0
+  const [weekRows, setWeekRows] = useState<{ key: string; rows: MatchupRow[] } | null>(null)
+  const rowsKey = `${leagueId}:${loaded?.currentWeek}`
+  useEffect(() => {
+    if (!kickedOff || !leagueId || !loaded) return
+    let on = true
+    getMatchupRows(leagueId, loaded.currentWeek).then(
+      (rows) => on && setWeekRows({ key: rowsKey, rows }),
+      () => undefined,
+    )
+    return () => {
+      on = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rowsKey, kickedOff, refresh])
+  const asSet = useMemo(() => withLineups(stillIn, weekRows?.key === rowsKey ? weekRows.rows : null), [stillIn, weekRows, rowsKey])
 
   useEffect(() => {
     if (!leagueId) return
@@ -568,7 +588,7 @@ export default function App() {
                 <Lab
                   key={loaded.league.league_id}
                   league={loaded.league}
-                  teams={stillIn}
+                  teams={asSet}
                   players={loaded.players}
                   currentWeek={loaded.currentWeek}
                   initial={loaded.initial}
@@ -603,7 +623,7 @@ export default function App() {
                 <Rankings
                   key={loaded.league.league_id}
                   league={loaded.league}
-                  teams={stillIn}
+                  teams={asSet}
                   players={loaded.players}
                   currentWeek={loaded.currentWeek}
                   meRosterId={loaded.mine}

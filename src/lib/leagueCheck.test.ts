@@ -101,6 +101,15 @@ describe('the worker that checks leagues', () => {
     expect(theirs).toMatchObject({ id: 2, check: { line: { first: null, later: false } } })
   })
 
+  it("works from the lineup set for the week, not the one Sleeper's roster still has", () => {
+    // The roster still says `low` starts; the week's row has the swap already made.
+    const [mine] = run([...feeds, ask(1, { rows: [row(1, 'high'), row(2, 'x')] })])
+    expect(mine.check).toMatchObject({ line: { first: null, count: 0, gain: 0 }, score: { final: [12, 8] } })
+    // A row with nobody set leaves the roster's.
+    for (const starter of ['low', '0'])
+      expect(run([...feeds, ask(1, { rows: [row(1, starter), row(2, 'x')] })])[0].check).toMatchObject({ line: { first: ['Start', { id: 'high' }, 'over', { id: 'low' }], gain: 7 }, score: { final: [5, 8] } })
+  })
+
   it("gives this week's game from your side, with the lineups as set", () => {
     const rows = [row(2, 'x', 3), row(1, 'low', 4)]
     const [mine, theirs, none] = run([...feeds, ask(1, { rows, at: 99 }), ask(2, { rows }), ask(1)])

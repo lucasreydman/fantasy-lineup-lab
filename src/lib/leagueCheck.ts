@@ -10,7 +10,7 @@ import { playoffSeeds, roundOfWeek, seasonStatus, standingOrder, type Brackets }
 import { chopFor } from './chopped'
 import { starterSlots } from './lineup'
 import { loadLive, type LiveWeek } from './live'
-import { clocksFrom, gameFor } from './liveMatchup'
+import { clocksFrom, gameFor, withLineups } from './liveMatchup'
 import { loadBlendFeeds } from './market'
 import { firstLock, leagueNumbers, sitsOut, teamNow, type Todo } from './myTeam'
 import { withCurrentInjuries } from './reports'
@@ -157,7 +157,8 @@ export function checkLeague({ season, week, players, absences }: Shared, blend: 
   const { league, rosterId, brackets, earlier, factors } = data
   const chopped = isChopped(league)
   // A chopped league's advice is about the teams still in it.
-  const teams = chopped ? data.teams.filter((t) => !t.eliminated) : data.teams
+  const everyone = withLineups(data.teams, data.rows)
+  const teams = chopped ? everyone.filter((t) => !t.eliminated) : everyone
   const base = makeScorer(projections, league.scoring_settings, blend ? { ctx: blend, players } : null)
   const now = live.week === week && live.season === season ? live : null
   const board = { projections, scorer: availabilityOn(withLive(base, now, players, league.scoring_settings), players, week, absences, now) }
@@ -169,7 +170,7 @@ export function checkLeague({ season, week, players, absences }: Shared, blend: 
   const pairings = pairRows(data.rows)
   const weekNow = { rows: data.rows, roundWeeks: roundWeeksOf(league.settings, week), earlier, factorOf: (id: string) => factors.get(id) ?? 1 }
   const game = { ...weekNow, league, players, week, board, games: clocksFrom(live) }
-  const chop = chopped ? chopFor(data.teams, game) : null
+  const chop = chopped ? chopFor(everyone, game) : null
   const mine = chop?.teams.find((x) => x.side.team === team)
   const { todo, weighted } = teamNow({
     ...ctx,
