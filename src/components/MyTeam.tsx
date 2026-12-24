@@ -342,6 +342,14 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       </span>
     )
 
+  /** A cut a dynasty or keeper team out of the title race would make for one game. */
+  const forGood = (id: string, him: ReactNode = 'him') =>
+    mine.forGood(id) && (
+      <span className="block text-[11.5px] leading-relaxed text-warn">
+        Only for this {mine.lastGame} game; you lose {him} for good
+      </span>
+    )
+
   /** A waiver target: who he'd start over and when, and who makes way. */
   const pickupRow = (pick: (typeof mine.pickups)[number]) => {
     const p = players.get(pick.id)
@@ -405,6 +413,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
               Drop <Who id={id} players={players} tone="text-down" />
               {` (${players.get(id)?.pos ?? '?'} · ${fmt1(pick.dropProj[i])} proj ${mine.liveWeeks.length > 1 ? 'left' : `W${mine.liveWeeks[0]}`})`}
               {id === pick.swap && `, you're full at ${players.get(id)?.pos ?? 'his position'}`}
+              {forGood(id)}
               <CutRisk drop={id} week={mine.liveWeeks[0]} risk={cutRisk} players={players} />
             </span>
           ))}
@@ -443,6 +452,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
           {s.to === 'ir' ? ' to IR' : s.fromIr ? ' from IR' : ''}
         </>
       )}
+      {s.out && s.to === 'cut' && forGood(s.out, <Who id={s.out} players={players} tone="text-warn" />)}
       {s.out && s.to === 'cut' && <CutRisk drop={s.out} week={mine.liveWeeks[0]} risk={cutRisk} players={players} />}
     </Step>
   )

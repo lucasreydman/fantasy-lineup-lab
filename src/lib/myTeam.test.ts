@@ -105,3 +105,38 @@ describe('once the week is final', () => {
     expect(run({ points, active, brackets, week: 17 }).todo).toMatchObject({ forWeek: null, add: null, moves: [] })
   })
 })
+
+describe('cuts a dynasty or keeper team makes for one game', () => {
+  const points = { rb1: 10, rb2: 2, rb5: 15 }
+  const base: Setup = { points, active: ['rb1', 'rb2'], states: ['pre', 'pre'] }
+  // Beaten in the semifinal, with a game for third place in Week 17.
+  const place: Brackets = { winners: [match(1, 1, 2, 1, { w: 2, l: 1 }), match(2, 1, 3, 4, { w: 3, l: 4 }), final(2, 3), match(4, 2, 1, 4, { p: 3 })], losers: [] }
+  const title: Brackets = { winners: [match(1, 1, 1, 2, { w: 1, l: 2 }), match(2, 1, 3, 4, { w: 3, l: 4 }), final(1, 3)], losers: [] }
+
+  it("keeps the pickup out of the list when the team can't win the title, but not off the page", () => {
+    for (const type of [1, 2]) {
+      const now = run({ ...base, week: 17, brackets: place, type })
+      expect(now.todo.add).toBeNull()
+      expect(now.line.first).toBeNull()
+      expect(now.pickups[0]).toMatchObject({ id: 'rb5', drops: ['rb2'] })
+      expect(now).toMatchObject({ lastGame: 'placement' })
+      expect(now.forGood('rb2')).toBe(true)
+    }
+  })
+
+  it('makes it in a title game, and in a league that starts over', () => {
+    const chasing = run({ ...base, week: 17, brackets: title, type: 2 })
+    expect(chasing.todo.add?.id).toBe('rb5')
+    expect(chasing.forGood('rb2')).toBe(false)
+    expect(run({ ...base, week: 17, brackets: place }).todo.add?.id).toBe('rb5')
+  })
+
+  it('still swaps a kicker or defense, though a bigger pickup is held back', () => {
+    const { todo, pickups } = run({
+      points: { rb1: 10, rb2: 2, def1: 4, rb5: 15, def5: 8 }, active: ['rb1', 'rb2', 'def1'],
+      states: ['pre', 'pre'], week: 17, brackets: place, type: 1, slots: ['RB', 'DEF', 'BN'],
+    })
+    expect(pickups[0].id).toBe('rb5')
+    expect(todo.add).toMatchObject({ id: 'def5', drops: ['def1'] })
+  })
+})

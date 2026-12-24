@@ -272,7 +272,11 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
   // The projection is the best lineup settled now, as on every other tab. With no game this week there's nothing to lock in.
   const lineup = free?.settled ?? lineupAt(roster, currentWeek, { slots, points, positionsOf: leagueView.positionsOf, lock: noGame ? null : lock })
   const now = standing(lineup)
-  const top = pickups[0]
+  // Out of the title race in a league that carries players over, one more game isn't worth losing anyone but a
+  // kicker or defense for: those cuts are marked, and a pickup that takes one stays out of the list.
+  const lastGame = env.keepers && status?.kind === 'game' && !status.title ? (status.bracket === 'losers' ? 'consolation' : 'placement') : null
+  const forGood = (id: string) => !!lastGame && !['K', 'DEF'].includes(leagueView.posOf(id))
+  const top = pickups.find((x) => !x.drops.some(forGood))
   // One the projections can't call isn't worth a line up there.
   const canAdd = top && !first?.held && !after && !tossUp(top.net, leagueView.posOf(top.id)) && ![top.id, ...top.drops, ...top.toIr].some(held) ? top : null
   // A pickup and a plan that need the same player: the one worth more stands.
@@ -328,7 +332,7 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
     anyway: first ? (pickups.length && !first.held ? first.moves : withoutSpareIrCuts(team, first.moves, env.irSlots)) : null,
     note,
     ir: { comingBack, staying, returns: (after ?? first?.ev ?? baseline)?.returns ?? [], open: irOpen, slots: env.irSlots, stashable, tags: irTags(league.settings) },
-    lineup, shown, bench, roster, laterRoster: after?.rosterAfter ?? moved, todo, alerts, pickups, now, weights, weighted, liveWeeks,
+    lastGame, forGood, lineup, shown, bench, roster, laterRoster: after?.rosterAfter ?? moved, todo, alerts, pickups, now, weights, weighted, liveWeeks,
     seed: seeds?.get(team.rosterId) ?? null,
     weekRank: rankOf(leagueView.thisWeek.map((l, k) => (k === i ? lineup.total : l.total)), i),
     rosAvg: leagueView.rosAvg[i],
