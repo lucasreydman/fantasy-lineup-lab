@@ -75,7 +75,7 @@ export interface LeagueBoard {
   projections: Map<string, PlayerProjections>
   scorer: Scorer
   /** What each player has averaged in the games he's played this season (league scoring, finished games of the current week included), and the last week he played. */
-  actual: Map<string, { avg: number; games: number; last: number }>
+  actual: (id: string) => { avg: number; games: number; last: number } | null
   blend: BlendState
   /** Lineup Lab numbers are in use (asked for, and the market data arrived). */
   lab: boolean
@@ -141,21 +141,25 @@ export function useLeagueBoard(
   )
   // Finished games of the current week join the season numbers the moment they're final.
   const finals = liveNow?.finals ?? 0
+  const ready = !!scorer
+  // Worked out for a player when he's asked for: scoring everyone's whole season at once freezes a phone.
   const actual = useMemo(() => {
-    const out = new Map<string, { avg: number; games: number; last: number }>()
-    const lines = new Map<string, { total: number; games: number; last: number }>()
-    const add = (id: string, week: number, line: Record<string, number>) => {
-      const cur = lines.get(id) ?? { total: 0, games: 0, last: 0 }
-      lines.set(id, { total: cur.total + scoreStats(line, league.scoring_settings), games: cur.games + 1, last: Math.max(cur.last, week) })
+    const cache = new Map<string, ReturnType<LeagueBoard['actual']>>()
+    return (id: string) => {
+      let hit = cache.get(id)
+      if (hit === undefined) {
+        const lines = Object.entries(stats?.get(id) ?? {}).map(([week, line]) => ({ week: Number(week), line }))
+        const now = liveNow?.stats.get(id)
+        if (now && (now.gp ?? 0) > 0 && scorer?.live(id)?.state === 'final') lines.push({ week: liveNow!.week, line: now })
+        const total = lines.reduce((sum, x) => sum + scoreStats(x.line, league.scoring_settings), 0)
+        hit = lines.length ? { avg: total / lines.length, games: lines.length, last: Math.max(...lines.map((x) => x.week)) } : null
+        cache.set(id, hit)
+      }
+      return hit
     }
-    for (const [id, byWeek] of stats ?? []) for (const [week, line] of Object.entries(byWeek)) add(id, Number(week), line)
-    if (liveNow && scorer)
-      for (const [id, line] of liveNow.stats) if ((line.gp ?? 0) > 0 && scorer.live(id)?.state === 'final') add(id, liveNow.week, line)
-    for (const [id, x] of lines) out.set(id, { avg: x.total / x.games, games: x.games, last: x.last })
-    return out
-    // Recomputed when a game goes final, not on every tick of a game in progress.
+    // Started over when a game goes final, not on every tick of a game in progress.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stats, league.scoring_settings, finals])
+  }, [stats, league.scoring_settings, finals, ready])
 
   // Hold the page until Lineup Lab's numbers are in (or have failed), so it doesn't
   // render Sleeper's ranks and then reshuffle a second later.

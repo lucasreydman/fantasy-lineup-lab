@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useDeferredValue, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, startTransition, useCallback, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { tagOf } from '../lib/flags'
 import { starterSlots } from '../lib/lineup'
 import {
@@ -8,7 +8,7 @@ import { gameLabel, type LiveWeek } from '../lib/live'
 import type { ProjectionMode } from '../lib/scoring'
 import { playoffWeeks, tradesOpen } from '../lib/season'
 import type { League, Player, Team } from '../lib/types'
-import { useLeagueBoard } from '../lib/useProjections'
+import { useLeagueBoard, type LeagueBoard } from '../lib/useProjections'
 import type { SharedPickups } from '../lib/trade'
 import { BoardSheet, opponentOf } from './BoardSheet'
 import { shortName } from './PlayerRow'
@@ -65,6 +65,30 @@ export function Players(props: Props) {
   return open ? <PlayerBoard {...props} /> : <Ranking />
 }
 
+/** The board once every projection in it has been scored, a slice at a time: the scorer keeps them, so ranking is quick. */
+function useScored(board: LeagueBoard | null, weeks: number[]) {
+  const [done, setDone] = useState<Pick<LeagueBoard, 'scorer' | 'projections'> | null>(null)
+  const { scorer, projections } = board ?? {}
+  useEffect(() => {
+    if (!scorer || !projections) return
+    const ids = [...projections.keys()]
+    let i = 0
+    let timer = 0
+    const slice = () => {
+      const stop = performance.now() + 30
+      while (i < ids.length && performance.now() < stop) {
+        for (const w of weeks) scorer.proj(ids[i], w)
+        i++
+      }
+      if (i < ids.length) timer = window.setTimeout(slice)
+      else startTransition(() => setDone({ scorer, projections }))
+    }
+    slice()
+    return () => window.clearTimeout(timer)
+  }, [scorer, projections, weeks])
+  return done
+}
+
 function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, onMode, live, refresh, pickups: shared = null }: Props) {
   const [win, setWin] = useState<Window>('ros')
   const [pos, setPos] = useState('ALL')
@@ -83,8 +107,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
   const rankWeeks = rosWeeks
   const { board, error, retry } = useLeagueBoard(league, players, currentWeek, lastWeek, mode, live, refresh)
   // Ranked in the background, a step behind the feeds, for the same reason.
-  const scorer = useDeferredValue(board?.scorer ?? null)
-  const projections = useDeferredValue(board?.projections ?? null)
+  const { scorer, projections } = useScored(board, rankWeeks) ?? {}
 
   const ownerOf = useMemo(() => {
     const m = new Map<string, Team>()
@@ -428,6 +451,12 @@ function Owner({ team, me }: { team: Team | undefined; me: boolean }) {
   )
 }
 
+/** On its own so a long list's averages are worked out a row at a time. */
+function Season({ board, id }: { board: LeagueBoard; id: string }) {
+  const season = board.actual(id)
+  return season ? fmt1(season.avg) : '–'
+}
+
 const GRID =
   'grid items-center gap-x-3 grid-cols-[1.5rem_minmax(0,1fr)_5rem_3.25rem] lg:grid-cols-[2rem_minmax(0,1.5fr)_6.75rem_4.5rem_minmax(0,1fr)_3.5rem_3.5rem_3.5rem_8.5rem]'
 
@@ -439,7 +468,7 @@ function RankList({
   top: number
   win: Window
   math: Map<string, PositionMath>
-  board: NonNullable<ReturnType<typeof useLeagueBoard>['board']>
+  board: LeagueBoard
   players: Map<string, Player>
   ownerOf: Map<string, Team>
   meRosterId: number
@@ -496,7 +525,6 @@ function RankList({
           )
         }
         const opp = opponentOf(board.projections.get(r.id), currentWeek)
-        const season = board.actual.get(r.id)
         const back = backOf(r.id)
         const lv = board.scorer.live(r.id)
         return (
@@ -551,7 +579,7 @@ function RankList({
                 {fmt1(r.total)}
                 {win !== 'week' && <span className="text-[10.5px] text-faint"> /{r.games}</span>}
               </span>
-              <span className="tabular hidden text-right text-[13px] text-muted lg:block">{season ? fmt1(season.avg) : '–'}</span>
+              <span className="tabular hidden text-right text-[13px] text-muted lg:block"><Season board={board} id={r.id} /></span>
               <span className="flex items-center justify-end gap-2">
                 <span className="hidden h-1.5 flex-1 overflow-hidden rounded-full bg-panel-3 lg:block">
                   <span
