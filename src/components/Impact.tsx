@@ -94,9 +94,11 @@ interface ImpactProps {
   onWeek: (w: number) => void
   hasTrade: boolean
   players: Map<string, Player>
+  /** Dynasty: the verdict here is only on this season. */
+  dynasty?: boolean
 }
 
-export function Impact({ me, partner, week, onWeek, hasTrade, players }: ImpactProps) {
+export function Impact({ me, partner, week, onWeek, hasTrade, players, dynasty }: ImpactProps) {
   const n = me.ev.weeks.length
   const range = n === 1 ? `Week ${me.ev.weeks[0].week}` : `Weeks ${me.ev.weeks[0].week}–${me.ev.weeks[n - 1].week}`
   return (
@@ -105,7 +107,7 @@ export function Impact({ me, partner, week, onWeek, hasTrade, players }: ImpactP
         <h3 className="text-[16px]">
           <Dots>{`Projected impact · ${range}`}</Dots>
         </h3>
-        {hasTrade && <Verdict me={me.ev.delta} partner={partner.ev.delta} />}
+        {hasTrade && <Verdict me={me.ev.delta} partner={partner.ev.delta} lead={dynasty ? 'This season: ' : ''} />}
       </div>
       <div className="grid gap-3 md:grid-cols-2">
         <ImpactCard {...me} label="You" n={n} players={players} />
@@ -116,10 +118,10 @@ export function Impact({ me, partner, week, onWeek, hasTrade, players }: ImpactP
   )
 }
 
-function Verdict({ me, partner }: { me: number; partner: number }) {
+function Verdict({ me, partner, lead }: { me: number; partner: number; lead: string }) {
   const { text, tone } = tradeVerdict(me, partner)
   const color = { up: 'bg-up/15 text-up', level: 'bg-panel-3 text-muted', down: 'bg-down/15 text-down' }[tone]
-  return <span className={`rounded-full px-3 py-1 text-[12px] font-semibold ${color}`}>{text}</span>
+  return <span className={`rounded-full px-3 py-1 text-[12px] font-semibold ${color}`}>{lead && text ? lead + text[0].toLowerCase() + text.slice(1) : text}</span>
 }
 
 function ImpactCard({

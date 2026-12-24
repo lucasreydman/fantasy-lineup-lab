@@ -655,7 +655,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
                   <span className="tabular text-right leading-tight">
                     <span className={`block text-[14px] font-bold ${x.move > 0 ? 'text-up' : 'text-down'}`}>{unit.s(x.move)}</span>
                     <Dots end className="text-[10.5px] text-faint max-sm:flex-col max-sm:items-end">
-                      {`${unit.n(x.g.thenValue)}\u00a0then · ${unit.n(x.g.nowValue)}\u00a0now`}
+                      {`${unit.n(x.g.thenValue)}\u00a0then · ${unit.n(x.g.nowValue)}\u00a0${unit.market && x.g.flip ? 'when traded' : unit.market && x.g.dropped ? 'dropped' : 'now'}`}
                     </Dots>
                   </span>
                 </button>
@@ -741,9 +741,9 @@ function story(
     .sort((a, b) => Math.abs(b.move) - Math.abs(a.move))[0]
   const why =
     mover && Math.abs(mover.move) >= 10 * u.per
-      ? ` The big mover: ${playerName(mover.g.id)}, who went to ${nameOf(mover.to)} worth ${u.n(mover.g.thenValue)} and ${over ? '' : 'is '}${
-          over ? 'ended up worth' : mover.move > 0 ? 'now worth' : 'down to'
-        } ${u.n(mover.g.nowValue)}.`
+      ? ` The big mover: ${playerName(mover.g.id)}, who went to ${nameOf(mover.to)} worth ${u.n(mover.g.thenValue)} and ${over ? '' : u.market && mover.g.flip ? 'was ' : 'is '}${
+          over ? 'ended up worth' : u.market && mover.g.flip ? 'worth' : mover.move > 0 ? 'now worth' : 'down to'
+        } ${u.n(mover.g.nowValue)}${u.market && mover.g.flip ? ' when traded on' : ''}.`
       : ''
   const now = trade.winnerNow
   const then = trade.winnerThen
@@ -1044,7 +1044,7 @@ function SideBlock({
               <span className="tabular shrink-0 text-right text-[11px] leading-tight text-muted">
                 then {u.n(g.thenValue)}
                 <span className={`block font-semibold ${move >= 10 * u.per ? 'text-up' : move <= -10 * u.per ? 'text-down' : 'text-ink'}`}>
-                  now {u.n(g.nowValue)}
+                  {u.market && g.flip ? 'when traded' : u.market && g.dropped ? 'dropped' : 'now'} {u.n(g.nowValue)}
                 </span>
               </span>
             </li>

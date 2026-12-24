@@ -8,7 +8,7 @@ import { LogoMark } from './LogoMark'
 import { Who } from './bits'
 import { chopLabel, chopTone } from '../lib/chopped'
 import { inPlayoffs, myLeagueStatus, TONE_CLASS, type MyLeagueStatus } from '../lib/bracket'
-import { getBrackets, getLeague, getLeagueUsers, getRosters, leagueAvatar, NoProjections, scoringLabel } from '../lib/sleeper'
+import { getBrackets, getLeague, getLeagueUsers, getRosters, leagueAvatar, NoProjections, leagueLabel } from '../lib/sleeper'
 import { leagueChecker, type LeagueCheck, type LeagueChecker, type LeagueChop, type LeagueLine, type LeagueScore } from '../lib/leagueCheck'
 import { winLabel } from '../lib/liveMatchup'
 import { plainError, readEntry } from '../lib/links'
@@ -286,7 +286,7 @@ export function Setup({ state, account, leagues, arrangement, onArrange, error, 
                 <div className="break-words text-[15px] font-semibold">{l.name}</div>
                 <Dots className="text-[12px] text-muted">
                   {`${l.total_rosters}\u00a0teams`}
-                  {scoringLabel(l.scoring_settings)}
+                  {leagueLabel(l)}
                   {l.roster_positions.includes('SUPER_FLEX') && 'Superflex'}
                 </Dots>
                 {!hasStarted(l, state) && <div className="mt-1 text-[11.5px] text-muted">{STARTED.has(l.status ?? '') ? "Season hasn't started" : 'Not drafted yet'}</div>}

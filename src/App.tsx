@@ -1,3 +1,4 @@
+import { LongTermContext, useLoadLongTerm } from './lib/useLongTerm'
 import { memo, startTransition, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { LogoMark, Wordmark } from './components/LogoMark'
 import { UpdateNote } from './components/UpdateNote'
@@ -15,7 +16,7 @@ import { labFromLink, plainError } from './lib/links'
 import { gameLabel, useLive, type LiveWeek } from './lib/live'
 import { withLineups } from './lib/liveMatchup'
 import type { SharedPickups } from './lib/trade'
-import { buildTeams, getLeague, getMatchupRows, getPlayers, getRosters, getState, getWeekProjections, leagueAvatar, NoProjections, olderPlayers, preloadAdvice, preloadProjections, scoringLabel, startsDefenders } from './lib/sleeper'
+import { buildTeams, getLeague, getMatchupRows, getPlayers, getRosters, getState, getWeekProjections, leagueAvatar, NoProjections, olderPlayers, preloadAdvice, preloadProjections, leagueLabel, startsDefenders } from './lib/sleeper'
 import { withCurrentInjuries } from './lib/reports'
 import type { ProjectionMode } from './lib/scoring'
 import { markTourSeen, tourSeen } from './lib/tour'
@@ -105,6 +106,8 @@ if (typeof window !== 'undefined') {
   else if (readAccount()) Setup.preload()
   else SignIn.preload()
 }
+
+const NO_TEAMS: Team[] = []
 
 export default function App() {
   const [state, setState] = useState<NflState | null>(null)
@@ -318,6 +321,7 @@ export default function App() {
   const liveSeason = loaded && state && !over && loaded.league.season === state.season && state.season_type === 'regular' ? state.season : null
   const live = useLive(liveSeason, loaded?.currentWeek ?? 1, !!loaded && startsDefenders(loaded.league))
   const anyLive = live?.anyLive ?? false
+  const future = useLoadLongTerm(loaded?.league, loaded?.teams ?? NO_TEAMS, loaded?.players, refresh)
 
   // Who's locked in which slot, for the trade lab and Power rankings: the week's own lineups, read again at each
   // kickoff. My team and Matchup keep their own copy fresher.
@@ -649,7 +653,7 @@ export default function App() {
                 <span className="block break-words text-[13px] font-semibold">{loaded.league.name}</span>
                 <Dots className="text-[11px] text-muted">
                   {chopped && !over ? `${stillIn.length} of ${loaded.teams.length} teams left` : <span className="max-sm:hidden">{loaded.teams.length} teams</span>}
-                  {scoringLabel(loaded.league.scoring_settings)}
+                  {leagueLabel(loaded.league)}
                   {over ? `${loaded.league.season}, finished` : waiting ? `${loaded.league.season}, not started` : loaded.league.replay ? `Week ${loaded.currentWeek} of ${loaded.league.season}, replayed` : `Week ${loaded.currentWeek}`}
                   <LiveNote live={live} />
                 </Dots>
@@ -715,7 +719,7 @@ export default function App() {
             <WhichTeam teams={loaded.teams} onPick={claim} />
           </Suspense>
         ) : loaded && state && loaded.mine !== null ? (
-          <>
+          <LongTermContext value={future}>
             <TabBar tabs={VIEWS} current={view} onPick={show} />
             {/* Views mount on first visit and then stay, so a trade in progress survives a look elsewhere. */}
             {/* The Players tab shows My team's pickups, so My team runs whenever either has been opened. */}
@@ -852,7 +856,7 @@ export default function App() {
                 />
               </Pane>
             )}
-          </>
+          </LongTermContext>
         ) : (
           <Suspense fallback={<Opening />}>
           {account && state ? (

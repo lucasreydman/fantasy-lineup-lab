@@ -15,6 +15,8 @@ import { isChopped, playoffWeeks, roundRobin } from '../lib/season'
 import { getAbsences, missedOf } from '../lib/useProjections'
 import { getBrackets, getMatchupRows, getPairings, getWeekProjections, startsDefenders } from '../lib/sleeper'
 import type { BracketMatch, League, Player, Team } from '../lib/types'
+import { useLongTerm } from '../lib/useLongTerm'
+import { LongTermTeams } from './LongTerm'
 import { FinishedSeason, Outlook } from './Outlook'
 import { Loader } from './Loader'
 import { shortName } from './PlayerRow'
@@ -111,7 +113,8 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [open, setOpen] = useState<number | null>(meRosterId)
-  const [tab, setTab] = useState<'power' | 'outlook'>('power')
+  const { dynasty } = useLongTerm()
+  const [tab, setTab] = useState<'power' | 'outlook' | 'future'>('power')
 
   const playoffs = useMemo(() => playoffWeeks(league.settings), [league.settings])
   // No games, no playoffs: only strength to rank.
@@ -263,7 +266,13 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
     }
   }, [league, teams, players, weeks, firstWeek, currentWeek, chopped, playoffs.start, playoffs.end, attempt, finals, haveLive, refresh, active])
 
-  if (over) return <FinishedSeason winners={over} teams={teams} meRosterId={meRosterId} />
+  if (over)
+    return (
+      <div className="space-y-6">
+        <FinishedSeason winners={over} teams={teams} meRosterId={meRosterId} />
+        <LongTermTeams teams={teams} players={players} meRosterId={meRosterId} />
+      </div>
+    )
   if (error)
     return (
       <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
@@ -318,7 +327,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
         <div>
           <h2 className="text-xl font-bold">Power rankings</h2>
-          <p className="mt-0.5 text-[12.5px] text-muted">
+          <p hidden={tab === 'future'} className="mt-0.5 text-[12.5px] text-muted">
             Rest of season, {weeks.length > 1 ? `Weeks\u00a0${weeks[0]}–${weeks[weeks.length - 1]}` : `Week\u00a0${weeks[0]}`}, from {result.sims.toLocaleString()} simulated seasons on{' '}
             {data.lab ? 'Lineup Lab projections' : "Sleeper projections (market data didn't load)"}
             {league.settings.best_ball === 1
@@ -327,7 +336,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
             {inPlayoffs && ' Win chances here are simulated, so they can differ from Matchup’s.'}
           </p>
         </div>
-        {mine && (
+        {mine && tab !== 'future' && (
           <div className="rounded-xl bg-panel px-4 py-2.5 text-[13px] ring-1 ring-transparent">
             You're <span className="font-bold text-brand">{ordinal(mine.rank)}</span> of {result.teams.length}
             {inPlayoffs ? (
@@ -350,20 +359,21 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
         )}
       </div>
 
-      <div className={`max-w-full overflow-x-auto rounded-full bg-panel-2 p-1 ring-1 ring-line ${chopped ? 'hidden' : 'flex sm:inline-flex'}`} role="tablist">
+      <div className={`max-w-full overflow-x-auto rounded-full bg-panel-2 p-1 ring-1 ring-line ${chopped && !dynasty ? 'hidden' : 'flex sm:inline-flex'}`} role="tablist">
         {(
           [
             ['power', 'Power rankings'],
             ['outlook', 'Standings & bracket'],
+            ['future', 'Long-term'],
           ] as const
-        ).map(([id, label]) => (
+        ).filter(([id]) => (id === 'future' ? dynasty : id === 'power' || !chopped)).map(([id, label]) => (
           <button
             key={id}
             type="button"
             role="tab"
             aria-selected={tab === id}
             onClick={() => setTab(id)}
-            className={`flex-1 rounded-full px-4 py-1.5 text-[12.5px] font-semibold whitespace-nowrap transition sm:flex-none ${
+            className={`flex-1 rounded-full px-4 py-1.5 text-[12.5px] font-semibold transition max-sm:px-2 sm:flex-none sm:whitespace-nowrap ${
               tab === id ? 'bg-panel-3 text-ink ring-1 ring-faint/60' : 'text-muted hover:text-ink'
             }`}
           >
@@ -372,6 +382,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
         ))}
       </div>
 
+      {tab === 'future' && <LongTermTeams teams={teams} players={players} meRosterId={meRosterId} />}
       {tab === 'outlook' && <Outlook result={result} teams={byId} meRosterId={meRosterId} />}
 
       <div data-tour="power" className={`overflow-hidden rounded-2xl bg-panel ${tab === 'power' ? '' : 'hidden'}`}>

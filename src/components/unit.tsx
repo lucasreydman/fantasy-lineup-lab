@@ -29,6 +29,6 @@ export const PickBadge = ({ round, size }: { round: number; size: number }) => (
     {round}
   </span>
 )
-/** "2027 1st", or whose it was too when it isn't their own. */
-export const pickLabel = (p: PickRef, nameOf: (id: number) => string, owner?: number) => (p.from === owner ? `${pickName(p)}, their own` : `${pickName(p)} from ${nameOf(p.from)}`)
+/** "2027 1st", with whose pick it was first when `owner` got it from someone else. */
+export const pickLabel = (p: PickRef, nameOf: (id: number) => string, owner?: number) => (p.from === owner ? pickName(p) : `${pickName(p)} from ${nameOf(p.from)}`)
 export const pickOf = (id: string) => readPickId(id)

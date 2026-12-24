@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Account } from '../lib/account'
 import { arranged, type Arrangement } from '../lib/arrange'
-import { leagueAvatar, scoringLabel } from '../lib/sleeper'
+import { leagueAvatar, leagueLabel } from '../lib/sleeper'
 import type { League } from '../lib/types'
 import { ArrangeButton, ArrangeLeagues, Pin } from './ArrangeLeagues'
 import { ColorsButton } from './Colors'
@@ -61,7 +61,7 @@ export function LeagueSheet({ account, current, leagues, arrangement, onArrange,
                   <span className="block break-words text-[14.5px] font-semibold">{l.name}</span>
                   <Dots className="text-[12px] text-muted">
                     {`${l.total_rosters}\u00a0teams`}
-                    {scoringLabel(l.scoring_settings)}
+                    {leagueLabel(l)}
                     {l.season !== newest && l.season}
                   </Dots>
                 </span>

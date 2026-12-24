@@ -34,6 +34,13 @@ const MOVES: Term[] = [
   { word: '+2.1 if you check', body: "The player might not play. That's what you gain by checking the news before kickoff and using the backup if he's out." },
 ]
 
+const DYNASTY: Term[] = [
+  { word: 'Long-term value', body: "What a player or draft pick is worth for the years ahead, from expert rankings. The best player is worth about 10,000. It's in the Trade lab, Player rankings and Power rankings, and on each player's card." },
+  { word: 'Trading picks', body: 'In the Trade lab, tap Add player or pick. You see what the deal does for this season, and what it does long-term.' },
+  { word: 'Who to drop', body: "Drops count the years ahead, so you won't be told to cut a good young player for a few points this week." },
+  { word: 'Old trades', body: 'A pick that has been used counts as the player it became.' },
+]
+
 const NUMBERS: Term[] = [
   { word: 'Projected points', body: "What a player should score, using your league's scoring. Once his game starts, it's the points he has plus what's projected for the time left." },
   {
@@ -102,6 +109,10 @@ export function Guide({ onTour, onClose }: { /** Missing when there's no league 
         <section>
           <h3 className="text-[16px]">Words in Trade history</h3>
           <Terms items={TRADES} />
+        </section>
+        <section>
+          <h3 className="text-[16px]">In a dynasty league</h3>
+          <Terms items={DYNASTY} />
         </section>
         <section>
           <h3 className="text-[16px]">Good to know</h3>

@@ -4,10 +4,12 @@
 // (leagueCheck.worker.ts) by the tabs' own code. Any failure is a failure: a check that didn't
 // finish must never read as nothing to do.
 
+import type { DynastySnapshot } from '../../shared/dynasty'
 import type { DvpSnapshot, MarketSnapshot } from '../../shared/market'
 import { buildBlendCtx, type BlendCtx } from './blend'
 import { playoffSeeds, roundOfWeek, seasonStatus, standingOrder, type Brackets } from './bracket'
 import { chopFor } from './chopped'
+import { getValues, isDynasty, keepWorth } from './dynasty'
 import { starterSlots } from './lineup'
 import { loadLive, type LiveWeek } from './live'
 import { clocksFrom, gameFor, withLineups } from './liveMatchup'
@@ -141,6 +143,8 @@ interface LeagueData {
   earlier: Map<number, number>
   /** In-game news, as `hurtInGame` gives it. */
   factors: Map<string, number>
+  /** Dynasty leagues: what everyone is worth for the years ahead; null if that couldn't be read. */
+  values?: DynastySnapshot | null
 }
 
 /** Sent to the worker: the feeds once each, then a league at a time. */
@@ -187,6 +191,7 @@ export function checkLeague({ season, week, players, absences }: Shared, blend: 
     live: now,
     chopped: mine?.chance,
     field: chop?.teams.length,
+    keep: data.values ? keepWorth(data.values, league.roster_positions) : undefined,
   })
   const oppId = pairings.find((p) => p.includes(rosterId))?.find((id) => id !== rosterId)
   const opp = teams.find((t) => t.rosterId === oppId)
@@ -310,12 +315,13 @@ export function leagueChecker(state: NflState, mode: ProjectionMode): LeagueChec
       const me = teams.find((t) => t.ownerIds.includes(userId))
       if (!me) throw new Error('No team in this league')
       const roundWeeks = roundWeeksOf(league.settings, week)
-      const [players, { key, live }, got, brackets, before] = await Promise.all([
+      const [players, { key, live }, got, brackets, before, values] = await Promise.all([
         shared,
         weeksFor(league),
         getMatchupRows(id, week).then((rows) => ({ rows, at: Date.now() })),
         roundOfWeek(league.settings, week) > 0 ? getBrackets(id) : null,
         Promise.all(roundWeeks.filter((w) => w < week).map((w) => getMatchupRows(id, w))),
+        isDynasty(league) ? getValues().catch(() => null) : null,
       ])
       const rows = carryPairs(got.rows, before[before.length - 1])
       const factors = live.anyLive
@@ -323,7 +329,7 @@ export function leagueChecker(state: NflState, mode: ProjectionMode): LeagueChec
         : new Map<string, number>()
       return new Promise((resolve, reject) => {
         waiting.set(++next, { resolve, reject })
-        send({ id: next, key, data: { league, teams, rosterId: me.rosterId, rows, at: got.at, brackets, earlier: pointsSoFar(before), factors } })
+        send({ id: next, key, data: { league, teams, rosterId: me.rosterId, rows, at: got.at, brackets, earlier: pointsSoFar(before), factors, values } })
       })
     },
   }

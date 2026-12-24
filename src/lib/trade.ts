@@ -11,6 +11,8 @@ export interface EvalContext {
   positionsOf: (id: string) => string[]
   /** Not on an NFL team: he can't play, so he's the first cut. */
   noTeam?: (id: string) => boolean
+  /** Dynasty: what a player is worth beyond this season, in points. Cutting him loses that too. */
+  keep?: (id: string) => number
   /** The week in progress for this team: players whose games have kicked off are locked. */
   lock?: WeekLock | null
 }
@@ -153,7 +155,7 @@ export function chooseDrops(
     const can = current.filter((id) => !protectedIds.has(id) && allowed(id))
     const jobless = stash ? [] : can.filter((id) => ctx.noTeam?.(id))
     for (const id of jobless.length ? jobless : can) {
-      const loss = base - value(current.filter((x) => x !== id), [...drops, id])
+      const loss = base - value(current.filter((x) => x !== id), [...drops, id]) + (stash ? 0 : (ctx.keep?.(id) ?? 0))
       const raw = rawTotal(id, ctx)
       if (!best || loss < best.loss - 1e-6 || (Math.abs(loss - best.loss) <= 1e-6 && raw < best.raw)) {
         best = { id, loss, raw }
@@ -199,9 +201,11 @@ function scheduleReturns(
       const withHim = [...current, id]
       let drop: string | null = null
       if (withHim.length > limit) {
-        drop = chooseDrops(withHim, 1, new Set([...protectedIds, ...out.map((r) => r.id)]), from)[0] ?? id
+        // Left on IR he's still on the team, so he isn't a cut and what he's worth later isn't lost.
+        const keep = from.keep && ((x: string) => (x === id ? 0 : from.keep!(x)))
+        drop = chooseDrops(withHim, 1, new Set([...protectedIds, ...out.map((r) => r.id)]), { ...from, keep })[0] ?? id
         // Worth it in the end, but not this week: the cut can wait until he's likelier to play.
-        const now = { ...env.decide, weeks: [week] }
+        const now = { ...env.decide, weeks: [week], keep: undefined }
         if (drop === id || chooseDrops(withHim, 1, new Set(), now, (x) => x === id || x === drop)[0] === id) continue
       }
       current = withHim.filter((x) => x !== drop)
@@ -396,7 +400,8 @@ export interface PlannedPickup extends Pickup {
  * worth the cheapest cut then. Moves the roster needs anyway come first and are the same
  * for every pickup. At a full position (one kicker, one defense) he replaces someone there,
  * who goes to an open IR slot if he can. Where players carry over, a QB or TE isn't swapped
- * out for what's left of one season. Kept only if the roster comes out ahead.
+ * out for what's left of one season. Kept only if the roster comes out ahead,
+ * in a dynasty league counting the years ahead too.
  */
 export function planPickups(team: Team, candidates: string[], env: TeamEnv, limit = 5): PlannedPickup[] {
   const ctx = env.decide
@@ -405,6 +410,8 @@ export function planPickups(team: Team, candidates: string[], env: TeamEnv, limi
   const { anyway, rosterAfter: roster } = baseline
   const canSwap = (pos: string) => !env.keepers || pos === 'K' || pos === 'DEF'
   const irOpen = baseline.irAfter.length < env.irSlots
+  /** Dynasty: what the move gives up for the years ahead. A few points now aren't worth a good young player. */
+  const later = (m: { id: string; drops: string[] }) => (ctx.keep ? m.drops.reduce((s, id) => s + ctx.keep!(id), 0) - ctx.keep(m.id) : 0)
   return rankPickups(roster, candidates, ctx, env.posOf, limit + 5, canSwap)
     .map((pick) => {
       const pos = env.posOf(pick.id)
@@ -426,8 +433,8 @@ export function planPickups(team: Team, candidates: string[], env: TeamEnv, limi
         ev,
       }
     })
-    .filter((m) => m.net > 0.05)
-    .sort((a, b) => b.net - a.net || b.total - a.total)
+    .filter((m) => m.net > 0.05 && m.net > later(m))
+    .sort((a, b) => b.net - later(b) - (a.net - later(a)) || b.total - a.total)
     .slice(0, limit)
 }
 

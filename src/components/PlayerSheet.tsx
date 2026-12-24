@@ -1,3 +1,5 @@
+import { useLongTerm } from '../lib/useLongTerm'
+import { LongTermLine } from './LongTerm'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Overlay } from './Overlay'
 import { BLEND_LABEL, type BlendPart, type BlendResult } from '../lib/blend'
@@ -73,6 +75,7 @@ interface Props {
 
 /** A player's card: what's wrong (if anything), this week's projection, the latest news, and what you can do. */
 export function PlayerSheet({ id, player, flags, week, opponent, points, blend, live, actions = [], tradeLink, note, onClose }: Props) {
+  const worth = useLongTerm()
   const playing = live && live.state !== 'pre' ? live : null
   const [news, setNews] = useState<NewsItem[] | null>(null)
   const [newsError, setNewsError] = useState(false)
@@ -135,6 +138,12 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
                 <FlagChips flags={flags} />
                 <TagNote signal={newsVsTag(player, news?.[0])} />
               </div>
+            </Block>
+          )}
+
+          {worth.data && (
+            <Block title="Long-term value">
+              <LongTermLine id={id} pos={pos} />
             </Block>
           )}
 
