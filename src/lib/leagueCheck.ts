@@ -1,11 +1,13 @@
 // What the league picker says about each league: the first thing on its My team list, the points
-// at stake and the first lock, and this week's game as its Matchup tab has it. The data is fetched here, through the same caches the league
-// itself reads, and the list is worked out on a worker (leagueCheck.worker.ts) by My team's own
-// code. Any failure is a failure: a check that didn't finish must never read as nothing to do.
+// at stake and the first lock, and this week's game as its Matchup tab has it. The data is
+// fetched here, through the same caches the league itself reads, and worked out on a worker
+// (leagueCheck.worker.ts) by the tabs' own code. Any failure is a failure: a check that didn't
+// finish must never read as nothing to do.
 
 import type { DvpSnapshot, MarketSnapshot } from '../../shared/market'
 import { buildBlendCtx, type BlendCtx } from './blend'
 import { playoffSeeds, roundOfWeek, seasonStatus, standingOrder, type Brackets } from './bracket'
+import { chopFor } from './chopped'
 import { starterSlots } from './lineup'
 import { loadLive, type LiveWeek } from './live'
 import { clocksFrom, gameFor } from './liveMatchup'
@@ -55,10 +57,22 @@ export interface LeagueScore {
   at: number
 }
 
+/** A chopped league's week, where there's no opponent: your score, and your chance of the lowest one. */
+export interface LeagueChop {
+  week: number
+  now: number
+  final: number
+  chance: number
+  /** How many teams are still in. */
+  of: number
+  over: boolean
+  at: number
+}
+
 export interface LeagueCheck {
   line: LeagueLine
   /** Null without an opponent this week. */
-  score: LeagueScore | null
+  score: LeagueScore | LeagueChop | null
 }
 
 /** My team's list, cut down to a line. */
@@ -114,6 +128,7 @@ interface Weeks {
 
 interface LeagueData {
   league: League
+  /** The whole league, those chopped included. */
   teams: Team[]
   rosterId: number
   rows: MatchupRow[]
@@ -138,7 +153,10 @@ const lastWeekOf = (league: League, week: number) => Math.max(week, playoffWeeks
 
 /** One league's list and score, worked out the way its My team and Matchup tabs do (MyTeam.tsx, Matchup.tsx, useLeagueBoard). */
 export function checkLeague({ season, week, players, absences }: Shared, blend: BlendCtx | null, { projections, live }: Weeks, data: LeagueData): LeagueCheck {
-  const { league, teams, rosterId, brackets, earlier, factors } = data
+  const { league, rosterId, brackets, earlier, factors } = data
+  const chopped = isChopped(league)
+  // A chopped league's advice is about the teams still in it.
+  const teams = chopped ? data.teams.filter((t) => !t.eliminated) : data.teams
   const base = makeScorer(projections, league.scoring_settings, blend ? { ctx: blend, players } : null)
   const now = live.week === week && live.season === season ? live : null
   const board = { projections, scorer: availabilityOn(withLive(base, now, players, league.scoring_settings), players, week, absences, now) }
@@ -163,9 +181,17 @@ export function checkLeague({ season, week, players, absences }: Shared, blend: 
   })
   const oppId = pairings.find((p) => p.includes(rosterId))?.find((id) => id !== rosterId)
   const opp = teams.find((t) => t.rosterId === oppId)
-  let score: LeagueScore | null = null
-  if (opp) {
-    const g = gameFor([team, opp], { ...weekNow, league, players, week, board, rows: data.rows, games: clocksFrom(live) })
+  const game = { ...weekNow, league, players, week, board, rows: data.rows, games: clocksFrom(live) }
+  let score: LeagueCheck['score'] = null
+  if (chopped) {
+    const chop = chopFor(data.teams, game)
+    const mine = chop?.teams.find((x) => x.side.team === team)
+    if (chop && mine) {
+      const { actual, live: final } = mine.side.total
+      score = { week, now: actual, final, chance: mine.chance, of: chop.teams.length, over: chop.over, at: data.at }
+    }
+  } else if (opp) {
+    const g = gameFor([team, opp], game)
     const [us, them] = g.sides.map((s) => s.total)
     score = { week, now: [us.actual, them.actual], final: [us.live, them.live], win: g.win, over: g.over, twoWeeks: weekNow.roundWeeks.length > 1, at: data.at }
   }
@@ -276,8 +302,8 @@ export function leagueChecker(state: NflState, mode: ProjectionMode): LeagueChec
     },
     check: async (league, userId, rosters, users) => {
       const id = league.league_id
-      const all = buildTeams(rosters, users)
-      const me = all.find((t) => t.ownerIds.includes(userId))
+      const teams = buildTeams(rosters, users)
+      const me = teams.find((t) => t.ownerIds.includes(userId))
       if (!me) throw new Error('No team in this league')
       const roundWeeks = roundWeeksOf(league.settings, week)
       const [players, { key, live }, got, brackets, before] = await Promise.all([
@@ -293,8 +319,6 @@ export function leagueChecker(state: NflState, mode: ProjectionMode): LeagueChec
         : new Map<string, number>()
       return new Promise((resolve, reject) => {
         waiting.set(++next, { resolve, reject })
-        // A chopped league's advice is about the teams still in it.
-        const teams = isChopped(league) ? all.filter((t) => !t.eliminated) : all
         send({ id: next, key, data: { league, teams, rosterId: me.rosterId, rows, at: got.at, brackets, earlier: pointsSoFar(before), factors } })
       })
     },

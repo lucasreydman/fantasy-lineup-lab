@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { LiveGame } from '../../shared/live'
-import { chopFor, lowestChances } from './chopped'
+import { chopFor, chopLabel, lowestChances } from './chopped'
 import { clocksFrom, liveWinChance, type LiveTotal } from './liveMatchup'
 import { buildLive } from './live'
 import { makeScorer, withLive } from './scoring'
@@ -22,6 +22,12 @@ describe('the chance of being the lowest score', () => {
 
   it("is the other side of a head-to-head game's win chance with two teams left", () => {
     for (const [a, b] of [[t(110, 25), t(95, 20)], [t(80), t(95, 20)]]) expect(lowestChances([a, b])[0]).toBeCloseTo(1 - liveWinChance(a, b), 2)
+  })
+
+  it('is a chance until everyone has played, then what became of the team', () => {
+    expect([1, 0.5, 0].map((p) => chopLabel(p, false))).toEqual(['>99%', '50%', '<1%'])
+    expect(lowestChances([t(80), t(90), t(80)]).map((p) => chopLabel(p, true))).toEqual(['Tied', 'Safe', 'Tied'])
+    expect(lowestChances([t(80), t(90)]).map((p) => chopLabel(p, true))).toEqual(['Out', 'Safe'])
   })
 
   it('is settled once everyone has played, and shared on a tie', () => {

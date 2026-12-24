@@ -1,7 +1,7 @@
 // Who goes this week in a chopped league, where the lowest score is out: each surviving team's
 // chance of finishing lowest, from the same live totals as a head-to-head game (`sideFor`).
 
-import { allPlayed, sideFor, type LiveTotal, type Side, type WeekCtx } from './liveMatchup'
+import { allPlayed, sideFor, winLabel, type LiveTotal, type Side, type WeekCtx } from './liveMatchup'
 import { phi } from './power'
 import type { Team } from './types'
 
@@ -38,6 +38,12 @@ export function lowestChances(totals: Pick<LiveTotal, 'live' | 'variance'>[]): n
   const all = raw.reduce((s, p) => s + p, 0)
   return raw.map((p) => p / all)
 }
+
+/** A team's chance in words; once everyone has played, what became of it. */
+export const chopLabel = (chance: number, over: boolean) => (!over ? winLabel(chance) : chance === 1 ? 'Out' : chance === 0 ? 'Safe' : 'Tied')
+
+/** Its color, against an equal chance for each of `of` teams. */
+export const chopTone = (chance: number, of: number) => (chance * of >= 1.25 ? 'text-te' : chance * of <= 0.75 ? 'text-up' : 'text-ink')
 
 export interface Chop {
   /** The teams still in at the start of the week, lowest projected finish first. */

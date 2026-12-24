@@ -3,7 +3,7 @@ import { lineupAt, SLOT_LABEL, starterSlots } from '../lib/lineup'
 import { describeStatus, playoffSeeds, seasonStatus, standingOrder, TONE_CLASS } from '../lib/bracket'
 import { playerFlags, unsaid } from '../lib/flags'
 import { gameLabel, type LiveWeek } from '../lib/live'
-import { chopFor } from '../lib/chopped'
+import { chopFor, chopLabel, chopTone } from '../lib/chopped'
 import { bestNote, gameFor, winLabel } from '../lib/liveMatchup'
 import { tossUp, type RosterStep, type Swap } from '../lib/moves'
 import { firstLock, leagueNumbers, sitsOut, teamNow } from '../lib/myTeam'
@@ -706,11 +706,11 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
         ) : chop && atRisk ? (
           <Tile
             wide
-            label="Est. chance of the lowest score"
-            value={winLabel(atRisk.chance, chop.over)}
+            label={chop.over ? 'This week' : 'Est. chance of the lowest score'}
+            value={chopLabel(atRisk.chance, chop.over)}
             unit={`the lowest of ${chop.teams.length} is out`}
             note={`${chop.over ? `${fmt1(atRisk.side.total.actual)} final` : `${atRisk.side.total.actual ? `${fmt1(atRisk.side.total.actual)} so far · ` : ''}${fmt1(atRisk.side.total.live)} projected as set`}, ${chopAt ? `${ordinal(chopAt + 1)} lowest` : 'lowest'} →`}
-            tone={atRisk.chance * chop.teams.length >= 1.25 ? 'text-te' : atRisk.chance * chop.teams.length <= 0.75 ? 'text-up' : 'text-ink'}
+            tone={chopTone(atRisk.chance, chop.teams.length)}
             onClick={() => onNavigate('matchup')}
           />
         ) : (

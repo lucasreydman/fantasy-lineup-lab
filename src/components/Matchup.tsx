@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import { describeStatus, matchName, playoffSeeds, roundOfWeek, seasonStatus, sidesOf, standingOrder, TONE_CLASS, type SeasonStatus } from '../lib/bracket'
-import { chopFor, type Chop } from '../lib/chopped'
+import { chopFor, chopLabel, chopTone, type Chop } from '../lib/chopped'
 import { bestNote, gameFor, lastPlayers, winLabel, type LastPlayers, type LiveLine, type Side } from '../lib/liveMatchup'
 import { playoffRounds } from '../lib/power'
 import type { ProjectionMode } from '../lib/scoring'
@@ -339,7 +339,7 @@ function ChopList({ chop, me }: { chop: Chop; me: number }) {
       <section className="overflow-hidden rounded-2xl bg-panel ring-1 ring-line">
         <header className="flex justify-between gap-3 border-b border-line px-4 py-2 text-[10.5px] font-semibold uppercase tracking-wider text-muted">
           <span>The lowest score is out</span>
-          <span className="text-right">Chance of being lowest</span>
+          {!chop.over && <span className="text-right">Chance of being lowest</span>}
         </header>
         {chop.teams.map(({ side: { team, total }, chance }) => (
           <div
@@ -354,8 +354,8 @@ function ChopList({ chop, me }: { chop: Chop; me: number }) {
                 {chop.over ? ' final' : `${scored ? ' so far · ' : ''}${fmt1(total.live)} projected · ${total.yetToPlay ? `${total.yetToPlay} left` : 'all done'}`}
               </div>
             </div>
-            <span className={`tabular shrink-0 text-[20px] font-bold ${chance * chop.teams.length >= 1.25 ? 'text-te' : 'text-ink'}`}>
-              {winLabel(chance, chop.over)}
+            <span className={`tabular shrink-0 text-[20px] font-bold ${chopTone(chance, chop.teams.length)}`}>
+              {chopLabel(chance, chop.over)}
             </span>
           </div>
         ))}

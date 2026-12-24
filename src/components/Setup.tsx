@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
 import { LogoMark } from './LogoMark'
 import { Who } from './MyTeam'
+import { chopLabel, chopTone } from '../lib/chopped'
 import { inPlayoffs, myLeagueStatus, TONE_CLASS, type MyLeagueStatus } from '../lib/bracket'
 import { getBrackets, getLeague, getLeagues, getLeagueUsers, getRosters, getUser, leagueAvatar, NoProjections, scoringLabel } from '../lib/sleeper'
-import { leagueChecker, type LeagueCheck, type LeagueChecker, type LeagueLine, type LeagueScore } from '../lib/leagueCheck'
+import { leagueChecker, type LeagueCheck, type LeagueChecker, type LeagueChop, type LeagueLine, type LeagueScore } from '../lib/leagueCheck'
 import { winLabel } from '../lib/liveMatchup'
 import { plainError, readEntry } from '../lib/links'
 import type { ProjectionMode } from '../lib/scoring'
@@ -384,7 +385,8 @@ function WeekLines({ line, last, week, players }: { line: LeagueLine | 'failed' 
   const todo = <TodoLine line={line} players={players} />
   const score = last?.score
   if (!score || score.week !== week) return todo
-  const game = <ScoreLine s={score} old={typeof line === 'string'} />
+  const old = typeof line === 'string'
+  const game = 'chance' in score ? <ChopLine s={score} old={old} /> : <ScoreLine s={score} old={old} />
   return typeof line !== 'string' && !last.line.first ? <>{game}{todo}</> : <>{todo}{game}</>
 }
 
@@ -404,6 +406,24 @@ function ScoreLine({ s, old }: { s: LeagueScore; old: boolean }) {
         <>{chance} · {to(s.final)} projected</>
       )}
       {s.twoWeeks && ' over two weeks'}
+      {old && <span className="text-warn"> · as of {clock(s.at)}</span>}
+    </div>
+  )
+}
+
+/** The same in a chopped league: your chance of the lowest score, then whether you're out. */
+function ChopLine({ s, old }: { s: LeagueChop; old: boolean }) {
+  const word = chopLabel(s.chance, s.over)
+  const chance = <span className={`font-semibold ${chopTone(s.chance, s.of)}`}>{s.over ? word : `${word} chance of the lowest score`}</span>
+  return (
+    <div className="tabular mt-1.5 text-[12px] leading-snug text-muted">
+      {s.over ? (
+        <>{chance} {s.chance ? 'for the lowest score' : 'this week'} · {fmt1(s.now)}</>
+      ) : s.now ? (
+        <><span className="font-semibold text-ink">{fmt1(s.now)}</span> · {chance}</>
+      ) : (
+        <>{chance} · {fmt1(s.final)} projected</>
+      )}
       {old && <span className="text-warn"> · as of {clock(s.at)}</span>}
     </div>
   )

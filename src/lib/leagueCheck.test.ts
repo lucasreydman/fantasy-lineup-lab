@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkDesk, lineOf, type CheckMessage, type CheckReply } from './leagueCheck'
+import { checkDesk, lineOf, type CheckMessage, type CheckReply, type LeagueChop, type LeagueScore } from './leagueCheck'
 import { buildLive } from './live'
 import type { League, MatchupRow, Player, Team } from './types'
 
@@ -100,10 +100,23 @@ describe('the worker that checks leagues', () => {
     const [mine, theirs, none] = run([...feeds, ask(1, { rows, at: 99 }), ask(2, { rows }), ask(1)])
     expect(mine.check!.score).toMatchObject({ week: 5, now: [4, 3], final: [9, 11], over: false, twoWeeks: false, at: 99 })
     expect(theirs.check!.score!.now).toEqual([3, 4])
-    expect(mine.check!.score!.win).toBeLessThan(0.5)
-    expect(mine.check!.score!.win + theirs.check!.score!.win).toBeCloseTo(1)
+    const win = (r: CheckReply) => (r.check!.score as LeagueScore).win
+    expect(win(mine)).toBeLessThan(0.5)
+    expect(win(mine) + win(theirs)).toBeCloseTo(1)
     // On a bye, or with no schedule: no score rather than an empty one.
     expect(none.check!.score).toBeNull()
+  })
+
+  it("gives a chopped league's chance of the lowest score, a team put out this week included", () => {
+    const chopped = { ...league, settings: { ...league.settings, type: 3 } } as unknown as League
+    const rows = [row(1, 'low', 1), row(2, 'x', 2)]
+    const [mine] = run([...feeds, ask(1, { league: chopped, rows, at: 99 })])
+    expect(mine.check!.score).toMatchObject({ week: 5, now: 1, final: 6, of: 2, over: false, at: 99 })
+    expect((mine.check!.score as LeagueChop).chance).toBeGreaterThan(0.5)
+    const teams = [team(1, ['low']), { ...team(2, ['x']), eliminated: 5 }]
+    expect(run([...feeds, ask(1, { league: chopped, rows, teams })])[0].check!.score).toMatchObject({ chance: 0, of: 2, over: true })
+    // No scores to go on: nothing said rather than a guess.
+    expect(run([...feeds, ask(1, { league: chopped })])[0].check!.score).toBeNull()
   })
 
   it('answers with no line, not an empty one, when it lacks something', () => {
