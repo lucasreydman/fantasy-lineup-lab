@@ -102,7 +102,7 @@ const KIND_COLOR: Record<TradeKind, string> = {
   robbery: 'var(--color-down)',
   held: 'var(--color-wr)',
   flipped: 'var(--color-warn)',
-  aged: 'var(--color-brand)',
+  aged: 'var(--color-k)',
   fizzled: 'var(--color-muted)',
   even: 'var(--color-muted)',
   ungraded: 'var(--color-muted)',
@@ -111,7 +111,12 @@ const KIND_COLOR: Record<TradeKind, string> = {
 /** Trades shown at a time. */
 const PAGE = 10
 const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
-const SIDE_COLOR = ['var(--color-brand)', 'var(--color-wr)', 'var(--color-te)', 'var(--color-k)']
+const OTHERS = ['var(--color-wr)', 'var(--color-te)', 'var(--color-k)', 'var(--color-qb)']
+/** One color a side. Lime is only ever you. */
+const sideColors = (trade: TradeEval, me: number | null) => {
+  let k = 0
+  return trade.sides.map((s) => (s.rosterId === me ? 'var(--color-brand)' : OTHERS[k++ % OTHERS.length]))
+}
 const dateFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 
 export function TradeHistory({ league, nflSeason, teams, players, currentWeek: weekNow, seasonStart, meRosterId, live: liveWeek, refresh = 0 }: Props) {
@@ -581,6 +586,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
                 )}
                 <TradeCard
                   trade={t}
+                  meRosterId={meRosterId}
                   players={players}
                   nameOf={nameOf}
                   currentWeek={currentWeek}
@@ -735,9 +741,10 @@ function story(
 }
 
 function TradeCard({
-  trade, players, nameOf, currentWeek, byId, focused, rank, metric,
+  trade, meRosterId, players, nameOf, currentWeek, byId, focused, rank, metric,
 }: {
   trade: TradeEval
+  meRosterId: number | null
   players: Map<string, Player>
   nameOf: (id: number) => string
   currentWeek: number
@@ -748,11 +755,12 @@ function TradeCard({
   metric: string
 }) {
   const over = currentWeek > trade.weeks[trade.weeks.length - 1]
+  const colors = sideColors(trade, meRosterId)
   const { headline, detail } = story(trade, nameOf, playerMark, over)
   return (
     <article
       id={`trade-${trade.id}`}
-      className={`min-w-0 rounded-2xl bg-panel p-4 ring-1 transition-shadow duration-500 ${focused ? 'ring-2 ring-brand' : 'ring-line'}`}
+      className={`min-w-0 rounded-2xl bg-panel p-4 ring-1 transition-shadow duration-500 ${focused ? 'ring-2 ring-brand' : 'ring-transparent'}`}
     >
       <header className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2 text-[12px] font-semibold text-muted">
@@ -814,7 +822,7 @@ function TradeCard({
             result={s.result}
             ungraded={!!trade.ungraded}
             over={over}
-            color={SIDE_COLOR[i % SIDE_COLOR.length]}
+            color={colors[i]}
             players={players}
             team={byId.get(s.rosterId)}
             name={nameOf(s.rosterId)}
@@ -822,7 +830,7 @@ function TradeCard({
         ))}
       </div>
 
-      {trade.weeks.length > 1 && <ValueChart trade={trade} currentWeek={currentWeek} />}
+      {trade.weeks.length > 1 && <ValueChart trade={trade} currentWeek={currentWeek} colors={colors} />}
     </article>
   )
 }
@@ -857,7 +865,7 @@ function SideBlock({
     <div
       className="rounded-xl px-3 py-2.5"
       style={{
-        background: `color-mix(in srgb, ${r.color} ${result === 'even' ? 0 : 7}%, var(--color-panel-2))`,
+        background: `color-mix(in srgb, ${r.color} ${result === 'even' ? 0 : result === 'lost' ? 3 : 7}%, var(--color-panel-2))`,
         boxShadow: `inset 3px 0 0 ${r.color}`,
       }}
     >
@@ -927,7 +935,7 @@ function SideBlock({
 }
 
 /** Value each side has received, week by week: solid for games played, dashed for what's still projected. */
-function ValueChart({ trade, currentWeek }: { trade: TradeEval; currentWeek: number }) {
+function ValueChart({ trade, currentWeek, colors }: { trade: TradeEval; currentWeek: number; colors: string[] }) {
   const W = 320
   const H = 96
   const pad = { l: 6, r: 34, t: 8, b: 16 }
@@ -971,7 +979,7 @@ function ValueChart({ trade, currentWeek }: { trade: TradeEval; currentWeek: num
         </text>
         {trade.sides.map((s, i) => {
           const pts = [0, ...s.curve]
-          const color = SIDE_COLOR[i % SIDE_COLOR.length]
+          const color = colors[i]
           return (
             <g key={s.rosterId} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round">
               {played > 0 && <path d={path(pts, 0, played)} />}
@@ -981,7 +989,7 @@ function ValueChart({ trade, currentWeek }: { trade: TradeEval; currentWeek: num
           )
         })}
         {ends.map((e) => (
-          <text key={e.i} x={W - pad.r + 4} y={e.y + 3} fontSize="9" fontWeight="600" fill={SIDE_COLOR[e.i % SIDE_COLOR.length]}>
+          <text key={e.i} x={W - pad.r + 4} y={e.y + 3} fontSize="9" fontWeight="600" fill={colors[e.i]}>
             {Math.round(e.v)}
           </text>
         ))}

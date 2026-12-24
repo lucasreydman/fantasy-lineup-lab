@@ -42,7 +42,7 @@ const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a +
 
 const TIER_COLORS = [
   'var(--color-warn)', 'var(--color-up)', 'var(--color-wr)', 'var(--color-k)',
-  'var(--color-te)', 'var(--color-qb)', 'var(--color-brand)', 'var(--color-def)',
+  'var(--color-te)', 'var(--color-qb)', 'var(--color-rb)', 'var(--color-def)',
 ]
 const tierColor = (tier: number) => TIER_COLORS[tier - 1] ?? 'var(--color-faint)'
 
@@ -715,7 +715,7 @@ function TierBoard({
         })}
       </div>
       <p className="text-[11.5px] text-faint">
-        <span className="font-semibold text-brand">Teal</span> is yours, <span className="font-semibold text-up">FA</span> is on waivers
+        <span className="font-semibold text-brand">Lime</span> is yours, <span className="font-semibold text-up">FA</span> is on waivers
         {backs.length > 0 && <>, <span className="font-semibold text-warn">WK {backs[0]}</span> means out now and likely back that week</>}.
         Numbers are points over replacement{perGame ? ' a game' : ''}.
       </p>

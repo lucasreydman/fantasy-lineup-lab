@@ -197,4 +197,4 @@ Installable PWA (manifest, icons, offline app shell; offline, Sleeper data falls
 - **Colors** (`src/index.css`): turf `#0d2b20` behind turf panels `#143829`, chalk text `#f4f6ec`, and one accent, lime `#d6f25c`, for what's selected, tappable or yours. Positions keep Sleeper's colors, which is why the accent is none of them. Green means up, coral down, yellow careful.
 - **Type**: Archivo (SIL Open Font License, served from `src/assets`). Headings and big numbers use the same face, narrower and heavier (the `display` class).
 - **Win chance** is drawn as field position (`FieldBar`): yard lines every ten, midfield marked.
-- Sentence case, no outlines around cards, no shortened names, a headshot by every player.
+- Sentence case, no outlines around cards, no name cut off with an ellipsis, a headshot by every player.

@@ -171,7 +171,7 @@ export function Spinner({ label }: { label?: string }) {
   )
 }
 
-const GRADE_TONE = ['var(--color-up)', 'var(--color-brand)', 'var(--color-ink)']
+const GRADE_TONE = ['var(--color-up)', 'color-mix(in srgb, var(--color-up) 45%, var(--color-ink))', 'var(--color-ink)']
 
 /**
  * "High-end WR1": the band a player sits in at his position (bands the size of the

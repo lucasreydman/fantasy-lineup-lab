@@ -149,7 +149,7 @@ export function TeamPanel(props: Props) {
   const taxi = team.taxi.filter((id) => !ev.outgoing.includes(id))
 
   return (
-    <section {...bind} className={`min-w-0 rounded-2xl bg-panel transition-shadow ${over ? 'drop-glow drop-over' : 'ring-1 ring-line'}`}>
+    <section {...bind} className={`min-w-0 rounded-2xl bg-panel transition-shadow ${over ? 'drop-glow drop-over' : ''}`}>
       <header className="flex items-center gap-3 border-b border-line px-4 py-3">
         <TeamAvatar url={team.avatarUrl} name={team.name} />
         <div className="min-w-0 flex-1">

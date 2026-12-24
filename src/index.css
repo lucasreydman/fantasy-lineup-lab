@@ -242,6 +242,11 @@ body.dragging[data-drag-kind='player'] [data-drop-side]:has(.is-source)::before 
 .drop-dock {
   display: none;
 }
+/* The dock's zones have their own outline and label. */
+body.dragging .dock-zone::before,
+body.dragging .dock-zone::after {
+  display: none;
+}
 body.dragging .drop-dock {
   display: flex;
   animation: dock-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);

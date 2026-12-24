@@ -64,7 +64,7 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
           const p = players.get(id)
           const worst = flagsFor(id)[0]
           return (
-            <span key={id} className="pop-in flex items-center gap-2 rounded-full bg-panel-3 py-1 pr-1 pl-1 text-[13px]">
+            <span key={id} className="pop-in flex items-center gap-2 rounded-full bg-panel-2 py-1 pr-1 pl-1 text-[13px]">
               <button
                 type="button"
                 onClick={() => onOpen(id)}
@@ -100,7 +100,7 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
             <span className="text-base leading-none">+</span> Add player
           </button>
           {open && (
-            <div className="pop-in absolute top-10 left-0 z-30 w-72 overflow-hidden rounded-xl bg-panel-2 shadow-2xl ring-1 ring-line">
+            <div className="pop-in absolute top-10 left-0 z-10 w-72 overflow-hidden rounded-xl bg-panel-2 shadow-2xl ring-1 ring-line">
               <div className="flex items-center border-b border-line">
                 <input
                   autoFocus
@@ -114,7 +114,7 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
                 </button>
               </div>
               <div className="px-3 pt-2 pb-1 text-right text-[11px] text-faint">Proj pts, {span}</div>
-              <div className="max-h-72 overflow-y-auto">
+              <div className="max-h-56 overflow-y-auto">
                 {options.length === 0 && <div className="px-3 py-3 text-[12px] text-faint">No players</div>}
                 {options.map(({ id, p, pts }) => (
                   <button

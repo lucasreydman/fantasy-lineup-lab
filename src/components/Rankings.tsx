@@ -83,7 +83,7 @@ const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ([
 
 const TIER_COLOR: Record<TeamPower['tier'], string> = {
   Favorite: 'var(--color-up)',
-  Contender: 'var(--color-brand)',
+  Contender: 'color-mix(in srgb, var(--color-up) 45%, var(--color-ink))',
   Bubble: 'var(--color-warn)',
   Longshot: 'var(--color-muted)',
   Eliminated: 'var(--color-faint)',

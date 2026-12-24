@@ -5,7 +5,7 @@ import { fmt1, signed, TeamAvatar } from './ui'
 
 const GRADE_COLOR: Record<TraderGrade, string> = {
   A: 'var(--color-up)',
-  B: 'var(--color-brand)',
+  B: 'color-mix(in srgb, var(--color-up) 45%, var(--color-ink))',
   C: 'var(--color-ink)',
   D: 'var(--color-te)',
   F: 'var(--color-down)',
