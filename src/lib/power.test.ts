@@ -4,9 +4,9 @@ import {
   faabRate, gradeTrade, highlights, replacementByPosition, splitReversed, tradeWeek, traderBoard, traderRankings, type HistoryCtx,
 } from './history'
 import {
-  fromTables, playoffRounds, positionDepth, powerRankings, projectedBracket, replacementLevels, toTables, type PowerInput,
+  finalPlaces, fromTables, playoffRounds, positionDepth, powerRankings, projectedBracket, replacementLevels, toTables, type PowerInput,
 } from './power'
-import type { Player, RawTrade, Team } from './types'
+import type { BracketMatch, Player, RawTrade, Team } from './types'
 
 const team = (rosterId: number, active: string[], wins = 0, losses = 0): Team => ({
   rosterId, name: `T${rosterId}`, ownerName: `o${rosterId}`, avatarUrl: null, ownerIds: [], active, reserve: [], taxi: [],
@@ -173,6 +173,22 @@ describe('injuries in the simulation', () => {
     expect(t.core.map((c) => c.id)).toEqual(['spare', 'star'])
     expect(t.core[1].avg).toBeLessThan(3)
     expect(t.positions.RB.value).toBeCloseTo(8 * 0.96, 1)
+  })
+})
+
+describe('finalPlaces', () => {
+  const bracket = (w: number | null, l: number | null): BracketMatch[] => [
+    { m: 1, r: 1, t1: 1, t2: 4, w: 1, l: 4 },
+    { m: 2, r: 1, t1: 2, t2: 3, w: 3, l: 2 },
+    { p: 1, m: 3, r: 2, t1: 1, t2: 3, w, l },
+    { p: 3, m: 4, r: 2, t1: 4, t2: 2, w: 2, l: 4 },
+  ]
+  it('reads the finish off the bracket once the final is decided', () => {
+    expect([...finalPlaces(bracket(3, 1))!].sort((a, b) => a[1] - b[1])).toEqual([[3, 1], [1, 2], [2, 3], [4, 4]])
+  })
+  it('has none while the final is open, or without a bracket', () => {
+    expect(finalPlaces(bracket(null, null))).toBeNull()
+    expect(finalPlaces([])).toBeNull()
   })
 })
 

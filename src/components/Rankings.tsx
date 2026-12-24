@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { injuryStart, outlook } from '../lib/availability'
 import { buildBlendCtx } from '../lib/blend'
-import { playoffSeeds, roundOfWeek, standingOrder } from '../lib/bracket'
+import { playoffSeeds, roundOfWeek, standingOrder, type Brackets } from '../lib/bracket'
 import { lineupAt, starterSlots } from '../lib/lineup'
 import type { LiveWeek } from '../lib/live'
 import { loadBlendFeeds } from '../lib/market'
 import {
-  fromTables, hashSeed, playoffRounds, powerRankings, replacementLevels, scoreSd, toTables,
+  finalPlaces, fromTables, hashSeed, playoffRounds, powerRankings, replacementLevels, scoreSd, toTables,
   type PowerInput, type PowerResult, type TeamPower,
 } from '../lib/power'
 import type { PowerJob } from '../lib/power.worker'
@@ -14,8 +14,8 @@ import { makeScorer, weekLock, withLive } from '../lib/scoring'
 import { playoffWeeks } from '../lib/season'
 import { getAbsences, missedOf } from '../lib/useProjections'
 import { getBrackets, getMatchupRows, getPairings, getWeekProjections, startsDefenders } from '../lib/sleeper'
-import type { League, Player, Team } from '../lib/types'
-import { Outlook } from './Outlook'
+import type { BracketMatch, League, Player, Team } from '../lib/types'
+import { FinishedSeason, Outlook } from './Outlook'
 import { shortName } from './PlayerRow'
 import { fmt1, PlayerAvatar, PosText, signed, Spinner, TeamAvatar } from './ui'
 
@@ -114,6 +114,8 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
   /** What the result on screen was simulated from: the same inputs again aren't run again. */
   const ranOn = useRef('')
   const [data, setData] = useState<Loaded | null>(null)
+  /** The winners bracket, once the season is over and there's nothing left to simulate. */
+  const [over, setOver] = useState<BracketMatch[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [open, setOpen] = useState<number | null>(meRosterId)
@@ -132,25 +134,38 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
     let worker: Worker | null = null
     const regular = weeks.filter((w) => w < playoffs.start)
     const round = roundOfWeek(league.settings, currentWeek)
-    Promise.all([
-      getWeekProjections(league.season, weeks, startsDefenders(league)),
-      // The books only price this week; without them the rankings still run on Sleeper's numbers.
-      loadBlendFeeds()
-        .then(([market, dvp]) => buildBlendCtx(market, dvp, players))
-        .catch(() => null),
-      Promise.all(regular.map((w) => getPairings(league.league_id, w).catch(() => [] as [number, number][]))),
-      // Once the playoffs start, the real bracket (optional).
-      round > 0 ? getBrackets(league.league_id).catch(() => null) : Promise.resolve(null),
-      // The earlier week of a two-week round already under way: its points stand.
-      Promise.all(
-        (round > 0 ? (playoffRounds(league.settings)[round - 1] ?? []) : [])
-          .filter((w) => w < currentWeek)
-          .map((w) => getMatchupRows(league.league_id, w).catch(() => [])),
-      ),
-      // How long anyone hurt has been out.
-      getAbsences(league.season, currentWeek).catch(() => null),
-    ])
-      .then(async ([projections, ctx, pairings, brackets, prior, absences]) => {
+    const load = (brackets: Brackets | null) =>
+      Promise.all([
+        getWeekProjections(league.season, weeks, startsDefenders(league)),
+        // The books only price this week; without them the rankings still run on Sleeper's numbers.
+        loadBlendFeeds()
+          .then(([market, dvp]) => buildBlendCtx(market, dvp, players))
+          .catch(() => null),
+        Promise.all(regular.map((w) => getPairings(league.league_id, w).catch(() => [] as [number, number][]))),
+        brackets,
+        // The earlier week of a two-week round already under way: its points stand.
+        Promise.all(
+          (round > 0 ? (playoffRounds(league.settings)[round - 1] ?? []) : [])
+            .filter((w) => w < currentWeek)
+            .map((w) => getMatchupRows(league.league_id, w).catch(() => [])),
+        ),
+        // How long anyone hurt has been out.
+        getAbsences(league.season, currentWeek).catch(() => null),
+      ])
+    // Once the playoffs start, the real bracket (optional).
+    const started = round > 0 || league.status === 'complete'
+    ;(started ? getBrackets(league.league_id).catch(() => null) : Promise.resolve(null))
+      .then((brackets) => {
+        const winners = brackets?.winners ?? []
+        // Decided, or played and waiting on Sleeper to post it: there's no season left to play.
+        const finished = winners.length > 0 && (firstWeek > playoffs.end || finalPlaces(winners) !== null)
+        // A bracket that didn't load says nothing new.
+        if (live && brackets) setOver(finished ? winners : null)
+        return finished ? null : load(brackets)
+      })
+      .then(async (loaded) => {
+        if (!loaded) return
+        const [projections, ctx, pairings, brackets, prior, absences] = loaded
         const earlier: Record<number, number> = {}
         for (const wk of prior) for (const r of wk) earlier[r.roster_id] = (earlier[r.roster_id] ?? 0) + (r.points ?? 0)
         if (!live) return
@@ -252,8 +267,9 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
       live = false
       worker?.terminate()
     }
-  }, [league, teams, players, weeks, firstWeek, currentWeek, playoffs.start, attempt, finals, haveLive, refresh, active])
+  }, [league, teams, players, weeks, firstWeek, currentWeek, playoffs.start, playoffs.end, attempt, finals, haveLive, refresh, active])
 
+  if (over) return <FinishedSeason winners={over} teams={teams} meRosterId={meRosterId} />
   if (error)
     return (
       <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-line">

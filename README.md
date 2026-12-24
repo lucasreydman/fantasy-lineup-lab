@@ -94,6 +94,8 @@ Points per week is the average simulated score, so depth and durability count, n
 
 The **Standings & bracket** tab on the same page shows where that leaves the season: the projected final standings (projected record and points for, each team's chance of every finishing place, a bye and the playoffs) and the bracket those standings would produce, with the favourite advancing and each matchup's win chance from the two teams' simulated weekly scores.
 
+Once the final is decided there is nothing left to simulate: the tab shows the champion and the final places from Sleeper's bracket.
+
 ## Trade history
 
 The Trade history tab lists every completed trade in the league this season, graded twice (`src/lib/history.ts`):

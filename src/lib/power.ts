@@ -830,6 +830,21 @@ export function fromTables(tables: PowerTables, sims: number, seed: number): Pow
   }
 }
 
+/**
+ * Finishing places once the final is decided, from Sleeper's winners bracket: 1 the champion,
+ * 2 the runner-up, then whatever the placement games settled. Null while the final is open.
+ */
+export function finalPlaces(winners: BracketMatch[]): Map<number, number> | null {
+  if (winners.find((m) => m.p === 1)?.w == null) return null
+  const out = new Map<number, number>()
+  for (const m of winners) {
+    if (!m.p) continue
+    if (m.w != null) out.set(m.w, m.p)
+    if (m.l != null) out.set(m.l, m.p + 1)
+  }
+  return out
+}
+
 /** The weeks of each playoff round, from the league's settings (see `playoffWeeks`). */
 export function playoffRounds(settings: Record<string, unknown>, lastWeek = 18): number[][] {
   const start = Number(settings.playoff_week_start) || 15
