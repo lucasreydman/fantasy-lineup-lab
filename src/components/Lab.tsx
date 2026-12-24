@@ -151,6 +151,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
       weeks: range(horizon.start, horizon.end),
       points: scorer.points,
       positionsOf: (id) => players.get(id)?.positions ?? [],
+      noTeam: (id) => players.get(id)?.team === null,
     }),
     [league.roster_positions, horizon, scorer, players],
   )

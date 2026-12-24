@@ -132,6 +132,14 @@ describe('evaluateTeam', () => {
     expect(ev.irAfter).toEqual(['hurt'])
   })
 
+  it('cuts a player with no NFL team before a stash who also projects nothing', () => {
+    // Both project 0 and never start; the stash comes first on the roster.
+    const roster: Team = { ...team, active: [...team.active.slice(0, 4), 'stash', 'cut'] }
+    pos.stash = pos.cut = 'WR'
+    const ctx = { ...view, noTeam: (id: string) => id === 'cut' }
+    expect(evaluateTeam(roster, plan({ incoming: ['star'] }), env({ view: ctx, decide: ctx })).autoDrops).toEqual(['cut'])
+  })
+
   it('respects manual drops and keeps', () => {
     expect(evaluateTeam(team, plan({ incoming: ['star', 'wrX'], outgoing: ['wr2'], drops: ['wrX'] }), env()).autoDrops).toEqual([])
     const kept = evaluateTeam(team, plan({ incoming: ['star', 'wrX'], outgoing: ['wr2'], keeps: ['rb3'] }), env())

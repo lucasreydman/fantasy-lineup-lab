@@ -9,6 +9,8 @@ export interface EvalContext {
   weeks: number[]
   points: PointsFn
   positionsOf: (id: string) => string[]
+  /** Not on an NFL team: he can't play, so he's the first cut. */
+  noTeam?: (id: string) => boolean
   /** The week in progress for this team: players whose games have kicked off are locked. */
   lock?: WeekLock | null
 }
@@ -124,7 +126,7 @@ function rawTotal(id: string, ctx: EvalContext): number {
 /**
  * Pick `count` players to take off the active roster: repeatedly the one whose loss
  * hurts the optimal lineups least over the context's weeks, tie-breaking on lowest
- * raw projection.
+ * raw projection. A player with no NFL team goes before any of them.
  */
 export function chooseDrops(
   roster: string[],
@@ -142,8 +144,9 @@ export function chooseDrops(
   for (let k = 0; k < count; k++) {
     const base = value(current, drops)
     let best: { id: string; loss: number; raw: number } | null = null
-    for (const id of current) {
-      if (protectedIds.has(id) || !allowed(id)) continue
+    const can = current.filter((id) => !protectedIds.has(id) && allowed(id))
+    const jobless = stash ? [] : can.filter((id) => ctx.noTeam?.(id))
+    for (const id of jobless.length ? jobless : can) {
       const loss = base - value(current.filter((x) => x !== id), [...drops, id])
       const raw = rawTotal(id, ctx)
       if (!best || loss < best.loss - 1e-6 || (Math.abs(loss - best.loss) <= 1e-6 && raw < best.raw)) {

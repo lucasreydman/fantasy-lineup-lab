@@ -262,6 +262,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       weeks: rosWeeks,
       points: (id: string, w: number) => points(id, w) * (weights.get(w) ?? 1),
       positionsOf: leagueView.positionsOf,
+      noTeam: (id: string) => players.get(id)?.team === null,
       lock: leagueView.lockOf(team),
     }
     const env: TeamEnv = {
