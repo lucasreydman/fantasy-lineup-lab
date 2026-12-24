@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import { describeStatus, matchName, playoffSeeds, roundOfWeek, seasonStatus, sidesOf, standingOrder, TONE_CLASS, type SeasonStatus } from '../lib/bracket'
+import { DEMO_ID } from '../lib/demo'
 import { bestNote, gameFor, winLabel, type LiveLine, type Side } from '../lib/liveMatchup'
 import { playoffRounds } from '../lib/power'
 import type { ProjectionMode } from '../lib/scoring'
@@ -187,7 +188,7 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
 
       {pairings.length === 0 ? (
         <div className="rounded-2xl bg-panel px-5 py-10 text-center text-[13px] text-muted ring-1 ring-line">
-          {league.league_id === 'demo' ? 'The demo league has no Sleeper matchups.' : `No games on the schedule in Week ${currentWeek}.`}
+          {league.league_id === DEMO_ID ? 'The demo league has no Sleeper matchups.' : `No games on the schedule in Week ${currentWeek}.`}
         </div>
       ) : (
         <>

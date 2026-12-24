@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { roundOfWeek, type Brackets } from './bracket'
+import { DEMO_ID } from './demo'
 import type { LiveWeek } from './live'
 import { clocksFrom, getGameClocks, inGameFactor, type GameClock } from './liveMatchup'
 import { playoffRounds } from './power'
@@ -63,7 +64,9 @@ export function useLiveWeek(
   const [tick, setTick] = useState(0)
   const asked = useRef(0)
 
-  const round = roundOfWeek(league.settings, week)
+  // The demo league isn't on Sleeper: no matchups or brackets to ask for.
+  const demo = league.league_id === DEMO_ID
+  const round = demo ? 0 : roundOfWeek(league.settings, week)
   const roundWeeks = useMemo(() => (round > 0 ? (playoffRounds(league.settings)[round - 1] ?? [week]) : [week]), [league.settings, round, week])
   const before = roundWeeks.filter((w) => w < week)
 
@@ -71,7 +74,7 @@ export function useLiveWeek(
     let live = true
     asked.current = Date.now()
     Promise.all([
-      getMatchupRows(league.league_id, week),
+      demo ? [] : getMatchupRows(league.league_id, week),
       shared ? Promise.resolve(null) : getGameClocks(league.season, week).catch(() => new Map<string, GameClock>()),
       round > 0 ? getBrackets(league.league_id).catch(() => null) : Promise.resolve(null),
       Promise.all(before.map((w) => getMatchupRows(league.league_id, w))),
