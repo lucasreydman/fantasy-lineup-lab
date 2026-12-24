@@ -1,3 +1,4 @@
+import { UNARRANGED, type Arrangement } from './arrange'
 import { DEMO_ID } from './demoId'
 import { getLeagues } from './sleeper'
 import type { League, NflState } from './types'
@@ -18,6 +19,8 @@ export interface Account {
 const KEY = 'account'
 /** Opened on start-up when the address has no league: the installed app always starts at "/". */
 const LAST_KEY = 'lastLeague'
+/** The order you've put your leagues in. */
+const ORDER_KEY = 'leagueOrder'
 /** Your answer to "Which team is yours?" in a league. */
 const MINE = 'myTeam:'
 /** Where the username lived before there was signing in. */
@@ -71,7 +74,7 @@ export const forgetAccount = (given?: Stores) =>
   quietly(
     (s) => {
       for (const store of [s.local, s.session]) {
-        for (const k of [KEY, LAST_KEY, OLD.id, OLD.name]) store.removeItem(k)
+        for (const k of [KEY, LAST_KEY, ORDER_KEY, OLD.id, OLD.name]) store.removeItem(k)
         const mine = Array.from({ length: store.length }, (_, i) => store.key(i)).filter((k) => k?.startsWith(MINE))
         for (const k of mine) store.removeItem(k!)
       }
@@ -84,6 +87,18 @@ export const lastLeague = (given?: Stores) => quietly((s) => s.session.getItem(L
 
 export const rememberLeague = (leagueId: string, given?: Stores) =>
   quietly((s) => leagueId !== DEMO_ID && (visiting(s) ? s.session : s.local).setItem(LAST_KEY, leagueId), undefined, given)
+
+export const readArrangement = (given?: Stores) =>
+  quietly<Arrangement>(
+    (s) => {
+      const { pins, order } = JSON.parse(s.session.getItem(ORDER_KEY) ?? s.local.getItem(ORDER_KEY) ?? '{}') as Partial<Arrangement>
+      return { pins: pins ?? [], order: order ?? [] }
+    },
+    UNARRANGED,
+    given,
+  )
+
+export const saveArrangement = (a: Arrangement, given?: Stores) => quietly((s) => (visiting(s) ? s.session : s.local).setItem(ORDER_KEY, JSON.stringify(a)), undefined, given)
 
 /** Your leagues. Until a new season kicks off, last season's that haven't been renewed yet are listed too. */
 export async function leaguesOf(userId: string, state: NflState): Promise<League[]> {

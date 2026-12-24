@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { forgetAccount, lastLeague, readAccount, rememberLeague, saveAccount, type Account } from './account'
+import { forgetAccount, lastLeague, readAccount, readArrangement, rememberLeague, saveAccount, saveArrangement, type Account } from './account'
 
 const box = () => {
   const m = new Map<string, string>()
@@ -25,6 +25,14 @@ describe('signing in', () => {
     const reopened = { ...p, session: box() }
     expect(readAccount(reopened)).toEqual(sam)
     expect(lastLeague(reopened)).toBe('123')
+  })
+  it("keeps your leagues' order until you sign out", () => {
+    const p = phone()
+    saveAccount(sam, true, p)
+    saveArrangement({ pins: ['2'], order: ['3', '1'] }, p)
+    expect(readArrangement({ ...p, session: box() })).toEqual({ pins: ['2'], order: ['3', '1'] })
+    forgetAccount(p)
+    expect(readArrangement(p)).toEqual({ pins: [], order: [] })
   })
   it('lasts one visit when not kept', () => {
     const p = phone()
