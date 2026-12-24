@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { playerFlags, type Flag } from '../lib/flags'
 import { irEligible, irTags, lineupAt, rosterLimit, starterSlots, type Lineup } from '../lib/lineup'
 import { aliveTeams, describeStatus, playoffSeeds, seasonStatus, standingOrder, survivalWeights, TONE_CLASS } from '../lib/bracket'
@@ -272,6 +272,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       irEligible: (id) => irEligible(players.get(id)?.injury, league.settings),
       pool: [],
       posOf: leagueView.posOf,
+      keepers: Number(league.settings.type) === 1 || Number(league.settings.type) === 2,
     }
     // What happens anyway, with no pickup: players in the IR slot come back the week they're projected to play.
     const baseline = liveWeeks.length ? evaluateTeam(team, emptyPlan(), env) : null
@@ -850,27 +851,32 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
                   ))}
               </div>
             )}
+            {mine.anyway && (mine.anyway.activations.length > 0 || mine.anyway.drops.length > 0) && (
+              <div className="space-y-0.5 border-b border-line/60 px-4 py-2.5 text-[11.5px] text-muted">
+                <span className="block">First, with or without a pickup:</span>
+                {mine.anyway.activations.map((id) => (
+                  <span key={id} className="block">
+                    Activate <Who id={id} players={players} /> from IR
+                  </span>
+                ))}
+                {mine.anyway.toIr.map((id) => (
+                  <span key={id} className="block">
+                    Move <Who id={id} players={players} /> to IR
+                  </span>
+                ))}
+                {mine.anyway.drops.map((id) => (
+                  <span key={id} className="block">
+                    Drop <Who id={id} players={players} tone="text-down" />
+                  </span>
+                ))}
+              </div>
+            )}
             {mine.liveWeeks.length === 0 && <Empty>No games left that count, so no pickup can help now.</Empty>}
             {mine.liveWeeks.length > 0 && mine.pickups.length === 0 && (
               <Empty>
                 No add (or add and drop) would improve this roster
                 {mine.ir.comingBack.length ? ' once the players above are back' : ' right now'}.
               </Empty>
-            )}
-            {mine.pickups.length > 0 && mine.anyway && mine.anyway.activations.length > 0 && (
-              <p className="border-b border-line/60 px-4 py-2.5 text-[11.5px] leading-relaxed text-muted">
-                First, with or without a pickup: activate <Whos ids={mine.anyway.activations} players={players} />
-                {mine.anyway.toIr.length > 0 && (
-                  <>
-                    , move <Whos ids={mine.anyway.toIr} players={players} /> to IR
-                  </>
-                )}
-                {mine.anyway.drops.length > 0 && (
-                  <>
-                    , drop <Whos ids={mine.anyway.drops} players={players} tone="text-down" />
-                  </>
-                )}
-              </p>
             )}
             {mine.pickups.map((pick) => {
               const p = players.get(pick.id)
@@ -1054,15 +1060,6 @@ function Who({ id, players, tone = 'text-ink' }: { id: string; players: Map<stri
     </span>
   )
 }
-
-/** The same for several players. */
-const Whos = ({ ids, players, tone }: { ids: string[]; players: Map<string, Player>; tone?: string }) =>
-  ids.map((id, i) => (
-    <Fragment key={id}>
-      {i > 0 && ' and '}
-      <Who id={id} players={players} tone={tone} />
-    </Fragment>
-  ))
 
 /** A player in the IR-slot list: headshot, name and tag, and what happens with him. */
 function IrRow({ id, players, onOpen, children }: { id: string; players: Map<string, Player>; onOpen: (id: string) => void; children: ReactNode }) {

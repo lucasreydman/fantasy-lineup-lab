@@ -227,6 +227,53 @@ describe('IR returns', () => {
   })
 })
 
+describe('swaps at a full position', () => {
+  // One defense, one kicker: a second is never held, but a better one can replace the first.
+  const pos: Record<string, string> = { qb: 'QB', rb: 'RB', d1: 'DEF', d2: 'DEF', d3: 'DEF', k1: 'K', k2: 'K' }
+  const pts: Record<string, number[]> = {
+    qb: [20, 20], rb: [10, 10], d1: [7, 7], d2: [11, 17], d3: [9, 0], k1: [0, 8], k2: [9, 8],
+  }
+  const ctx = (over: Partial<EvalContext> = {}): EvalContext => ({
+    slots: ['QB', 'RB', 'K', 'DEF'], limit: 6, weeks: [16, 17],
+    points: (id, w) => pts[id][w - 16], positionsOf: (id) => [pos[id]], ...over,
+  })
+  const env = (view = ctx(), over: Partial<TeamEnv> = {}): TeamEnv => ({
+    view, decide: view, irSlots: 0, irEligible: () => false, pool: [], posOf: (id) => pos[id], ...over,
+  })
+  const team: Team = {
+    rosterId: 1, name: 'T', ownerName: 'o', avatarUrl: null, ownerIds: [], record: { wins: 0, losses: 0, ties: 0, pf: 0 },
+    active: ['qb', 'rb', 'd1', 'k1'], reserve: [], taxi: [],
+  }
+
+  it('replaces the defense even with open spots, counting later weeks at their measured share', () => {
+    const [pick] = planPickups(team, ['d2'], env())
+    // +4 this week, and 0.14 of +10 next week.
+    expect(pick).toMatchObject({ id: 'd2', swap: 'd1', drops: ['d1'], net: 5.4 })
+    expect(pick.ev.rosterAfter.filter((id) => pos[id] === 'DEF')).toEqual(['d2'])
+  })
+
+  it('counts the gain over a kicker on bye in full, and stashes a hurt one instead of cutting him', () => {
+    expect(planPickups(team, ['k2'], env())[0]).toMatchObject({ swap: 'k1', drops: ['k1'], net: 9 })
+    const hurt = planPickups(team, ['k2'], env(ctx(), { irSlots: 1, irEligible: (id) => id === 'k1' }))[0]
+    expect(hurt).toMatchObject({ drops: [], toIr: ['k1'] })
+  })
+
+  it('leaves a full QB spot alone where players carry over, but still swaps defenses', () => {
+    pos.qb2 = pos.qb3 = 'QB'
+    pts.qb2 = [15, 15]
+    pts.qb3 = [25, 25]
+    const deep = { ...team, active: [...team.active, 'qb2'] }
+    const ids = (keepers: boolean) => planPickups(deep, ['qb3', 'd2'], env(ctx(), { keepers })).map((x) => [x.id, x.drops])
+    expect(ids(false)).toEqual([['qb3', ['qb2']], ['d2', ['d1']]])
+    expect(ids(true)).toEqual([['d2', ['d1']]])
+  })
+
+  it('looks past this week: a defense who is better now and on bye next week loses', () => {
+    expect(planPickups(team, ['d3'], env())).toEqual([])
+    expect(planPickups(team, ['d3'], env(ctx({ weeks: [16] })))[0].net).toBe(2)
+  })
+})
+
 describe('bench order', () => {
   it('reads QB, RB, WR, TE, K, then by projection', () => {
     const lu = optimizeLineup(['FLEX'], [p('te', 'TE', 9), p('wr', 'WR', 8), p('k', 'K', 7), p('qb', 'QB', 3), p('rb2', 'RB', 4), p('rb1', 'RB', 6), p('star', 'WR', 30)])

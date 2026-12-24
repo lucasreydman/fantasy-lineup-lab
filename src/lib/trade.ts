@@ -1,7 +1,7 @@
 import { lineupAt, type Lineup, type WeekLock } from './lineup'
 import type { PointsFn } from './scoring'
 import type { Team } from './types'
-import { rankPickups, type Pickup } from './waivers'
+import { rankPickups, swapKept, type Pickup } from './waivers'
 
 export interface EvalContext {
   slots: string[]
@@ -61,6 +61,8 @@ export interface TeamEnv {
   /** Free agents this team can claim; null while the wire is still loading. */
   pool: string[] | null
   posOf: (id: string) => string
+  /** Players carry over to next season (keeper, dynasty). */
+  keepers?: boolean
 }
 
 export interface TeamEval {
@@ -370,7 +372,7 @@ export function moveTags(result: WeekResult, incoming: string[]): Map<string, Mo
 }
 
 export interface PlannedPickup extends Pickup {
-  /** Lineup points the move adds over the horizon, the whole roster played out. */
+  /** Lineup points the move adds over the horizon, the whole roster played out (kicker and defense swaps shrunk: `swapKept`). */
   net: number
   /** Everyone cut for him, beyond the cuts the roster needs anyway (`ev.anyway`). */
   drops: string[]
@@ -387,19 +389,32 @@ export interface PlannedPickup extends Pickup {
  * the same engine as a trade, so an IR-eligible bench player goes into an open IR slot
  * before anyone is cut, and players in the IR slot come back once they're
  * worth the cheapest cut then. Moves the roster needs anyway come first and are the same
- * for every pickup. Kept only if the roster comes out ahead.
+ * for every pickup. At a full position (one kicker, one defense) he replaces someone there,
+ * who goes to an open IR slot if he can. Where players carry over, a QB or TE isn't swapped
+ * out for what's left of one season. Kept only if the roster comes out ahead.
  */
 export function planPickups(team: Team, candidates: string[], env: TeamEnv, limit = 5): PlannedPickup[] {
   const ctx = env.decide
   const baseline = evaluateTeam(team, emptyPlan(), { ...env, pool: [] })
   const same = (a: Return, b: Return) => a.id === b.id && a.week === b.week && a.drop === b.drop
   const { anyway, rosterAfter: roster } = baseline
-  return rankPickups(roster, candidates, ctx, env.posOf, limit + 5)
+  const canSwap = (pos: string) => !env.keepers || pos === 'K' || pos === 'DEF'
+  const irOpen = baseline.irAfter.length < env.irSlots
+  return rankPickups(roster, candidates, ctx, env.posOf, limit + 5, canSwap)
     .map((pick) => {
-      const ev = evaluateTeam(team, { ...emptyPlan(), adds: [pick.id], toIr: anyway.toIr, drops: anyway.drops }, { ...env, pool: [] })
+      const pos = env.posOf(pick.id)
+      const hurt = pick.swap && irOpen ? roster.find((id) => env.posOf(id) === pos && env.irEligible(id)) : undefined
+      const plan: TeamPlan = {
+        ...emptyPlan(),
+        adds: [pick.id],
+        toIr: hurt ? [...anyway.toIr, hurt] : anyway.toIr,
+        drops: pick.swap && !hurt ? [...anyway.drops, pick.swap] : anyway.drops,
+      }
+      const ev = evaluateTeam(team, plan, { ...env, pool: [] })
+      const net = ev.weeks.reduce((s, w) => s + (w.after.total - w.before.total) * swapKept(ctx, pos, pick.id, pick.swap, w.week), 0)
       return {
         ...pick,
-        net: Math.max(0, ev.afterTotal - baseline.afterTotal),
+        net: Math.max(0, Math.round(net * 100) / 100),
         drops: ev.drops.filter((id) => !anyway.drops.includes(id)),
         toIr: [...ev.stashed, ...ev.autoIr].filter((id) => !anyway.toIr.includes(id)),
         returns: ev.returns.filter((r) => !baseline.returns.some((b) => same(b, r))),

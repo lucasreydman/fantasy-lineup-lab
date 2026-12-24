@@ -1,4 +1,5 @@
 import { lineupAt, SLOT_ELIGIBILITY } from './lineup'
+import { edgeReliability } from './playerRanks'
 import { scoreStats } from './scoring'
 import type { EvalContext } from './trade'
 import type { Player } from './types'
@@ -84,6 +85,18 @@ export interface Pickup {
   /** Raw projected points over the horizon. */
   total: number
   reason: string
+  /** His position is full: the player there who makes way for him. */
+  swap: string | null
+}
+
+/**
+ * Share of a week's gain to count when a kicker or defense replaces another one. Projected
+ * gaps between them barely hold past the current week (EDGE_KEPT in playerRanks.ts). When
+ * one of the two isn't playing (a bye, out) the gap is real and counts in full.
+ */
+export function swapKept(ctx: EvalContext, pos: string, id: string, out: string | null, week: number): number {
+  if (!out || (pos !== 'K' && pos !== 'DEF') || ctx.points(out, week) <= 0 || ctx.points(id, week) <= 0) return 1
+  return edgeReliability(ctx.weeks[0])(pos, week)
 }
 
 /** How many of a position a roster can usefully hold before the next one is dead weight. */
@@ -113,6 +126,8 @@ export function demand(slots: string[], pos: string): number {
  * horizon. That's positionally aware by construction: a third QB never starts in a
  * one-QB league, so he adds nothing however many points he's projected. Ties (pure
  * depth adds) go to the position the roster is thinnest at relative to what it starts.
+ * At a full position `canSwap` allows, he's judged as a straight swap for
+ * whoever there is best replaced, over every week: better this week and worse next can lose.
  */
 export function rankPickups(
   roster: string[],
@@ -120,6 +135,7 @@ export function rankPickups(
   ctx: EvalContext,
   posOf: (id: string) => string,
   limit = 6,
+  canSwap: (pos: string) => boolean = () => false,
 ): Pickup[] {
   const caps = positionCaps(ctx.slots)
   const counts = new Map<string, number>()
@@ -129,32 +145,42 @@ export function rankPickups(
     lineupAt(roster, w, ctx).total,
   )
 
+  const totalOf = (id: string) => ctx.weeks.reduce((s, w) => s + ctx.points(id, w), 0)
   const out: (Pickup & { need: number })[] = []
   for (const id of candidates) {
     if (roster.includes(id)) continue
     const pos = posOf(id)
-    const startWeeks: number[] = []
-    let gain = 0
-    let total = 0
-    ctx.weeks.forEach((w, i) => {
-      const pts = ctx.points(id, w)
-      total += pts
-      if (pts <= 0) return
-      const lu = lineupAt([...roster, id], w, ctx)
-      const d = lu.total - base[i]
-      if (d > 0.005) {
-        gain += d
-        startWeeks.push(w)
-      }
-    })
     const have = counts.get(pos) ?? 0
     const cap = caps[pos]
-    const starts = gain > 0.05
     // Hard cap at QB/TE/K/DEF: two QBs (one-QB league) means no third, however well
     // he projects. Upgrading a position that's full is a swap, not a pickup.
-    if (cap !== undefined && have >= cap) continue
+    const full = cap !== undefined && have >= cap
+    if (full && !canSwap(pos)) continue
     const dem = demand(ctx.slots, pos)
     if (dem === 0) continue
+    const total = totalOf(id)
+    const playOut = (swap: string | null) => {
+      const ids = [...roster.filter((x) => x !== swap), id]
+      const startWeeks: number[] = []
+      let gain = 0
+      ctx.weeks.forEach((w, i) => {
+        if (!swap && ctx.points(id, w) <= 0) return
+        const d = lineupAt(ids, w, ctx).total - base[i]
+        if (d > 0.005) startWeeks.push(w)
+        gain += d * swapKept(ctx, pos, id, swap, w)
+      })
+      return { swap, gain, startWeeks }
+    }
+    // Whoever is best replaced; a tie (neither would start) goes to the lower projection.
+    const { swap, gain, startWeeks } = full
+      ? roster
+          .filter((x) => posOf(x) === pos)
+          .sort((a, b) => totalOf(a) - totalOf(b))
+          .map(playOut)
+          .reduce((a, b) => (b.gain > a.gain + 1e-6 ? b : a))
+      : playOut(null)
+    const starts = gain > 0.05
+    if (full && !starts) continue
     // Depth target: the position's share of the starting lineup, scaled up to the whole
     // roster, never past the cap. Shortfall against it is what a depth add should fix.
     const target = Math.min(cap ?? Infinity, (dem * ctx.limit) / ctx.slots.length)
@@ -167,7 +193,7 @@ export function rankPickups(
           ? `Starts Wk ${startWeeks.join(', ')} · +${gain.toFixed(1)} pts`
           : `Starts ${startWeeks.length} of ${ctx.weeks.length} wks · +${gain.toFixed(1)} pts`
       : `${pos} depth · you have ${have}`
-    out.push({ id, gain: starts ? Math.round(gain * 100) / 100 : 0, startWeeks, total: Math.round(total * 10) / 10, reason, need })
+    out.push({ id, gain: starts ? Math.round(gain * 100) / 100 : 0, startWeeks, total: Math.round(total * 10) / 10, reason, swap, need })
   }
   // Real lineup gains first; then depth at the thinnest position; no more than two per position.
   out.sort((a, b) => b.gain - a.gain || b.need - a.need || b.total - a.total)
