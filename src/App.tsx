@@ -91,6 +91,15 @@ export default function App() {
   const install = useInstall()
 
   const loadState = () => getState().then(setState, (e) => setError(plainError(e)))
+  /** Sleeper's week again: it moves on while the app sits open. A failed look keeps the one we have. */
+  const recheckState = useCallback(
+    () =>
+      getState().then(
+        (next) => setState((cur) => (cur && cur.week === next.week && cur.season === next.season && cur.season_type === next.season_type ? cur : next)),
+        () => undefined,
+      ),
+    [],
+  )
   useEffect(() => {
     void loadState()
   }, [])
@@ -248,11 +257,7 @@ export default function App() {
   useEffect(() => {
     if (!refresh || !liveSeason || !weekNow) return
     let on = true
-    getState().then(
-      (next) =>
-        on && setState((cur) => (cur && cur.week === next.week && cur.season === next.season && cur.season_type === next.season_type ? cur : next)),
-      () => undefined,
-    )
+    void recheckState()
     // The league itself: Sleeper marks a week as scored (records and points for updated) before it moves to the next one.
     if (leagueId && leagueId !== DEMO_ID)
       getLeague(leagueId).then(
@@ -571,7 +576,7 @@ export default function App() {
             )}
           </>
         ) : (
-          <Setup state={state} mode={safeGet(MODE_KEY) === 'sleeper' ? 'sleeper' : 'lab'} onPick={pick} onInstall={install.installed ? undefined : () => setShowInstall(true)} />
+          <Setup state={state} onRecheck={recheckState} mode={safeGet(MODE_KEY) === 'sleeper' ? 'sleeper' : 'lab'} onPick={pick} onInstall={install.installed ? undefined : () => setShowInstall(true)} />
         )}
       </main>
 

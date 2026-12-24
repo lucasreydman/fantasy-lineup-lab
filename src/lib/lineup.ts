@@ -174,6 +174,28 @@ export function lineupAt(ids: string[], week: number, ctx: LineupCtx): Lineup {
   return { slots, bench, total }
 }
 
+/**
+ * The same starters with the latest kickoffs in the slots that take the most positions, so a late
+ * scratch leaves the most ways to cover it. Points don't change, nobody whose game has started
+ * moves, and a starter changes slots only when that puts a later game in a wider one.
+ */
+export function lateInWidest(slots: LineupSlot[], ctx: { positionsOf: (id: string) => string[]; kickoff: (id: string) => number | null; started: (id: string) => boolean }): LineupSlot[] {
+  const open = slots.flatMap((s, i) => (s.playerId && !ctx.started(s.playerId) ? [i] : []))
+  if (!open.length) return slots
+  const at = (i: number) => ctx.kickoff(slots[i].playerId!) ?? 0
+  const times = [...new Set(open.map(at))].sort((a, b) => a - b)
+  // A hundredth for staying put: it settles ties and can't outweigh a later kickoff.
+  const cost = open.map((i) =>
+    open.map((j) =>
+      slotAccepts(slots[i].slot, ctx.positionsOf(slots[j].playerId!)) ? -(SLOT_ELIGIBILITY[slots[i].slot].length * times.indexOf(at(j)) + (i === j ? 0.01 : 0)) : INELIGIBLE,
+    ),
+  )
+  const assign = hungarian(cost)
+  const out = [...slots]
+  open.forEach((i, k) => (out[i] = { ...slots[open[assign[k]]], slot: slots[i].slot }))
+  return out
+}
+
 /** Min-cost assignment for an n x m matrix (n <= m). Returns column index per row. */
 function hungarian(a: number[][]): number[] {
   const n = a.length

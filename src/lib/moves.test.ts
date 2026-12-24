@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { lineupAt, slotAccepts, type WeekLock } from './lineup'
-import { inOrder, movesNow, readyRoster, rosterSteps, startSit, tossUp, withoutSpareIrCuts, type RosterStep, type Swap } from './moves'
+import { lateInWidest, lineupAt, SLOT_ELIGIBILITY, slotAccepts, type LineupSlot, type WeekLock } from './lineup'
+import { addAt, inOrder, movesNow, readyRoster, rosterSteps, startSit, tossUp, withoutSpareIrCuts, type Add, type RosterStep, type Swap } from './moves'
 import { emptyPlan, evaluateTeam, type EvalContext, type TeamEnv } from './trade'
 import type { Player, Team } from './types'
 
@@ -47,6 +47,13 @@ class PlainRoster {
       if (this.ir.size > this.rules.irSlots) throw new Error('IR is full')
     }
   }
+  add(a: Add) {
+    for (const id of a.drops) if (this.active.has(id)) this.leave(id)
+    else if (!this.ir.delete(id)) throw new Error(`${id} isn't on the team`)
+    for (const id of a.toIr) this.roster({ in: null, out: id, to: 'ir', fromIr: false })
+    this.active.add(a.id)
+    if (this.active.size > this.rules.limit) throw new Error('over the roster limit')
+  }
   private seat(id: string, slot: number) {
     if (this.starters[slot]) throw new Error('that slot is taken')
     if (!slotAccepts(this.rules.slots[slot], [this.rules.pos(id)])) throw new Error(`${id} can't play ${this.rules.slots[slot]}`)
@@ -90,11 +97,19 @@ function setup(t: Team, pts: Record<string, number>, over: { slots?: string[]; l
   const roster = now.ev?.rosterAfter ?? t.active
   const kickoff = (id: string) => over.kick?.[id] ?? null
   const { swaps, lineup } = startSit(t.starters ?? [], roster, 1, { ...ctx, posOf: pos, started, kickoff })
-  const plain = new PlainRoster(t, { slots, limit: ctx.limit, irSlots: env.irSlots, irOk, pos, started })
-  return { baseline, now, steps, roster, swaps, lineup, plain, ctx, irOk, list: inOrder(steps, swaps, kickoff) }
+  const fresh = () => new PlainRoster(t, { slots, limit: ctx.limit, irSlots: env.irSlots, irOk, pos, started })
+  return { fresh, team: t, irSlots: env.irSlots, baseline, now, steps, roster, swaps, lineup, plain: fresh(), ctx, irOk, list: inOrder(steps, swaps, kickoff) }
 }
-const follow = (s: ReturnType<typeof setup>) => {
-  s.list.forEach((m) => (m.step ? s.plain.roster(m.step) : s.plain.swap(m.swap)))
+/** Does every line in turn, a pickup where the list puts it. */
+const follow = (s: ReturnType<typeof setup>, add?: Add) => {
+  const at = add ? addAt(s.list, add, s.team, s.ctx.limit, s.irSlots) : -1
+  if (add) s.plain = s.fresh()
+  s.list.forEach((m, i) => {
+    if (i === at) s.plain.add(add!)
+    if (m.step) s.plain.roster(m.step)
+    else if (m.swap) s.plain.swap(m.swap)
+  })
+  if (add && at === s.list.length) s.plain.add(add)
   return Math.round(s.plain.starters.reduce((sum, id) => sum + (id ? s.ctx.points(id, 1) : 0), 0) * 100) / 100
 }
 
@@ -163,6 +178,23 @@ describe('the move list', () => {
     expect(follow(s)).toBe(48)
   })
 
+  it('puts the pickup where it locks, after what makes its room or moves the players it is about', () => {
+    const t = team({ active: ['qb1', 'rb1', 'rb2', 'wr1', 'wr2'], reserve: ['qb2'], starters: ['qb1', 'rb1', 'wr1'] })
+    const kick = { qb1: 300, qb2: 300, rb1: 300, rb2: 300, wr1: 200, wr2: 200 }
+    const s = setup(t, { qb1: 16, qb2: 27, rb1: 12, rb2: 3, wr1: 5, wr2: 9 }, { slots: ['QB', 'RB', 'WR'], kick, limit: 5 })
+    expect(s.list.map((m) => m.step?.in ?? m.swap?.in)).toEqual(['wr2', 'qb2', 'qb2'])
+    const at = (over: Partial<Add>) => addAt(s.list, { id: 'k9', drops: ['rb1'], toIr: [], over: null, by: 100, ...over }, t, 5, 2)
+    expect(at({})).toBe(0)
+    expect(at({ by: 250 })).toBe(1)
+    expect(at({ by: null })).toBe(3)
+    // wr1 is only free to go once wr2 has his slot; nobody can start over wr2 before he starts.
+    expect([at({ drops: ['wr1'] }), at({ over: 'wr2' }), at({ drops: ['qb1'] })]).toEqual([1, 1, 3])
+    // Room comes only from the stash below it.
+    const ir = team({ active: ['qb1', 'rb1', 'wr1'], reserve: [], starters: ['qb1', 'rb1'] })
+    const stash = [{ step: { in: null, out: 'wr1', to: 'ir' as const, fromIr: false }, by: 300 }]
+    expect(addAt(stash, { id: 'k9', drops: [], toIr: [], over: null, by: 100 }, ir, 3, 1)).toBe(1)
+  })
+
   it('calls a gap under a point a toss-up, under three for a kicker, but never against an empty chair', () => {
     expect([tossUp(0.9, 'WR'), tossUp(1, 'WR'), tossUp(2.9, 'K'), tossUp(3, 'K')]).toEqual([true, false, true, false])
     const t = team({ active: ['wr1', 'wr2', 'k1'], starters: ['wr1', '0'] })
@@ -176,6 +208,7 @@ describe('the move list', () => {
     let moved = 0
     let activated = 0
     let held = 0
+    let early = 0
     const short: number[] = []
     for (let n = 0; n < 600; n++) {
       const all = ['QB', 'QB', 'RB', 'RB', 'RB', 'RB', 'WR', 'WR', 'WR', 'WR', 'WR', 'TE', 'TE', 'K', 'QB', 'RB', 'WR', 'TE'].map((p, i) => `${p.toLowerCase()}${i}`)
@@ -200,6 +233,13 @@ describe('the move list', () => {
       expect(s.lineup.total).toBeCloseTo(best, 2)
       expect(new Set(s.plain.active)).toEqual(new Set(s.roster))
       if (!s.now.held) expect(got).toBeCloseTo(s.baseline.weeks[0].before.total, 2)
+      // With a pickup in it too: room if there is any, else somebody still free to go, with any lock of its own.
+      const bench = s.roster.filter((id) => !kicked.includes(id))
+      const drops = s.roster.length < s.ctx.limit && rnd() < 0.5 ? [] : [bench[Math.floor(rnd() * bench.length)]]
+      const add: Add = { id: 'te99', drops, toIr: [], over: null, by: 100 + Math.floor(rnd() * 3) }
+      follow(s, add)
+      expect(new Set(s.plain.active)).toEqual(new Set([...s.roster.filter((id) => !drops.includes(id)), 'te99']))
+      if (addAt(s.list, add, s.team, s.ctx.limit, s.irSlots) < s.list.length) early++
       if (s.now.held) {
         held++
         // No single activation and cut still open to him beats it, over both weeks.
@@ -216,8 +256,48 @@ describe('the move list', () => {
     }
     expect(held).toBeGreaterThan(50)
     expect(short).toEqual([])
+    expect(early).toBeGreaterThan(100)
     expect(moved).toBeGreaterThan(600)
     expect(activated).toBeGreaterThan(100)
+  })
+})
+
+describe('late games in the widest slot', () => {
+  const place = (slots: [string, string | null][], kick: Record<string, number>, started: string[] = []) =>
+    lateInWidest(slots.map(([slot, playerId]) => ({ slot, playerId, points: playerId ? 5 : 0 })), { positionsOf: (id) => [pos(id)], kickoff: (id) => kick[id] ?? null, started: (id) => started.includes(id) })
+  const ids = (x: LineupSlot[]) => x.map((s) => s.playerId)
+
+  it('puts the last game in the flex, and leaves everyone be when it already is or nobody knows', () => {
+    const slots: [string, string | null][] = [['RB', 'rb1'], ['WR', 'wr1'], ['FLEX', 'rb2'], ['SUPER_FLEX', 'qb1']]
+    expect(ids(place(slots, { rb1: 300, rb2: 100, wr1: 200, qb1: 400 }))).toEqual(['rb2', 'wr1', 'rb1', 'qb1'])
+    expect(ids(place(slots, { rb1: 100, rb2: 300, wr1: 200, qb1: 400 }))).toEqual(['rb1', 'wr1', 'rb2', 'qb1'])
+    expect(ids(place(slots, {}))).toEqual(['rb1', 'wr1', 'rb2', 'qb1'])
+  })
+
+  it('never moves a player whose game has started, nor fills an empty slot', () => {
+    const slots: [string, string | null][] = [['RB', 'rb1'], ['WR', null], ['FLEX', 'rb2']]
+    expect(ids(place(slots, { rb1: 300, rb2: 100 }, ['rb2']))).toEqual(['rb1', null, 'rb2'])
+    expect(ids(place(slots, { rb1: 300, rb2: 100 }))).toEqual(['rb2', null, 'rb1'])
+  })
+
+  it('leaves no early game in a wider slot that a later one could trade into, on 400 made-up lineups', () => {
+    let seed = 11
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+    const names = ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'WRRB_FLEX', 'REC_FLEX', 'FLEX', 'SUPER_FLEX']
+    for (let n = 0; n < 400; n++) {
+      const before: [string, string][] = names.map((slot, i) => [slot, `${SLOT_ELIGIBILITY[slot][Math.floor(rnd() * SLOT_ELIGIBILITY[slot].length)].toLowerCase()}${i}`])
+      const kick = Object.fromEntries(before.map(([, id]) => [id, Math.floor(rnd() * 5)]))
+      const started = before.map(([, id]) => id).filter((id) => kick[id] === 0 && rnd() < 0.5)
+      const after = place(before, kick, started)
+      expect([...ids(after)].sort()).toEqual(before.map(([, id]) => id).sort())
+      after.forEach((a, i) => {
+        expect(slotAccepts(a.slot, [pos(a.playerId!)])).toBe(true)
+        if (started.includes(before[i][1])) expect(a.playerId).toBe(before[i][1])
+        for (const b of after)
+          if (![a, b].some((x) => started.includes(x.playerId!)) && slotAccepts(a.slot, [pos(b.playerId!)]) && slotAccepts(b.slot, [pos(a.playerId!)]) && SLOT_ELIGIBILITY[a.slot].length > SLOT_ELIGIBILITY[b.slot].length)
+            expect(kick[a.playerId!]).toBeGreaterThanOrEqual(kick[b.playerId!])
+      })
+    }
   })
 })
 

@@ -3,6 +3,7 @@
 // can each be made in Sleeper as they stand, by players whose games haven't kicked off.
 
 import { irEligible, lineupAt, slotAccepts, type Lineup, type LineupCtx, type LineupSlot } from './lineup'
+import type { Plan } from './plan'
 import type { PointsFn } from './scoring'
 import { emptyPlan, evaluateTeam, type TeamEnv, type TeamEval } from './trade'
 import type { Player, Team } from './types'
@@ -235,27 +236,78 @@ export function startSit(set: string[], roster: string[], week: number, ctx: Sta
   }
 }
 
-/** A line of the list: a roster step or a start/sit swap, and when it has to be done by. */
-export type Move = { by: number | null } & ({ step: RosterStep; swap?: undefined } | { swap: Swap; step?: undefined })
+/** A line of the list: a roster step, a start/sit swap, a plan for a doubtful starter (with the swap that brings him in, if it takes one), and when it has to be done by. */
+export type Move = { by: number | null } & ({ step: RosterStep; swap?: undefined; plan?: undefined } | { swap: Swap; plan?: Plan; step?: undefined } | { plan: Plan; swap?: undefined; step?: undefined })
 
-/** Both kinds in one list, soonest kickoff first as far as each still finds what it needs done before it. */
-export function inOrder(steps: RosterStep[], swaps: Swap[], kickoff: (id: string) => number | null): Move[] {
-  const needs = (x: Swap, s: RosterStep) => [x.in, x.out, ...x.shifts.map((m) => m.id)].some((id) => !!id && (id === s.in || id === s.out))
+const due = (m: { by: number | null }) => m.by ?? Infinity
+const soonest = (list: { by: number | null }[]) => Math.min(Infinity, ...list.map(due))
+/** Everyone a line names. */
+const named = ({ step, swap, plan }: Move) =>
+  [step?.in, step?.out, swap?.in, swap?.out, ...(swap?.shifts ?? []).map((m) => m.id), plan?.id, plan?.backup, ...(plan?.shifts ?? []).map((m) => m.id)].filter((id): id is string => !!id)
+
+/** All of it in one list, soonest kickoff first as far as each still finds what it needs done before it. */
+export function inOrder(steps: RosterStep[], swaps: Swap[], kickoff: (id: string) => number | null, plans: Plan[] = []): Move[] {
+  const rest: Move[] = swaps.map((swap) => ({ swap, plan: plans.find((p) => p.id === swap.in), by: swap.by }))
+  // Already starting: his line is only the check to come back for. Swaps that move anyone in it go first, in time for it.
+  for (const plan of plans.filter((p) => !swaps.some((x) => x.in === p.id))) {
+    const line: Move = { plan, by: plan.by }
+    const before = rest.filter((m) => named(m).some((id) => named(line).includes(id)))
+    for (const m of before) m.by = Math.min(due(m), plan.by)
+    const at = rest.findIndex((_, i) => soonest(rest.slice(i)) > plan.by)
+    rest.splice(Math.max(at < 0 ? rest.length : at, rest.lastIndexOf(before[before.length - 1]) + 1), 0, line)
+  }
+  const needs = (x: Move, s: RosterStep) => named(x).some((id) => id === s.in || id === s.out)
   const timed = steps.map((step) => ({
     step,
-    by: firstOf([step.in, step.out].map((id) => (id ? kickoff(id) : null)).concat(swaps.filter((x) => needs(x, step)).map((x) => x.by))),
+    by: firstOf([step.in, step.out].map((id) => (id ? kickoff(id) : null)).concat(rest.filter((x) => needs(x, step)).map((x) => x.by))),
   }))
-  const due = (m: { by: number | null }) => m.by ?? Infinity
   // Activations each bring their own room, so they can trade places; cuts before and after them can't.
   const comesIn = timed.filter((m) => m.step.in).sort((a, b) => (due(a) < due(b) ? -1 : due(a) > due(b) ? 1 : 0))
   const left: Move[] = timed.map((m) => (m.step.in ? comesIn.shift()! : m))
-  const rest: Move[] = swaps.map((swap) => ({ swap, by: swap.by }))
-  const soonest = (list: Move[]) => Math.min(Infinity, ...list.map(due))
   const out: Move[] = []
   while (left.length || rest.length) {
-    const swap = rest[0]?.swap
-    const swapFirst = !left.length || (!!swap && !left.some((m) => needs(swap, m.step!)) && soonest(rest) < soonest(left))
+    const swapFirst = !left.length || (rest.length > 0 && !left.some((m) => needs(rest[0], m.step!)) && soonest(rest) < soonest(left))
     out.push((swapFirst ? rest : left).shift()!)
   }
   return out
+}
+
+/** A pickup as the list needs to see it. */
+export interface Add {
+  id: string
+  drops: string[]
+  toIr: string[]
+  /** Who he starts over this week, if anyone. */
+  over: string | null
+  by: number | null
+}
+
+/**
+ * How many lines go above the pickup: those that lock sooner, those about the players it cuts,
+ * stashes or starts over, and any that make the room it or a later step needs.
+ */
+export function addAt(list: Move[], add: Add, team: Team, limit: number, irSlots: number): number {
+  const about = [...add.drops, ...add.toIr, ...(add.over ? [add.over] : [])]
+  /** Every step stays within the roster and IR limits with the pickup made `at` this point. */
+  const fits = (at: number) => {
+    const active = new Set(team.active)
+    const ir = new Set(team.reserve)
+    let ok = true
+    const move = (ins: string[], cuts: string[], stash: string[]) => {
+      for (const id of [...ins, ...cuts, ...stash]) if (!active.delete(id)) ir.delete(id)
+      for (const id of ins) active.add(id)
+      for (const id of stash) ir.add(id)
+      if ((ins.length && active.size > limit) || (stash.length && ir.size > irSlots)) ok = false
+    }
+    for (let i = 0; i <= list.length; i++) {
+      if (i === at) move([add.id], add.drops, add.toIr)
+      const s = list[i]?.step
+      if (s) move(s.in ? [s.in] : [], s.out && s.to === 'cut' ? [s.out] : [], s.out && s.to === 'ir' ? [s.out] : [])
+    }
+    return ok
+  }
+  const sooner = list.findIndex((_, i) => soonest(list.slice(i)) > due(add))
+  let at = Math.max(sooner < 0 ? list.length : sooner, list.findLastIndex((m) => named(m).some((id) => about.includes(id))) + 1)
+  while (at < list.length && !fits(at)) at++
+  return at
 }

@@ -18,6 +18,8 @@ interface Props {
   onPick: (leagueId: string, userId: string | null) => void
   /** Shown when not already running as the installed app */
   onInstall?: () => void
+  /** Looks up Sleeper's week again, in case it has moved on. */
+  onRecheck: () => Promise<void>
 }
 
 const USER_KEY = 'sleeper:username'
@@ -34,7 +36,7 @@ const STARTED = new Set(['in_season', 'post_season', 'complete'])
 const playing = (l: League, state: NflState) =>
   STARTED.has(l.status ?? '') && state.season_type === 'regular' && l.season === state.season && !seasonOver(l, state)
 
-export function Setup({ state, mode, onPick, onInstall }: Props) {
+export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
   const { season } = state
   const week = weekFor(state, season)
   const [entry, setEntry] = useState(() => {
@@ -117,7 +119,7 @@ export function Setup({ state, mode, onPick, onInstall }: Props) {
     const back = () => {
       if (document.hidden || Date.now() - last < RECHECK) return
       last = Date.now()
-      setTurn((t) => t + 1)
+      void onRecheck().then(() => setTurn((t) => t + 1))
     }
     const timer = window.setInterval(back, 60_000)
     document.addEventListener('visibilitychange', back)
@@ -125,7 +127,7 @@ export function Setup({ state, mode, onPick, onInstall }: Props) {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', back)
     }
-  }, [])
+  }, [onRecheck])
 
   const lookup = async (text: string) => {
     if (!text.trim()) return
