@@ -12,8 +12,8 @@ import type { BracketMatch, League, MatchupRow, Player, PlayerProjections, Team 
 /** Ids carry the position: rb1, def2. Everyone plays for AAA, but the 9s for CCC. */
 const posOf = (id: string) => id.replace(/\d+$/, '').toUpperCase()
 const teamOf = (id: string) => (id.endsWith('9') ? 'CCC' : 'AAA')
-const game = (home: string, away: string, state: GameState) => ({
-  home, away, kickoff: 1000, state, left: state === 'final' ? 0 : 1, period: 0, clock: '', halftime: false, homeScore: 0, awayScore: 0,
+const game = (home: string, away: string, state: GameState, kickoff = 1000) => ({
+  home, away, kickoff, state, left: state === 'final' ? 0 : 1, period: 0, clock: '', halftime: false, homeScore: 0, awayScore: 0,
 })
 const match = (m: number, r: number, t1: number | null, t2: number | null, over: Partial<BracketMatch> = {}): BracketMatch => ({ m, r, t1, t2, w: null, l: null, ...over })
 const final = (w1: number | null = null, w2: number | null = null) => match(3, 2, w1, w2, { p: 1, t1_from: { w: 1 }, t2_from: { w: 2 } })
@@ -28,6 +28,8 @@ interface Setup {
   brackets?: Brackets
   type?: number
   score?: [number, number]
+  /** When CCC plays; AAA plays at 1000. */
+  kickoff?: number
   /** Leaves the second game off the scoreboard. */
   missing?: boolean
   slots?: string[]
@@ -35,7 +37,7 @@ interface Setup {
 }
 
 /** Roster 1's week in a four-team league: semifinals in Week 16, the final in Week 17. */
-function run({ points, active, reserve = [], week = 16, states = ['final', 'final'], brackets = semis(), type = 0, score = [100, 90], missing, slots = ['RB', 'BN'], chopped }: Setup) {
+function run({ points, active, reserve = [], week = 16, states = ['final', 'final'], brackets = semis(), type = 0, score = [100, 90], missing, slots = ['RB', 'BN'], chopped, kickoff }: Setup) {
   const league = {
     league_id: 'L', season: '2026', roster_positions: slots, scoring_settings: { rush_yd: 0.1 },
     settings: { playoff_week_start: 16, playoff_teams: 4, type, reserve_slots: 1 },
@@ -50,7 +52,7 @@ function run({ points, active, reserve = [], week = 16, states = ['final', 'fina
       id, Object.fromEntries([16, 17].map((w) => [w, { stats: { rush_yd: pts * 10 }, opponent: teamOf(id) === 'CCC' ? 'DDD' : 'BBB', away: false }])),
     ]),
   )
-  const games = [game('AAA', 'BBB', states[0]), game('CCC', 'DDD', states[1])]
+  const games = [game('AAA', 'BBB', states[0]), game('CCC', 'DDD', states[1], kickoff)]
   const live = buildLive('2026', week, missing ? games.slice(0, 1) : games, [])
   const scorer = withLive(makeScorer(projections, league.scoring_settings), live, players, league.scoring_settings)
   const rosWeeks = [16, 17].filter((w) => w >= week)
@@ -111,6 +113,15 @@ describe('once the week is final', () => {
     const brackets = semis({ w: 1, l: 2 })
     brackets.winners[2] = final(1, 3)
     expect(run({ points, active, brackets, week: 17 }).todo).toMatchObject({ forWeek: null, add: null, moves: [] })
+  })
+})
+
+describe('the pickup in the list', () => {
+  it('has to be made before the starter he replaces kicks off', () => {
+    // rb9 plays later than rb1, who starts now.
+    const { todo, line } = run({ points: { rb1: 10, rb29: 2, rb9: 15 }, active: ['rb1', 'rb29'], states: ['pre', 'pre'], kickoff: 5000 })
+    expect(todo).toMatchObject({ add: { id: 'rb9', drops: ['rb29'] }, addBy: 1000 })
+    expect(line.lock).toBe(1000)
   })
 })
 

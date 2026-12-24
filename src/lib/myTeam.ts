@@ -289,8 +289,9 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
   const steps = first ? rosterSteps(team, add ? first.moves : withoutSpareIrCuts(team, first.moves, env.irSlots), ctx.limit) : []
   const by = (id: string) => (next ? null : kickoff(id))
   const moves = inOrder(steps, swaps?.swaps ?? [], by, plans)
-  const addBy = add && firstOf([...(add.weeks[0]?.week === currentWeek ? [by(add.id)] : []), ...[...add.drops, ...add.toIr].map(by)])
-  const over = add?.weeks[0]?.week === currentWeek ? add.weeks[0].over : null
+  const starts = add?.weeks[0]?.week === currentWeek
+  const over = add && starts ? add.weeks[0].over : null
+  const addBy = add && firstOf([...(starts ? [add.id] : []), ...(over ? [over] : []), ...add.drops, ...add.toIr].map(by))
   const todo = {
     moves,
     /** This week is final: the week the moves are for. */
