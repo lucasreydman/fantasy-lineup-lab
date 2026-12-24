@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useDeferredValue, useMemo, useState, type ReactNode } from 'react'
 import { tagOf } from '../lib/flags'
 import { starterSlots } from '../lib/lineup'
 import {
@@ -51,7 +51,19 @@ function gradeBands(m: PositionMath, teams: number) {
   return out
 }
 
-export function Players({ league, teams, players, currentWeek, meRosterId, mode, onMode, live, refresh, pickups: shared = null }: Props) {
+const Ranking = () => (
+  <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-line">
+    <Spinner label="Ranking every player…" />
+  </div>
+)
+
+/** The tab answers the tap first, then builds the board in the background: together they'd freeze a phone. */
+export function Players(props: Props) {
+  const open = useDeferredValue(true, false)
+  return open ? <PlayerBoard {...props} /> : <Ranking />
+}
+
+function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, onMode, live, refresh, pickups: shared = null }: Props) {
   const [win, setWin] = useState<Window>('ros')
   const [pos, setPos] = useState('ALL')
   const [owned, setOwned] = useState<Owned>('all')
@@ -66,6 +78,9 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
   // still to be played, over every game from this week on.
   const rankWeeks = rosWeeks
   const { board, error, retry } = useLeagueBoard(league, players, currentWeek, lastWeek, mode, live, refresh)
+  // Ranked in the background, a step behind the feeds, for the same reason.
+  const scorer = useDeferredValue(board?.scorer ?? null)
+  const projections = useDeferredValue(board?.projections ?? null)
 
   const ownerOf = useMemo(() => {
     const m = new Map<string, Team>()
@@ -74,17 +89,17 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
   }, [teams])
 
   const rankings: PlayerRankings | null = useMemo(() => {
-    if (!board) return null
+    if (!scorer || !projections) return null
     // "This week" is a live board: scores so far, on pace, then final. Rest of season and per
     // game rate what's still to be played, over the same games for everyone.
-    const { proj, left } = board.scorer
-    const points = win === 'week' ? board.scorer.points : proj
+    const { proj, left } = scorer
+    const points = win === 'week' ? scorer.points : proj
     return rankPlayers({
       teams: teams.length,
       slots: starterSlots(league.roster_positions),
       weeks: win === 'week' ? [currentWeek] : rankWeeks,
       // Anyone on an NFL team, plus anyone a manager is holding.
-      ids: [...board.projections.keys()].filter((id) => players.get(id)?.team || ownerOf.has(id)),
+      ids: [...projections.keys()].filter((id) => players.get(id)?.team || ownerOf.has(id)),
       points,
       posOf: (id) => players.get(id)?.pos ?? '?',
       basis: win === 'game' ? 'game' : 'total',
@@ -93,13 +108,13 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
             reliability: liveReliability(currentWeek, left),
             // Someone projected to score who came away with nothing stays on the board.
             scored: (id) => {
-              const lv = board.scorer.live(id)
+              const lv = scorer.live(id)
               return !!lv && lv.state !== 'pre' && lv.proj > 0
             },
           }
-        : { reliability: edgeReliability(currentWeek), left, plays: chanceToPlay(board.scorer, currentWeek) }),
+        : { reliability: edgeReliability(currentWeek), left, plays: chanceToPlay(scorer, currentWeek) }),
     })
-  }, [board, teams.length, league.roster_positions, win, currentWeek, rankWeeks, players, ownerOf])
+  }, [scorer, projections, teams.length, league.roster_positions, win, currentWeek, rankWeeks, players, ownerOf])
 
   const myTeam = teams.find((t) => t.rosterId === meRosterId)
   const pickups = shared?.rosterId === meRosterId ? shared.list : null
@@ -114,12 +129,7 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
         </button>
       </div>
     )
-  if (!board || !rankings)
-    return (
-      <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-line">
-        <Spinner label="Ranking every player…" />
-      </div>
-    )
+  if (!board || !rankings) return <Ranking />
 
   const all = pos === 'ALL'
   const q = query.trim().toLowerCase()
@@ -429,6 +439,8 @@ function RankList({
   backWeek: (id: string) => number | null
   onOpen: (id: string) => void
 }) {
+  // The first screenful shows at once; the rest is drawn in the background, so opening the tab doesn't freeze a phone.
+  const whole = useDeferredValue(true, false)
   const tierOf = (r: PlayerRank) => (all ? r.tier : r.posTier)
   const counts = new Map<number | null, number>()
   for (const r of rows) counts.set(tierOf(r), (counts.get(tierOf(r)) ?? 0) + 1)
@@ -448,7 +460,7 @@ function RankList({
         <span className="hidden text-right lg:block" title="Points per game so far this season">Season</span>
         <span className="text-right" title="Projected points over replacement">Value</span>
       </div>
-      {rows.map((r, i) => {
+      {(whole ? rows : rows.slice(0, 20)).map((r, i) => {
         const p = players.get(r.id)
         const team = ownerOf.get(r.id)
         const me = team?.rosterId === meRosterId
