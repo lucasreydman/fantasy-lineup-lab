@@ -29,6 +29,13 @@ Deploys to Vercel as-is (pushes to `main` deploy automatically): `api/*.ts` are 
   Every automatic move is tagged and reversible (Keep, Remove pickup, Keep on IR), and you can make your own (Drop, Move to IR, Add, Activate).
 - **Pickups** (`src/lib/waivers.ts`): ranked by what each adds to the optimal lineups. Positionally aware by construction, plus hard caps (no third QB in a one-QB league, no third TE, no second K/DEF) and depth targets that favor the thinnest position.
 
+## Links, and which team is yours
+
+- **The address** carries the league, the tab, the trade and the projections, so a refresh or a shared link lands in the same place (`src/lib/links.ts`). Weeks already played are left out. A failed load leaves the address alone and offers Retry.
+- **Your team** comes from your Sleeper username, or from your answer to "Which team is yours?", remembered per league on the device. A link never decides it: a trade sent to you opens with you on the left. A link's projections aren't saved over your own choice.
+- **Start-up** without a league in the address opens the last league you had a team in. Switch goes back to the picker.
+- **Back** closes an open player card or dialog first (`src/lib/backCloses.ts`), then returns to the previous tab.
+
 ## Live
 
 The week in progress is live everywhere (`src/lib/live.ts`, layered onto the projections in `src/lib/scoring.ts`):
