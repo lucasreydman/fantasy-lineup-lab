@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { LogoMark } from './LogoMark'
 import { inPlayoffs, myLeagueStatus, TONE_CLASS, type MyLeagueStatus } from '../lib/bracket'
-import { getBrackets, getLeagues, getLeagueUsers, getRosters, getUser, leagueAvatar, scoringLabel } from '../lib/sleeper'
+import { getBrackets, getLeague, getLeagues, getLeagueUsers, getRosters, getUser, leagueAvatar, scoringLabel } from '../lib/sleeper'
+import { plainError, readEntry } from '../lib/links'
 import type { League } from '../lib/types'
 import { Spinner, TeamAvatar } from './ui'
 
@@ -22,7 +23,7 @@ const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ([
 const STARTED = new Set(['in_season', 'post_season', 'complete'])
 
 export function Setup({ season, week, onPick, onInstall }: Props) {
-  const [username, setUsername] = useState(() => {
+  const [entry, setEntry] = useState(() => {
     try {
       return localStorage.getItem(USER_KEY) ?? ''
     } catch {
@@ -33,7 +34,6 @@ export function Setup({ season, week, onPick, onInstall }: Props) {
   const [userId, setUserId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [leagueId, setLeagueId] = useState('')
   const [statuses, setStatuses] = useState<Record<string, MyLeagueStatus | 'failed' | null>>({})
   const [aliveOnly, setAliveOnly] = useState(() => {
     try {
@@ -66,39 +66,47 @@ export function Setup({ season, week, onPick, onInstall }: Props) {
     }
   }, [leagues, userId, week])
 
-  const lookup = async (name: string) => {
-    if (!name.trim()) return
+  const lookup = async (text: string) => {
+    if (!text.trim()) return
+    const found = readEntry(text)
+    if ('problem' in found) return setError(found.problem)
     setBusy(true)
     setError(null)
     try {
+      if ('league' in found) {
+        // Checked here, so a mistyped ID can be fixed in the box.
+        await getLeague(found.league)
+        return onPick(found.league, userId)
+      }
+      const name = found.user
       const u = await getUser(name)
       const ls = await getLeagues(u.user_id, season)
       if (u.user_id !== userId) setStatuses({})
       setUserId(u.user_id)
       setLeagues(ls)
       try {
-        localStorage.setItem(USER_KEY, name.trim())
+        localStorage.setItem(USER_KEY, name)
         localStorage.setItem('sleeper:userId', u.user_id)
       } catch {
         /* non-essential */
       }
     } catch (e) {
-      setError((e as Error).message)
-      setLeagues(null)
+      setError(plainError(e))
+      if ('user' in found) setLeagues(null)
     } finally {
       setBusy(false)
     }
   }
 
   useEffect(() => {
-    if (username) lookup(username)
+    if (entry) lookup(entry)
     // Only auto-run for the remembered username on first mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    lookup(username)
+    lookup(entry)
   }
 
   const pickAlive = (on: boolean) => {
@@ -129,31 +137,37 @@ export function Setup({ season, week, onPick, onInstall }: Props) {
         See the trade <span className="text-teal">in your lineup.</span>
       </h1>
       <p className="mt-3 text-[15px] leading-relaxed text-muted">
-        Build a trade with anyone in your Sleeper league and watch both starting lineups re-optimize: who gets elevated
-        off the bench, who has to be dropped, and how projected points change this week or over any stretch of weeks.
+        Lineup Lab helps you decide who to start, who to pick up, and whether a trade helps, using your Sleeper league's
+        own rosters and scoring.
       </p>
 
       <form onSubmit={submit} className="mt-8 flex gap-2">
         <input
-          value={username}
-          onChange={(e) => setUsername(e.target.value)}
+          value={entry}
+          onChange={(e) => setEntry(e.target.value)}
           placeholder="Sleeper username"
+          aria-label="Sleeper username, league ID or league link"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           autoComplete="username"
           className="min-w-0 flex-1 rounded-xl bg-panel px-4 py-3 text-[15px] outline-none ring-1 ring-line placeholder:text-faint focus:ring-teal"
         />
         <button
           type="submit"
-          disabled={busy || !username.trim()}
+          disabled={busy || !entry.trim()}
           className="rounded-xl bg-teal px-5 py-3 text-[15px] font-semibold text-bg transition hover:brightness-110 disabled:opacity-40"
         >
-          Find leagues
+          Go
         </button>
       </form>
 
-      {error && <p className="mt-3 text-[13px] text-down">{error}</p>}
+      <p className="mt-2 px-1 text-[12px] text-muted">Or paste a league link or ID.</p>
+
+      {error && <p role="alert" className="mt-3 text-[13px] text-down">{error}</p>}
       {busy && (
         <div className="mt-6">
-          <Spinner label="Looking up leagues…" />
+          <Spinner label="Looking it up…" />
         </div>
       )}
 
@@ -212,33 +226,13 @@ export function Setup({ season, week, onPick, onInstall }: Props) {
         </div>
       )}
 
-      <div className="mt-10 grid gap-3 sm:grid-cols-2">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (leagueId.trim()) onPick(leagueId.trim(), userId)
-          }}
-          className="flex gap-2 rounded-xl bg-panel p-2 ring-1 ring-line"
-        >
-          <input
-            value={leagueId}
-            onChange={(e) => setLeagueId(e.target.value)}
-            placeholder="or paste a league ID"
-            inputMode="numeric"
-            className="min-w-0 flex-1 bg-transparent px-2 text-[13px] outline-none placeholder:text-faint"
-          />
-          <button type="submit" className="rounded-lg bg-panel-3 px-3 py-2 text-[13px] font-semibold hover:bg-line">
-            Open
-          </button>
-        </form>
-        <button
-          type="button"
-          onClick={() => onPick('demo', null)}
-          className="rounded-xl bg-panel px-4 py-3 text-[13px] font-semibold text-teal ring-1 ring-line transition hover:bg-panel-2"
-        >
-          Try a demo league →
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={() => onPick('demo', null)}
+        className="mt-10 w-full rounded-xl bg-panel px-4 py-3 text-[13px] font-semibold text-teal ring-1 ring-line transition hover:bg-panel-2"
+      >
+        Try a demo league →
+      </button>
 
       {onInstall && (
         <button
