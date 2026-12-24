@@ -152,6 +152,8 @@ export interface PowerInput {
   scored?: boolean
   sims?: number
   seed?: number
+  /** Stop early after this many milliseconds (never before 1,000 seasons). */
+  budget?: number
 }
 
 export interface PositionStrength {
@@ -323,9 +325,12 @@ interface SimPlayer {
   hurt: { first: number; missed: number; ir: boolean } | null
 }
 
+const MIN_SIMS = 1000
+
 export function powerRankings(input: PowerInput): PowerResult {
   const { teams, slots, weeks } = input
-  const sims = input.sims ?? 2000
+  let sims = input.sims ?? 2000
+  const stopAt = input.budget === undefined ? Infinity : performance.now() + input.budget
   const rng = mulberry32(input.seed ?? 1)
   const T = teams.length
   const W = weeks.length
@@ -419,6 +424,10 @@ export function powerRankings(input: PowerInput): PowerResult {
   })
 
   for (let s = 0; s < sims; s++) {
+    if (s >= MIN_SIMS && s % 100 === 0 && performance.now() > stopAt) {
+      sims = s
+      break
+    }
     for (let t = 0; t < T; t++) {
       const roster = rosters[t]
       const avail = roster.map(() => true)
@@ -777,75 +786,8 @@ export function tierFor(t: Pick<TeamPower, 'alive' | 'titlePct' | 'playoffPct'>,
   return tier
 }
 
-/**
- * Several runs of the same league (different seeds) as one: every simulated number is the
- * average over all their seasons, and the ranks and tiers are redone from that. This is
- * how the rankings sharpen in the background: 2,000 seasons put a playoff chance within
- * about two points, 100,000 within about a third of one.
- */
-export function mergePower(runs: PowerResult[]): PowerResult {
-  if (runs.length === 1) return runs[0]
-  const sims = runs.reduce((sum, r) => sum + r.sims, 0)
-  const round1 = (x: number) => Math.round(x * 10) / 10
-  const first = runs[0]
-  const of = runs.map((r) => new Map(r.teams.map((t) => [t.rosterId, t])))
-  const mean = (id: number, f: (t: TeamPower) => number) => runs.reduce((sum, r, i) => sum + f(of[i].get(id)!) * r.sims, 0) / sims
-  const teams = first.teams.map((t): TeamPower => {
-    // Power is rebuilt from the weekly scores, which keeps more precision than averaging rounded powers.
-    const weekly = t.weekly.map((_, w) => mean(t.rosterId, (x) => x.weekly[w]))
-    const games = t.projected ? t.projected.wins + t.projected.losses : 0
-    const wins = t.projected ? mean(t.rosterId, (x) => x.projected!.wins) : 0
-    return {
-      ...t,
-      power: weekly.reduce((sum, x) => sum + x, 0) / Math.max(1, weekly.length),
-      weekly: weekly.map(round1),
-      // Spread around each run's own mean; the runs' means are close enough that pooling the variances is exact to a rounding.
-      weeklySd: t.weeklySd.map((_, w) => round1(Math.sqrt(mean(t.rosterId, (x) => x.weeklySd[w] ** 2)))),
-      projected: t.projected ? { wins: round1(wins), losses: round1(games - wins), pf: round1(mean(t.rosterId, (x) => x.projected!.pf)) } : null,
-      seedPct: t.seedPct ? t.seedPct.map((_, i) => mean(t.rosterId, (x) => x.seedPct![i])) : null,
-      avgSeed: t.avgSeed == null ? null : mean(t.rosterId, (x) => x.avgSeed!),
-      byePct: t.byePct == null ? null : mean(t.rosterId, (x) => x.byePct!),
-      advance: t.advance ? t.advance.map((_, i) => mean(t.rosterId, (x) => x.advance![i])) : null,
-      playoffPct: t.playoffPct == null ? null : mean(t.rosterId, (x) => x.playoffPct!),
-      titlePct: t.titlePct == null ? null : mean(t.rosterId, (x) => x.titlePct!),
-    }
-  })
-  const aliveCount = teams.filter((t) => t.alive).length
-  const avg = teams.reduce((sum, t) => sum + t.power, 0) / Math.max(1, teams.length)
-  const sd = Math.sqrt(teams.reduce((sum, t) => sum + (t.power - avg) ** 2, 0) / Math.max(1, teams.length)) || 1
-  teams.sort((a, b) => b.power - a.power)
-  teams.forEach((t, i) => {
-    t.rank = i + 1
-    t.tier = tierFor(t, (t.power - avg) / sd, aliveCount)
-    t.vsAvg = round1(t.power - avg)
-    t.power = round1(t.power)
-  })
-  // A live game's odds: each run's share of t1 wins, weighted by its seasons.
-  const live = first.live
-    ? {
-        ...first.live,
-        games: first.live.games.map((g, i) => {
-          // Meetings are raw counts, so the runs just add up.
-          const pairs: Record<string, [number, number]> = {}
-          for (const r of runs)
-            for (const [k, [n, w]] of Object.entries(r.live?.games[i]?.pairs ?? {})) {
-              const t = (pairs[k] ??= [0, 0])
-              t[0] += n
-              t[1] += w
-            }
-          return {
-            ...g,
-            pairs,
-            t1WinPct: g.t1WinPct == null ? null : runs.reduce((sum, r) => sum + (r.live?.games[i]?.t1WinPct ?? 0) * r.sims, 0) / sims,
-          }
-        }),
-      }
-    : null
-  return { ...first, teams, sims, live }
-}
-
 /** A `PowerInput` with its lookups flattened to tables, so it can be handed to a background worker. */
-export interface PowerTables extends Omit<PowerInput, 'points' | 'posOf' | 'positionsOf' | 'replacement' | 'schedule' | 'sims' | 'seed'> {
+export interface PowerTables extends Omit<PowerInput, 'points' | 'posOf' | 'positionsOf' | 'replacement' | 'schedule' | 'sims' | 'seed' | 'budget'> {
   /** player id -> projected points for each of `weeks`. */
   pts: Record<string, number[]>
   pos: Record<string, string>
@@ -858,9 +800,10 @@ export interface PowerTables extends Omit<PowerInput, 'points' | 'posOf' | 'posi
 const STREAM_POS = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF']
 
 export function toTables(input: PowerInput): PowerTables {
-  const { points, posOf, positionsOf, replacement, schedule, sims: _sims, seed: _seed, ...rest } = input
+  const { points, posOf, positionsOf, replacement, schedule, sims: _sims, seed: _seed, budget: _budget, ...rest } = input
   void _sims
   void _seed
+  void _budget
   const ids = [...new Set(input.teams.flatMap((t) => [...t.active, ...t.reserve]))]
   return {
     ...rest,

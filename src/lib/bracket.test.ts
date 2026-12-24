@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { aliveTeams, describeStatus, inPlayoffs, matchName, playoffSeeds, roundOfWeek, seasonStatus, standingOrder, stillAlive, survivalWeights, titleGames, type Brackets } from './bracket'
 import { inGameFactor, liveLine, liveTotal, liveWinChance, roundExtra, withRound } from './liveMatchup'
-import { mergePower, powerRankings, projectLiveBracket, type PowerInput } from './power'
+import { powerRankings, projectLiveBracket, type PowerInput } from './power'
 import type { BracketMatch, Team } from './types'
 
 // A real 10-team, 6-seed league in Week 15 (Sleeper's own JSON): rosters 6 and 1 have byes.
@@ -260,7 +260,7 @@ describe('power rankings in the playoffs', () => {
   })
 
   it('projects every later game: favourites advance, each meeting judged on the seasons it happened', () => {
-    const r = mergePower([powerRankings(input), powerRankings({ ...input, seed: 9 })])
+    const r = powerRankings({ ...input, sims: 6000 })
     const { games, champion } = projectLiveBracket(r.live!.games)
     const of = (m: number) => games.find((g) => g.m === m)!
     // Quarterfinals: 10 (20 a week) beats 3; 7 (17) beats 5 (15). Byes 6 (16) and 1 (11) wait.

@@ -4,7 +4,7 @@ import {
   faabRate, gradeTrade, highlights, replacementByPosition, splitReversed, tradeWeek, traderBoard, traderRankings, type HistoryCtx,
 } from './history'
 import {
-  fromTables, mergePower, playoffRounds, positionDepth, powerRankings, projectedBracket, replacementLevels, toTables, type PowerInput,
+  fromTables, playoffRounds, positionDepth, powerRankings, projectedBracket, replacementLevels, toTables, type PowerInput,
 } from './power'
 import type { Player, RawTrade, Team } from './types'
 
@@ -33,20 +33,16 @@ describe('powerRankings', () => {
     seed: 7,
   }
 
-  it('survives being flattened for the worker, and merges batches into one sharper run', () => {
+  it('survives being flattened for the worker', () => {
     // Tables carry everything the simulation reads: the same seed gives the same seasons.
     const again = powerRankings(fromTables(JSON.parse(JSON.stringify(toTables(base))), 600, 7))
     expect(again).toEqual(powerRankings(base))
-    const a = powerRankings({ ...base, sims: 400, seed: 1 })
-    const b = powerRankings({ ...base, sims: 1200, seed: 2 })
-    const both = mergePower([a, b])
-    expect(both.sims).toBe(1600)
-    const of = (r: typeof a, id: number) => r.teams.find((t) => t.rosterId === id)!
-    // Weighted by seasons: three parts b to one part a.
-    expect(of(both, 2).playoffPct!).toBeCloseTo((of(a, 2).playoffPct! + 3 * of(b, 2).playoffPct!) / 4, 10)
-    expect(both.teams.map((t) => t.rank)).toEqual([1, 2, 3, 4])
-    expect(both.teams.reduce((sum, t) => sum + t.titlePct!, 0)).toBeCloseTo(1, 5)
-    expect(of(both, 1).positions).toEqual(of(a, 1).positions)
+  })
+
+  it('stops at its time budget, and the odds still add up over the seasons it played', () => {
+    const r = powerRankings({ ...base, sims: 50_000, budget: 0 })
+    expect(r.sims).toBe(1000)
+    expect(r.teams.reduce((sum, t) => sum + t.titlePct!, 0)).toBeCloseTo(1, 6)
   })
 
   it('projects the final standings and a bracket from them', () => {

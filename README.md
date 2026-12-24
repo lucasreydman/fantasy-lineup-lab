@@ -82,7 +82,7 @@ Rank on the rest of the season, per game, or this week; filter by position, free
 
 ## Power rankings
 
-The Power rankings tab ranks every team in the league for the rest of the season (`src/lib/power.ts`). Each team's season is played out 100,000 times on the same projections as the trade lab (the first 2,000 show at once; the rest run in a background worker and sharpen the numbers as they land):
+The Power rankings tab ranks every team in the league for the rest of the season (`src/lib/power.ts`). Each team's season is played out 10,000 times in one run on a background worker, only while the tab is on screen and only again when its inputs change. That puts a 25% title chance within about half a point (standard error 0.4, measured). A run stops after 8 seconds, so a slow device, or a long season ahead, settles for fewer (at least 1,000: about 1.4 points); the page shows how many. It always uses Lineup Lab projections, whichever the toggle on the other tabs says, and doesn't pass a hurt starter's share on to his backup as the trade lab does:
 
 - **Availability**: this week's projections already carry each player's odds of playing, so nothing more is taken off them. Every later week each player is in or out. A starter who played this week plays next week 91–95% of the time and six weeks out 79–87%, so injuries hit, and persist, at those rates by position.
 - **Lineups**: the manager starts the best projected lineup from who's available, with the second-best free agent at each position on hand as a streamer. Best-ball leagues take the best lineup after the fact and get no streamer.

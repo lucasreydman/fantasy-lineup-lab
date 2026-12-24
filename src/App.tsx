@@ -531,6 +531,7 @@ export default function App() {
                   players={loaded.players}
                   currentWeek={loaded.currentWeek}
                   meRosterId={loaded.mine}
+                  active={view === 'power'}
                   live={live}
                   refresh={refresh}
                 />

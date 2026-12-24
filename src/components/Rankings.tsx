@@ -6,7 +6,7 @@ import { lineupAt, starterSlots } from '../lib/lineup'
 import type { LiveWeek } from '../lib/live'
 import { loadBlendFeeds } from '../lib/market'
 import {
-  hashSeed, mergePower, playoffRounds, powerRankings, replacementLevels, scoreSd, toTables,
+  fromTables, hashSeed, playoffRounds, powerRankings, replacementLevels, scoreSd, toTables,
   type PowerInput, type PowerResult, type TeamPower,
 } from '../lib/power'
 import type { PowerJob } from '../lib/power.worker'
@@ -25,21 +25,54 @@ interface Props {
   players: Map<string, Player>
   currentWeek: number
   meRosterId: number
+  /** On screen: nothing is fetched or simulated while it isn't. */
+  active: boolean
   /** The week in progress: game states and stat lines so far. */
   live?: LiveWeek | null
   /** Changes when the slow feeds (projections, lines) should be fetched again. */
   refresh?: number
 }
 
-/** Shown at once, then sharpened in the background to this many simulated seasons. */
-const FIRST_SIMS = 2000
-const TARGET_SIMS = 100_000
-const BATCH = 14_000
+/**
+ * Seasons to simulate: enough that sampling moves a 25% chance by under half a point
+ * (one standard error; measured), well inside what the projections themselves can tell.
+ */
+const SIMS = 10_000
+/** A slow phone, or best ball early in the season, settles for the seasons it gets through in this long. */
+const BUDGET_MS = 8000
+/** Without a worker the page has to wait for the run, so it's a short one. */
+const FALLBACK_SIMS = 2000
+
+/** One run on a worker (passed to `hold` so it can be stopped), or on the page where workers fail. */
+function simulate(job: PowerJob, hold: (w: Worker) => void): Promise<PowerResult> {
+  return new Promise((resolve, reject) => {
+    const here = () => {
+      try {
+        resolve(powerRankings(fromTables(job.tables, FALLBACK_SIMS, job.seed)))
+      } catch (e) {
+        reject(e)
+      }
+    }
+    try {
+      const worker = new Worker(new URL('../lib/power.worker.ts', import.meta.url), { type: 'module' })
+      hold(worker)
+      worker.onmessage = (e: MessageEvent<PowerResult>) => {
+        worker.terminate()
+        resolve(e.data)
+      }
+      worker.onerror = () => {
+        worker.terminate()
+        here()
+      }
+      worker.postMessage(job)
+    } catch {
+      here()
+    }
+  })
+}
 
 interface Loaded {
   result: PowerResult
-  /** More seasons are still being simulated in the background. */
-  refining: boolean
   /** Sportsbook lines, ESPN and matchup data made it into this week's numbers. */
   lab: boolean
 }
@@ -68,7 +101,7 @@ const TIER_COLOR: Record<TeamPower['tier'], string> = {
   Eliminated: 'var(--color-faint)',
 }
 
-export function Rankings({ league, teams, players, currentWeek, meRosterId, live: liveWeek, refresh = 0 }: Props) {
+export function Rankings({ league, teams, players, currentWeek, meRosterId, active, live: liveWeek, refresh = 0 }: Props) {
   // The seasons are simulated again when a game goes final (and on the slow beat), not on
   // every tick of a game in progress; each run reads the scores as they stand right then.
   const liveRef = useRef(liveWeek)
@@ -78,6 +111,8 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
   const finals = liveWeek?.finals ?? 0
   const haveLive = !!liveWeek
   const shown = useRef(false)
+  /** What the result on screen was simulated from: the same inputs again aren't run again. */
+  const ranOn = useRef('')
   const [data, setData] = useState<Loaded | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -92,6 +127,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
   const weeks = useMemo(() => range(firstWeek, Math.max(firstWeek, playoffs.end)), [firstWeek, playoffs.end])
 
   useEffect(() => {
+    if (!active) return
     let live = true
     let worker: Worker | null = null
     const regular = weeks.filter((w) => w < playoffs.start)
@@ -103,8 +139,6 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
         .then(([market, dvp]) => buildBlendCtx(market, dvp, players))
         .catch(() => null),
       Promise.all(regular.map((w) => getPairings(league.league_id, w).catch(() => [] as [number, number][]))),
-      // Let the spinner paint before the simulation takes the thread.
-      new Promise((r) => setTimeout(r, 30)),
       // Once the playoffs start, the real bracket (optional).
       round > 0 ? getBrackets(league.league_id).catch(() => null) : Promise.resolve(null),
       // The earlier week of a two-week round already under way: its points stand.
@@ -116,7 +150,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
       // How long anyone hurt has been out.
       getAbsences(league.season, currentWeek).catch(() => null),
     ])
-      .then(([projections, ctx, pairings, , brackets, prior, absences]) => {
+      .then(async ([projections, ctx, pairings, brackets, prior, absences]) => {
         const earlier: Record<number, number> = {}
         for (const wk of prior) for (const r of wk) earlier[r.roster_id] = (earlier[r.roster_id] ?? 0) + (r.points ?? 0)
         if (!live) return
@@ -202,30 +236,15 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
               : { week: currentWeek, banked, open: openSlots, inPlay, started: teams.flatMap((t) => [...t.active, ...t.reserve]).filter(kickedOff) },
           injured,
           scored: firstWeek > currentWeek,
-          sims: FIRST_SIMS,
-          seed: hashSeed(league.league_id),
         }
-        const first = powerRankings(input)
-        const runs = [first]
-        const batches: number[] = []
-        for (let left = TARGET_SIMS - FIRST_SIMS; left > 0; left -= BATCH) batches.push(Math.min(BATCH, left))
-        // The rest run on a worker so the page stays live; without one, the first answer stands.
-        try {
-          worker = new Worker(new URL('../lib/power.worker.ts', import.meta.url), { type: 'module' })
-          worker.onmessage = (e: MessageEvent<PowerResult>) => {
-            if (!live) return
-            runs.push(e.data)
-            const done = runs.length > batches.length
-            setData({ result: mergePower(runs), lab: !!ctx, refining: !done })
-            if (done) worker?.terminate()
-          }
-          worker.onerror = () => live && setData((d) => (d ? { ...d, refining: false } : d))
-          worker.postMessage({ tables: toTables(input), batches, seed: input.seed! } satisfies PowerJob)
-        } catch {
-          worker = null
-        }
+        const tables = toTables(input)
+        const key = JSON.stringify([!!ctx, tables])
+        if (key === ranOn.current) return
+        const result = await simulate({ tables, sims: SIMS, seed: hashSeed(league.league_id), budget: BUDGET_MS }, (w) => (worker = w))
+        if (!live) return
+        ranOn.current = key
         shown.current = true
-        setData({ result: first, lab: !!ctx, refining: !!worker })
+        setData({ result, lab: !!ctx })
       })
       // A re-run that fails leaves the rankings on screen alone.
       .catch((e: Error) => live && !shown.current && setError(e.message || 'Could not load projections'))
@@ -233,7 +252,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
       live = false
       worker?.terminate()
     }
-  }, [league, teams, players, weeks, currentWeek, playoffs.start, firstWeek, attempt, finals, haveLive, refresh])
+  }, [league, teams, players, weeks, firstWeek, currentWeek, playoffs.start, attempt, finals, haveLive, refresh, active])
 
   if (error)
     return (
@@ -279,8 +298,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
           <h2 className="text-xl font-bold tracking-tight">Power rankings</h2>
           <p className="mt-0.5 text-[12.5px] text-muted">
             Rest of season, Weeks {weeks[0]}
-            {weeks.length > 1 && `–${weeks[weeks.length - 1]}`} · {result.sims.toLocaleString()} simulated seasons
-            {data.refining && <span className="text-teal"> (sharpening to {TARGET_SIMS.toLocaleString()}…)</span>} ·{' '}
+            {weeks.length > 1 && `–${weeks[weeks.length - 1]}`} · {result.sims.toLocaleString()} simulated seasons ·{' '}
             {data.lab ? 'Lineup Lab projections' : "Sleeper projections (market data didn't load)"}
           </p>
         </div>
@@ -438,7 +456,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
             {league.settings.league_average_match === 1 ? ', the weekly median game' : ''} and the bracket.
           </>
         )}{' '}
-        Calibrated on Sleeper projections against results for 2025 and 2026.
+        It always runs on Lineup Lab projections when they load, whichever projections you've picked on the other tabs.
       </p>
     </div>
   )
