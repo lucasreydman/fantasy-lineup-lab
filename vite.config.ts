@@ -38,7 +38,7 @@ export default defineConfig({
       manifest: {
         name: 'Lineup Lab',
         short_name: 'Lineup Lab',
-        description: 'See a Sleeper fantasy trade in both starting lineups: projections, drops, waiver fills.',
+        description: 'Who to start, who to pick up and whether a trade helps, for your Sleeper leagues.',
         id: '/',
         start_url: '/',
         scope: '/',
