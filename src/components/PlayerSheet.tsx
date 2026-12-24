@@ -11,7 +11,7 @@ import type { NewsItem, Player } from '../lib/types'
 import type { RowAction } from './RowActions'
 import { fmt, InjuryTag, PlayerAvatar, PosText, signed, Spinner } from './ui'
 
-export const FLAG_STYLE: Record<FlagLevel, string> = {
+const FLAG_STYLE: Record<FlagLevel, string> = {
   danger: 'bg-down/12 text-down ring-down/30',
   warn: 'bg-warn/12 text-warn ring-warn/30',
   info: 'bg-panel-3 text-muted ring-line',

@@ -61,7 +61,7 @@ Each step is legal once the ones above it are done, and following them all ends 
 
 **The league picker** shows that list's first move under every league where your team is still alive, with the number of moves, the points at stake and the first lock (`src/lib/leagueCheck.ts`). It's the same code on the same data as the tab, run on a background worker, four leagues at a time, and checked again when you come back to the picker after five minutes. If any part of a check fails the row says "Couldn't check your lineup", never "Nothing to do".
 
-Below the list on My team: this week's best lineup (of the slots a starter could fill, the latest kickoffs get the ones that take the most positions, so a late scratch is easier to cover; it's worth no points, so it's never a move in the list), the matchup and a win chance, where the roster ranks at each position, injury and bye flags, and the free agents that would actually add points to the lineup. Every player carries his grade and rest-of-season value from the player rankings.
+Below the list on My team: this week's best lineup (of the slots a starter could fill, the latest kickoffs get the ones that take the most positions, so a late scratch is easier to cover; it's worth no points, so it's never a move in the list), the matchup and a win chance, where the roster ranks at each position, and the free agents that would actually add points to the lineup. Every player carries his grade and rest-of-season value from the player rankings, and on his own row his injury tag and anything else serious from his flags (not on an NFL team, nothing projected the rest of the season).
 
 ## Matchup and the playoffs
 

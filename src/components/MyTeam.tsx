@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { lineupAt, SLOT_LABEL, starterSlots } from '../lib/lineup'
 import { describeStatus, playoffSeeds, seasonStatus, standingOrder, TONE_CLASS } from '../lib/bracket'
+import { playerFlags, unsaid } from '../lib/flags'
 import { gameLabel, type LiveWeek } from '../lib/live'
 import { bestNote, gameFor, winLabel } from '../lib/liveMatchup'
 import { tossUp, type RosterStep, type Swap } from '../lib/moves'
@@ -14,7 +15,6 @@ import { pointsSoFar, roundWeeksOf, useLiveWeek } from '../lib/useLiveWeek'
 import { useLeagueBoard } from '../lib/useProjections'
 import type { SharedPickups } from '../lib/trade'
 import { BoardSheet, opponentOf } from './BoardSheet'
-import { FLAG_STYLE } from './PlayerSheet'
 import { shortName } from './PlayerRow'
 import { ProjectionToggle } from './ProjectionToggle'
 import { fmt1, gainOf, GradeChip, GradeStack, InjuryTag, kickLabel, PlayerAvatar, PosText, PracticeNote, signed, SlotBadge, Spinner, TeamAvatar, tierColor } from './ui'
@@ -254,6 +254,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
     const lv = w === currentWeek ? board.scorer.live(id) : null
     const odds = actual === undefined ? playOdds(id, w) : null
     const when = lv ? gameLabel(lv.game) : ''
+    const flags = actual === undefined ? unsaid(playerFlags(p, { currentWeek, rosWeeks, points: board.scorer.proj, proj: board.projections.get(id) }), p) : []
     return (
       <button
         key={id}
@@ -274,6 +275,9 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
             {when && <span className={lv?.state === 'live' ? 'font-semibold text-up' : 'text-faint'}> · {when}</span>}
             {odds !== null && <span className="font-semibold text-warn"> · {pctOf(odds)} to play</span>}
             {w === currentWeek && actual === undefined && (!lv || lv.state === 'pre') && <PracticeNote player={p} />}
+            {flags.map((f) => (
+              <span key={f.label} className={`font-semibold ${f.level === 'danger' ? 'text-down' : 'text-warn'}`}> · {f.label}</span>
+            ))}
           </span>
         </span>
         <span className="md:hidden">{r && <GradeStack pos={r.pos} grade={r.grade} shade={r.shade} posRank={r.posRank} />}</span>
@@ -889,36 +893,6 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
             <p className="border-t border-line/60 px-4 py-2.5 text-[11.5px] text-faint">
               Projected points a week from the players each position starts, rest of season. The tick is the league average.
             </p>
-          </Card>
-
-          <Card title="Heads-up" aside={<span className="text-[11.5px] text-muted">{mine.alerts.length || 'Nothing'} to check</span>}>
-            {mine.alerts.length === 0 && <Empty>Everyone's healthy and playing. Nothing to do.</Empty>}
-            {mine.alerts.map((a) => {
-              const p = players.get(a.id)
-              return (
-                <button
-                  key={a.id}
-                  type="button"
-                  onClick={() => setCard(a.id)}
-                  className="flex w-full items-center gap-2.5 border-b border-line/60 px-4 py-2 text-left transition last:border-b-0 hover:bg-panel-2"
-                >
-                  <PlayerAvatar id={a.id} pos={p?.pos ?? '?'} size={28} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block break-words text-[13px] font-semibold">
-                      {shortName(p, a.id)}{' '}
-                      <span className="text-[11px] font-normal text-muted">{a.role}</span>
-                    </span>
-                    <span className="mt-1 flex flex-wrap gap-1">
-                      {a.flags.slice(0, 2).map((f) => (
-                        <span key={f.label} className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ring-1 ${FLAG_STYLE[f.level]}`}>
-                          {f.label}
-                        </span>
-                      ))}
-                    </span>
-                  </span>
-                </button>
-              )
-            })}
           </Card>
 
           <Card title="Waiver targets" aside={<LinkButton onClick={() => onNavigate('players')}>All players</LinkButton>}>

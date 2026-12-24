@@ -2,7 +2,6 @@
 // week, its list of what to do included. The league picker reads the same list (leagueCheck.ts).
 
 import { aliveTeams, seasonStatus, survivalWeights, type Brackets, type SeasonStatus } from './bracket'
-import { playerFlags, type Flag } from './flags'
 import { irEligible, irTags, lateInWidest, lineupAt, rosterLimit, type Lineup } from './lineup'
 import type { LiveWeek } from './live'
 import { roundExtra } from './liveMatchup'
@@ -111,8 +110,6 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
   const i = teams.indexOf(team)
   // Sleeper stays on a week for a while after its last game. The moves to make then are for the next one.
   const next = weekFinal(live, currentWeek, board.projections) ? (rosWeeks[1] ?? null) : null
-  const flagsOf = (id: string): Flag[] =>
-    playerFlags(players.get(id), { currentWeek, rosWeeks, points: board.scorer.proj, proj: board.projections.get(id) })
 
   // Where the week stands: points on the board, starters still to play, and how wide the rest can swing.
   const standing = (lu: Lineup) => {
@@ -307,14 +304,6 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
   // Where the best lineup goes on screen: late games in the flex, for free. Never a move in the list.
   const { slots: placed, bench } = swaps?.lineup ?? lineup
   const shown = bestBall ? placed : lateInWidest(placed, { positionsOf: leagueView.positionsOf, kickoff, started })
-  const best = placed.flatMap((s) => (s.playerId ? [s.playerId] : []))
-  const alerts = [...new Set([...best, ...bench, ...team.active, ...team.reserve])]
-    .map((id) => ({
-      id,
-      role: team.reserve.includes(id) ? 'IR' : best.includes(id) ? 'starting' : 'bench',
-      flags: flagsOf(id).filter((f) => f.level !== 'info'),
-    }))
-    .filter((a) => a.flags.length > 0)
 
   const cuts = pickups.flatMap((x) => x.drops)
   const note = [
@@ -332,7 +321,7 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
     anyway: first ? (pickups.length && !first.held ? first.moves : withoutSpareIrCuts(team, first.moves, env.irSlots)) : null,
     note,
     ir: { comingBack, staying, returns: (after ?? first?.ev ?? baseline)?.returns ?? [], open: irOpen, slots: env.irSlots, stashable, tags: irTags(league.settings) },
-    lastGame, forGood, lineup, shown, bench, roster, laterRoster: after?.rosterAfter ?? moved, todo, alerts, pickups, now, weights, weighted, liveWeeks,
+    lastGame, forGood, lineup, shown, bench, roster, laterRoster: after?.rosterAfter ?? moved, todo, pickups, now, weights, weighted, liveWeeks,
     seed: seeds?.get(team.rosterId) ?? null,
     weekRank: rankOf(leagueView.thisWeek.map((l, k) => (k === i ? lineup.total : l.total)), i),
     rosAvg: leagueView.rosAvg[i],

@@ -88,6 +88,13 @@ export function playerFlags(
   return flags.sort((a, b) => RANK[a.level] - RANK[b.level])
 }
 
+/** The serious ones a lineup row doesn't already show with his injury tag, practice note or opponent. */
+export function unsaid(flags: Flag[], p: Player | undefined): Flag[] {
+  const tag = tagOf(p)
+  const said = tag ? [INJURY[tag]?.label ?? tag, 'Did not practice'] : []
+  return flags.filter((f) => f.level !== 'info' && !said.includes(f.label) && !f.label.startsWith('On bye'))
+}
+
 export const worstLevel = (flags: Flag[]): FlagLevel | null => flags[0]?.level ?? null
 
 const CLEARED = /\b(good to go|off (the )?injury report|no injury designation|without (an )?injury designation|won'?t carry (an )?(injury )?designation|cleared to play|will play|expected to play|full participant|fully participat|activated)\b/i

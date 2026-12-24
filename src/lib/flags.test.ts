@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { badNews, newsVsTag, playerFlags } from './flags'
+import { badNews, newsVsTag, playerFlags, unsaid } from './flags'
 import type { Player, PlayerProjections } from './types'
 
 const base: Player = {
@@ -42,6 +42,17 @@ describe('playerFlags', () => {
 
   it('on bye this week', () => {
     expect(playerFlags(base, opts({ currentWeek: 7 })).map((f) => f.label)).toContain('On bye in Week 7')
+  })
+})
+
+describe('unsaid', () => {
+  const left = (p: Player, over = {}) => unsaid(playerFlags(p, opts(over)), p).map((f) => f.label)
+  it("keeps what a row's tag, practice note and opponent don't show", () => {
+    expect(left({ ...base, injury: 'Questionable', practice: 'Did Not Participate' })).toEqual([])
+    expect(left(base, { currentWeek: 7 })).toEqual([])
+    expect(left({ ...base, injury: 'Questionable' }, { points: () => 0 })).toEqual(['Projected for 0 points the rest of the season'])
+    expect(left({ ...base, team: null })).toEqual(['Not on an NFL team'])
+    expect(left({ ...base, status: 'Practice Squad' })).toEqual(['Practice Squad'])
   })
 })
 
