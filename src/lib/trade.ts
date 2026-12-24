@@ -85,6 +85,8 @@ export interface TeamEval {
   returns: Return[]
   /** IR returns the team would make without the trade (the baseline). */
   returnsBefore: Return[]
+  /** What the roster needs with or without this plan: healthy players off IR, stashes and cuts to be legal. */
+  anyway: { activations: string[]; toIr: string[]; drops: string[] }
   /** Best pickups for the spots the trade opened, before any were filled. */
   options: Pickup[]
   /** Spots the automation couldn't fill yet (wire loading, or nobody worth adding). */
@@ -337,6 +339,7 @@ export function evaluateTeam(team: Team, plan: TeamPlan, env: TeamEnv): TeamEval
     autoActivations: after.autoActivations,
     returns: after.returns,
     returnsBefore: base.returns,
+    anyway: { activations: base.autoActivations, toIr: base.autoIr, drops: base.autoDrops },
     options: after.options,
     openSpots: after.open,
     scanning: after.scanning,
@@ -369,8 +372,8 @@ export function moveTags(result: WeekResult, incoming: string[]): Map<string, Mo
 export interface PlannedPickup extends Pickup {
   /** Lineup points the move adds over the horizon, the whole roster played out. */
   net: number
-  /** Who's cut to make room, if anyone. */
-  drop: string | null
+  /** Everyone cut for him, beyond the cuts the roster needs anyway (`ev.anyway`). */
+  drops: string[]
   /** Bench players moved into an open IR slot to make room instead. */
   toIr: string[]
   /** IR-slot returns this move changes (who gets cut when they're back). */
@@ -383,20 +386,22 @@ export interface PlannedPickup extends Pickup {
  * Free agents as real moves on a whole roster: each shortlisted pickup is played out with
  * the same engine as a trade, so an IR-eligible bench player goes into an open IR slot
  * before anyone is cut, and players in the IR slot come back once they're
- * worth the cheapest cut then. Kept only if the roster comes out ahead.
+ * worth the cheapest cut then. Moves the roster needs anyway come first and are the same
+ * for every pickup. Kept only if the roster comes out ahead.
  */
 export function planPickups(team: Team, candidates: string[], env: TeamEnv, limit = 5): PlannedPickup[] {
   const ctx = env.decide
   const baseline = evaluateTeam(team, emptyPlan(), { ...env, pool: [] })
   const same = (a: Return, b: Return) => a.id === b.id && a.week === b.week && a.drop === b.drop
-  return rankPickups(team.active, candidates, ctx, env.posOf, limit + 5)
+  const { anyway, rosterAfter: roster } = baseline
+  return rankPickups(roster, candidates, ctx, env.posOf, limit + 5)
     .map((pick) => {
-      const ev = evaluateTeam(team, { ...emptyPlan(), adds: [pick.id] }, { ...env, pool: [] })
+      const ev = evaluateTeam(team, { ...emptyPlan(), adds: [pick.id], toIr: anyway.toIr, drops: anyway.drops }, { ...env, pool: [] })
       return {
         ...pick,
         net: Math.max(0, ev.afterTotal - baseline.afterTotal),
-        drop: ev.drops[0] ?? null,
-        toIr: [...ev.stashed, ...ev.autoIr],
+        drops: ev.drops.filter((id) => !anyway.drops.includes(id)),
+        toIr: [...ev.stashed, ...ev.autoIr].filter((id) => !anyway.toIr.includes(id)),
         returns: ev.returns.filter((r) => !baseline.returns.some((b) => same(b, r))),
         ev,
       }
@@ -414,5 +419,5 @@ export interface SharedPickups {
   weeks: number[]
   weights: Record<number, number>
   weighted: boolean
-  list: { id: string; net: number; drop: string | null; toIr: string[] }[]
+  list: { id: string; net: number; drops: string[]; toIr: string[] }[]
 }

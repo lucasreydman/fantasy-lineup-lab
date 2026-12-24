@@ -113,10 +113,10 @@ describe('evaluateTeam', () => {
     pts.fa3 = 13
     const freeAgent = { ...env(), decide: view }
     const withSlot = planPickups(roster, ['fa3'], { ...freeAgent, irSlots: 1, irEligible: (id) => id === 'hurt' })
-    expect(withSlot[0]).toMatchObject({ id: 'fa3', drop: null, toIr: ['hurt'] })
+    expect(withSlot[0]).toMatchObject({ id: 'fa3', drops: [], toIr: ['hurt'] })
     // A league whose IR slots don't take "Out": the room has to come from a cut.
     const noSlot = planPickups(roster, ['fa3'], { ...freeAgent, irSlots: 1, irEligible: () => false })
-    expect(noSlot[0].drop).not.toBeNull()
+    expect(noSlot[0].drops).toHaveLength(1)
     expect(noSlot[0].toIr).toEqual([])
   })
 
@@ -208,6 +208,17 @@ describe('IR returns', () => {
     const roster: Team = { ...team, active: ['qb', 'rb1', 'rb2', 'wr1', 'wr2', 'rice'], reserve: ['fine'] }
     const ev = evaluateTeam(roster, emptyPlan(), env({ irSlots: 1 }))
     expect(ev).toMatchObject({ autoActivations: ['fine'], autoIr: ['rice'], drops: [], irAfter: ['rice'] })
+  })
+
+  it('reports every cut of a pickup, apart from the moves the roster needs anyway', () => {
+    // Activating 'fine' costs wr3 whatever else happens; the pickup costs wr2 on top.
+    const roster: Team = { ...team, reserve: ['fine'] }
+    pos.fa = 'RB'
+    pts.fa = 13
+    const [pick] = planPickups(roster, ['fa'], env({ irSlots: 1 }))
+    expect(pick.ev.anyway).toEqual({ activations: ['fine'], toIr: [], drops: ['wr3'] })
+    expect(pick).toMatchObject({ id: 'fa', drops: ['wr2'], toIr: [], net: 4 })
+    expect(pick.ev.drops).toEqual(['wr3', 'wr2'])
   })
 
   it('keeping a player on IR skips his return', () => {

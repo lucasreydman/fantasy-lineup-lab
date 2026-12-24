@@ -223,13 +223,16 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
                       </span>
                       <span className={`block text-[11.5px] ${pick.net > 0 ? 'text-up' : 'text-muted'}`}>
                         +{pick.net.toFixed(1)} {shared?.weighted ? 'expected pts' : 'pts'}
-                        {pick.drop ? ' after the drop' : ''}
+                        {pick.drops.length ? ` after the ${pick.drops.length > 1 ? 'drops' : 'drop'}` : ''}
                       </span>
                       <span className="block text-[11px] text-muted">
-                      {pick.drop ? (
-                        <>
-                          Drop <span className="font-semibold text-down">{shortName(players.get(pick.drop), pick.drop)}</span>
-                        </>
+                      {pick.drops.length ? (
+                        pick.drops.map((id) => (
+                          <span key={id} className="flex items-center gap-1">
+                            Drop <PlayerAvatar id={id} pos={players.get(id)?.pos ?? '?'} size={16} />
+                            <span className="font-semibold text-down">{shortName(players.get(id), id)}</span>
+                          </span>
+                        ))
                       ) : pick.toIr.length ? (
                         <>
                           Move <span className="font-semibold text-ink">{shortName(players.get(pick.toIr[0]), pick.toIr[0])}</span> (

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { playerFlags, type Flag } from '../lib/flags'
 import { irEligible, irTags, lineupAt, rosterLimit, starterSlots, type Lineup } from '../lib/lineup'
 import { aliveTeams, describeStatus, playoffSeeds, seasonStatus, standingOrder, survivalWeights, TONE_CLASS } from '../lib/bracket'
@@ -289,11 +289,10 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
           const over = before.slots.flatMap((x) => (x.playerId && !startsNow.has(x.playerId) ? [x.playerId] : []))[0] ?? null
           return [{ week: w, proj: points(pick.id, w), over, overProj: over ? points(over, w) : 0 }]
         })
-        const cut = pick.drop
         return {
           ...pick,
           weeks,
-          dropProj: cut ? liveWeeks.reduce((sum, w) => sum + points(cut, w), 0) : 0,
+          dropProj: pick.drops.map((id) => liveWeeks.reduce((sum, w) => sum + points(id, w), 0)),
           returns: pick.returns.filter((r) => liveWeeks.includes(r.week)),
         }
       },
@@ -303,6 +302,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       (a, b) => b.record.wins + b.record.ties / 2 - (a.record.wins + a.record.ties / 2) || b.record.pf - a.record.pf,
     )
     return {
+      anyway: baseline?.anyway ?? null,
       ir: { comingBack, returns: baseline?.returns ?? [], open: irOpen, slots: env.irSlots, stashable, tags: irTags(league.settings) },
       lineup, check, alerts, pickups, opp, now, weights, weighted, liveWeeks,
       seed: seeds?.get(team.rosterId) ?? null,
@@ -387,7 +387,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       weeks: mine.liveWeeks,
       weights: Object.fromEntries(mine.weights),
       weighted: mine.weighted,
-      list: mine.pickups.map((x) => ({ id: x.id, net: x.net, drop: x.drop, toIr: x.toIr })),
+      list: mine.pickups.map((x) => ({ id: x.id, net: x.net, drops: x.drops, toIr: x.toIr })),
     })
   }, [mine, onMyPickups, team.rosterId, meRosterId, league.league_id])
 
@@ -857,10 +857,24 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
                 {mine.ir.comingBack.length ? ' once the players above are back' : ' right now'}.
               </Empty>
             )}
+            {mine.pickups.length > 0 && mine.anyway && mine.anyway.activations.length > 0 && (
+              <p className="border-b border-line/60 px-4 py-2.5 text-[11.5px] leading-relaxed text-muted">
+                First, with or without a pickup: activate <Whos ids={mine.anyway.activations} players={players} />
+                {mine.anyway.toIr.length > 0 && (
+                  <>
+                    , move <Whos ids={mine.anyway.toIr} players={players} /> to IR
+                  </>
+                )}
+                {mine.anyway.drops.length > 0 && (
+                  <>
+                    , drop <Whos ids={mine.anyway.drops} players={players} tone="text-down" />
+                  </>
+                )}
+              </p>
+            )}
             {mine.pickups.map((pick) => {
               const p = players.get(pick.id)
               const r = leagueView.ranks.byId.get(pick.id)
-              const drop = pick.drop ? players.get(pick.drop) : null
               const span = mine.liveWeeks.length > 1 ? `Weeks ${mine.liveWeeks[0]}–${mine.liveWeeks[mine.liveWeeks.length - 1]}` : `Week ${mine.liveWeeks[0]}`
               return (
                 <button
@@ -915,20 +929,18 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
                         )}
                       </span>
                     ))}
-                    <span className="block text-[11.5px] text-muted">
-                      {pick.drop ? (
-                        <>
-                          Drop <Who id={pick.drop} players={players} tone="text-down" />
-                          <CutRisk drop={pick.drop} week={mine.liveWeeks[0]} risk={cutRisk} players={players} />
-                          {drop?.pos ? ` (${drop.pos}` : ' ('}
-                          {` · ${fmt1(pick.dropProj)} proj ${mine.liveWeeks.length > 1 ? 'left' : `W${mine.liveWeeks[0]}`})`}
-                        </>
-                      ) : pick.toIr.length ? (
-                        'No drop needed now'
-                      ) : (
-                        'Open roster spot, no drop needed'
-                      )}
-                    </span>
+                    {pick.drops.map((id, i) => (
+                      <span key={id} className="block text-[11.5px] text-muted">
+                        Drop <Who id={id} players={players} tone="text-down" />
+                        {` (${players.get(id)?.pos ?? '?'} · ${fmt1(pick.dropProj[i])} proj ${mine.liveWeeks.length > 1 ? 'left' : `W${mine.liveWeeks[0]}`})`}
+                        <CutRisk drop={id} week={mine.liveWeeks[0]} risk={cutRisk} players={players} />
+                      </span>
+                    ))}
+                    {pick.drops.length === 0 && (
+                      <span className="block text-[11.5px] text-muted">
+                        {pick.toIr.length ? 'No drop needed now' : 'Open roster spot, no drop needed'}
+                      </span>
+                    )}
                   </span>
                   <span
                     className="shrink-0 text-right"
@@ -1042,6 +1054,15 @@ function Who({ id, players, tone = 'text-ink' }: { id: string; players: Map<stri
     </span>
   )
 }
+
+/** The same for several players. */
+const Whos = ({ ids, players, tone }: { ids: string[]; players: Map<string, Player>; tone?: string }) =>
+  ids.map((id, i) => (
+    <Fragment key={id}>
+      {i > 0 && ' and '}
+      <Who id={id} players={players} tone={tone} />
+    </Fragment>
+  ))
 
 /** A player in the IR-slot list: headshot, name and tag, and what happens with him. */
 function IrRow({ id, players, onOpen, children }: { id: string; players: Map<string, Player>; onOpen: (id: string) => void; children: ReactNode }) {
