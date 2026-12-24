@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { trimPlayers } from '../../shared/players'
 import { carryPairs, pairRows } from './sleeper'
-import type { League, MatchupRow } from './types'
+import type { League, MatchupRow, Player } from './types'
 import { restOfWeek } from './week.fixture'
 
 /** Sleeper, faked: `reply` decides what each URL answers. A fresh copy of the module per test, so nothing is remembered between them. */
@@ -94,6 +94,14 @@ describe('when Sleeper is down', () => {
       expect([res.status, (await res.json()).players.length]).toEqual([200, 1200])
       vi.restoreAllMocks()
     })
+  })
+
+  it("puts this week's team and tag over an old list, and drops what went with the old tag", async () => {
+    const { withLiveInjuries } = await import('./sleeper')
+    const was = { id: 'back', pos: 'RB', team: 'NYJ', injury: 'IR', status: 'Inactive', practice: 'DNP' } as unknown as Player
+    reply = () => [...restOfWeek, { player_id: 'back', stats: {}, opponent: 'BUF', player: { team: 'KC', injury_status: null } }]
+    const now = (await withLiveInjuries(new Map([['back', was]]), '2026', 16)).get('back')
+    expect(now).toMatchObject({ team: 'KC', injury: null, status: null, practice: null })
   })
 
   it('says so when there is no player list at all', async () => {

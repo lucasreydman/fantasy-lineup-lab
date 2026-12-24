@@ -373,8 +373,8 @@ export async function withLiveInjuries(players: Map<string, Player>, season: str
       injuryNotes: live.injury_notes ?? null,
       injuryStart: live.injury_start_date ?? null,
       newsUpdated: live.news_updated ?? p.newsUpdated,
-      // The cached practice report belonged to the old tag.
-      ...(injury === p.injury ? {} : { practice: null, practiceNote: null, week: undefined }),
+      // The cached practice report belonged to the old tag, and so did "Inactive".
+      ...(injury === p.injury ? {} : { practice: null, practiceNote: null, status: null, week: undefined }),
     })
   }
   // The same map back when nothing moved, so nothing downstream recomputes.
