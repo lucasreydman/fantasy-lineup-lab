@@ -49,13 +49,17 @@ export function lineOf(
   const makeRoom = (out: string, ir: boolean): Words => [ir ? 'move' : 'drop', { id: out }, ...(ir ? ['to IR'] : [])]
   const then = (parts: Words[]): Words => parts.flatMap((p, i) => (i ? [',', ...p] : p))
   let first: Words | null = null
-  const [m] = moves
+  // Keeping a doubtful starter in is only a check to come back for, so anything to do now goes first.
+  const toDo = moves.findIndex((x) => x.step || x.swap)
+  const m = toDo < 0 || (add && todo.addAt <= toDo) ? undefined : moves[toDo]
+  const wait = moves.find((x) => x.plan && !x.swap)
   if (m?.swap) first = ['Start', { id: m.swap.in }, ...(m.swap.out ? ['over', { id: m.swap.out }] : [])]
   else if (m?.step) {
     const { in: on, out, to, fromIr } = m.step
     first = then([...(on ? [['Activate', { id: on }]] : []), ...(out ? [[...makeRoom(out, to === 'ir'), ...(fromIr ? ['from IR'] : [])]] : [])])
   } else if (noLineup) first = ['No lineup set in Sleeper yet']
   else if (add) first = then([['Add', { id: add.id }], ...add.toIr.map((id) => makeRoom(id, true)), ...add.drops.map((id) => makeRoom(id, false))])
+  else if (wait?.plan) first = ['Keep', { id: wait.plan.id }, 'in; if he\'s out,', { id: wait.plan.backup }]
   if (first && typeof first[0] === 'string') first[0] = first[0][0].toUpperCase() + first[0].slice(1)
   const onlyAdd = !!add && !moves.length && !noLineup
   return {
@@ -65,7 +69,7 @@ export function lineOf(
     gain: onlyAdd ? add.net : todo.gain,
     expected: onlyAdd && weighted,
     tossUp: swaps.length > 0 && swaps.every((x) => x.tossUp),
-    lock: firstLock(todo),
+    lock: firstLock(todo) ?? wait?.by ?? null,
   }
 }
 

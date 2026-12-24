@@ -52,13 +52,16 @@ The first tab (`src/components/MyTeam.tsx`, worked out in `src/lib/myTeam.ts`) o
 
 1. **Moves the roster needs**: a healthy player off IR, with the cut or IR stash that makes room for him. A swap that locks sooner and doesn't need the move goes above it.
 2. **Who to start over whom**: the slot, the points it adds, and the first kickoff it has to beat, soonest first. Starters keep their slots unless a swap needs one moved.
-3. **The best pickup**, unless it's a toss-up. The rest stay under Waiver targets.
+3. **Who waits for news** (`src/lib/plan.ts`): a doubtful player whose replacement is on the bench and plays later gets one line, "Start Burrow; if he's out Saturday, McCarthy", with when to check (teams name who's inactive 90 minutes before kickoff). Its points are what waiting is worth over settling it now: his points if he plays at his odds of playing, the backup's the rest of the time. It rests on those odds, so it's marked "if you check" and left out of the projection and the list's total. Under a point there's no line, and the list never benches a player it says to wait on. The backup has to fit with everyone who has kicked off by then left where he is, and no two lines use the same player. If the best pickup would cut someone a line needs, whichever is worth more stands.
+4. **The best pickup**, unless it's a toss-up. It goes where its lock puts it, after whatever makes its room or moves the players it's about. The rest stay under Waiver targets, which points back up to it.
+
+The points at the top of the list are the lineup swaps' alone; a line that waits for news and the pickup carry their own.
 
 Each step is legal once the ones above it are done, and following them all ends on the best lineup the roster can field. Nobody whose game has kicked off is moved; when the cut has, another one worth making now stands in, and whatever still has to wait is listed as "After this week's games" and counted from next week. A gap under a point (three for kickers) is marked a toss-up, since the higher projection won only 51-54% of those in 2026; it still counts in the total. Best ball, a bye week and a finished season get no start/sit advice. A player who only has to come off IR is already in the best lineup (which says so), the projection, "if both set their best" and the weeks to come.
 
 **The league picker** shows that list's first move under every league where your team is still alive, with the number of moves, the points at stake and the first lock (`src/lib/leagueCheck.ts`). It's the same code on the same data as the tab, run on a background worker, four leagues at a time, and checked again when you come back to the picker after five minutes. If any part of a check fails the row says "Couldn't check your lineup", never "Nothing to do".
 
-Below the list on My team: this week's best lineup, the matchup and a win chance, where the roster ranks at each position, injury and bye flags, and the free agents that would actually add points to the lineup. Every player carries his grade and rest-of-season value from the player rankings.
+Below the list on My team: this week's best lineup (of the slots a starter could fill, the latest kickoffs get the ones that take the most positions, so a late scratch is easier to cover; it's worth no points, so it's never a move in the list), the matchup and a win chance, where the roster ranks at each position, injury and bye flags, and the free agents that would actually add points to the lineup. Every player carries his grade and rest-of-season value from the player rankings.
 
 ## Matchup and the playoffs
 

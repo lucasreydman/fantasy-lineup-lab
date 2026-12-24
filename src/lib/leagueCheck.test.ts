@@ -4,7 +4,8 @@ import { buildLive } from './live'
 import type { League, Player, Team } from './types'
 
 const none = { activations: [], toIr: [], drops: [] }
-const todo = { moves: [], after: null, add: null, addBy: null, noLineup: false, gain: 0 }
+// `addAt` past the end: the pickup comes last.
+const todo = { moves: [], after: null, add: null, addBy: null, addAt: 9, noLineup: false, gain: 0 }
 const swap = (over = {}) => ({ slot: 'WR', in: 'a', out: 'b', shifts: [], gain: 4, tossUp: false, by: 200, ...over })
 const step = (over = {}) => ({ in: null, out: null, to: null, fromIr: false, ...over })
 const add = { id: 'fa', net: 3, drops: ['cut'], toIr: ['hurt'] }
@@ -13,6 +14,18 @@ describe('a league in one line', () => {
   it('leads with the first move, and counts the rest', () => {
     const line = lineOf({ ...todo, gain: 6, moves: [{ by: 200, swap: swap() }, { by: 100, swap: swap({ in: 'c', out: null, gain: 2 }) }], add, addBy: 300 }, true)
     expect(line).toEqual({ first: ['Start', { id: 'a' }, 'over', { id: 'b' }], later: false, count: 3, gain: 6, expected: false, tossUp: false, lock: 100 })
+  })
+
+  it('leads with a pickup that locks first', () => {
+    const moves = [{ by: 200, swap: swap() }]
+    expect(lineOf({ ...todo, gain: 4, moves, add, addBy: 100, addAt: 0 }, false)).toMatchObject({ first: ['Add', { id: 'fa' }, ',', 'move', { id: 'hurt' }, 'to IR', ',', 'drop', { id: 'cut' }], count: 2, gain: 4, lock: 100 })
+    expect(lineOf({ ...todo, moves, add, addBy: 300, addAt: 1 }, false).first).toEqual(['Start', { id: 'a' }, 'over', { id: 'b' }])
+  })
+
+  it('gives a starter to wait on only when there is nothing to do now', () => {
+    const plan = { id: 'q', slot: 'QB', backup: 'late', shifts: [], odds: 0.5, gain: 4, sitsNow: false, by: 50 }
+    expect(lineOf({ ...todo, moves: [{ by: 50, plan }] }, false)).toMatchObject({ first: ['Keep', { id: 'q' }, "in; if he's out,", { id: 'late' }], count: 1, gain: 0, lock: 50 })
+    expect(lineOf({ ...todo, moves: [{ by: 50, plan }, { by: 200, swap: swap() }] }, false)).toMatchObject({ first: ['Start', { id: 'a' }, 'over', { id: 'b' }], lock: 200 })
   })
 
   it('puts roster moves in words', () => {
