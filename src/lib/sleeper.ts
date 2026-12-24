@@ -184,6 +184,12 @@ export async function getProjectionsFor(
 }
 
 const OFFENSE = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map((p) => `position[]=${p}`).join('&')
+/** Sleeper files every end, tackle, corner and safety under one of these three. */
+const DEFENDERS = ['DL', 'LB', 'DB'].map((p) => `position[]=${p}`).join('&')
+
+/** Does the league start individual defenders? They're more rows than the offense, so only then are they asked for. */
+export const startsDefenders = (league: Pick<League, 'roster_positions'>) =>
+  league.roster_positions.some((s) => ['DL', 'LB', 'DB', 'IDP_FLEX'].includes(s))
 
 export interface StatRow {
   player_id: string
@@ -203,16 +209,19 @@ export interface StatRow {
 
 const bulkCache = new Map<string, { at: number; p: Promise<StatRow[]> }>()
 
-const weekUrl = (kind: 'projections' | 'stats', season: string, week: number) =>
-  `${kind === 'stats' ? 'https://api.sleeper.com' : 'https://api.sleeper.app'}/${kind}/nfl/${season}/${week}?season_type=regular&${OFFENSE}`
+const weekUrl = (kind: 'projections' | 'stats', season: string, week: number, positions = OFFENSE) =>
+  `${kind === 'stats' ? 'https://api.sleeper.com' : 'https://api.sleeper.app'}/${kind}/nfl/${season}/${week}?season_type=regular&${positions}`
 
 /** One call for every player's line in a week: projections, or actual stats. A failure isn't cached. */
-function weekRows(kind: 'projections' | 'stats', season: string, week: number, ttl = kind === 'stats' ? STATS_TTL : PROJECTION_TTL): Promise<StatRow[]> {
-  const key = `${kind}:${season}:${week}`
+function weekRows(
+  kind: 'projections' | 'stats', season: string, week: number,
+  ttl = kind === 'stats' ? STATS_TTL : PROJECTION_TTL, positions = OFFENSE,
+): Promise<StatRow[]> {
+  const key = `${kind}:${season}:${week}:${positions}`
   const hit = bulkCache.get(key)
   let p = hit && Date.now() - hit.at < ttl ? hit.p : undefined
   if (!p) {
-    p = get<StatRow[] | null>(weekUrl(kind, season, week))
+    p = get<StatRow[] | null>(weekUrl(kind, season, week, positions))
       .then((rows) => rows ?? [])
       .catch((e) => {
         bulkCache.delete(key)
@@ -223,9 +232,27 @@ function weekRows(kind: 'projections' | 'stats', season: string, week: number, t
   return p
 }
 
+/** The same rows for each of several weeks, with the defenders' laid on the end when they're wanted. */
+const weeksRows = (kind: 'projections' | 'stats', season: string, weeks: number[], defenders: boolean) =>
+  Promise.all(
+    weeks.map(async (w) => {
+      const [offense, defense] = await Promise.all([
+        weekRows(kind, season, w),
+        defenders ? weekRows(kind, season, w, undefined, DEFENDERS) : [],
+      ])
+      return defense.length ? [...offense, ...defense] : offense
+    }),
+  )
+
+/** Every projected player's row for one week. */
+export const getWeekRows = (season: string, week: number, defenders = false): Promise<StatRow[]> =>
+  weeksRows('projections', season, [week], defenders).then(([rows]) => rows)
+
 /** The week in progress, straight from Sleeper every time: stat lines move with the games. */
-export const fetchWeekStats = (season: string, week: number): Promise<StatRow[]> =>
-  get<StatRow[] | null>(weekUrl('stats', season, week), true).then((rows) => rows ?? [])
+export const fetchWeekStats = (season: string, week: number, defenders = false): Promise<StatRow[]> =>
+  Promise.all(
+    (defenders ? [OFFENSE, DEFENDERS] : [OFFENSE]).map((positions) => get<StatRow[] | null>(weekUrl('stats', season, week, positions), true)),
+  ).then((all) => all.flatMap((rows) => rows ?? []))
 
 /**
  * Projections for every player over a run of weeks, one call per week (a whole league
@@ -233,8 +260,8 @@ export const fetchWeekStats = (season: string, week: number): Promise<StatRow[]>
  * A player with no game listed while his team plays is hurt, not on bye: that week is
  * left without a line (0 points) instead.
  */
-export async function getWeekProjections(season: string, weeks: number[]): Promise<Map<string, PlayerProjections>> {
-  const all = await Promise.all(weeks.map((w) => weekRows('projections', season, w)))
+export async function getWeekProjections(season: string, weeks: number[], defenders = false): Promise<Map<string, PlayerProjections>> {
+  const all = await weeksRows('projections', season, weeks, defenders)
   const out = new Map<string, PlayerProjections>()
   all.forEach((rows, i) => {
     const playing = new Set<string>()
@@ -250,8 +277,8 @@ export async function getWeekProjections(season: string, weeks: number[]): Promi
 }
 
 /** The NFL team each player was on in each of these weeks (the weekly feed's own record): id -> week -> team. */
-export async function getWeekTeams(season: string, weeks: number[]): Promise<Map<string, Record<number, string>>> {
-  const all = await Promise.all(weeks.map((w) => weekRows('projections', season, w)))
+export async function getWeekTeams(season: string, weeks: number[], defenders = false): Promise<Map<string, Record<number, string>>> {
+  const all = await weeksRows('projections', season, weeks, defenders)
   const out = new Map<string, Record<number, string>>()
   all.forEach((rows, i) => {
     for (const r of rows) {
@@ -304,8 +331,10 @@ export async function withLiveInjuries(players: Map<string, Player>, season: str
 }
 
 /** What every player actually did in each of these weeks: id -> week -> stat line (only players who played). */
-export async function getWeekStats(season: string, weeks: number[]): Promise<Map<string, Record<number, Record<string, number>>>> {
-  const all = await Promise.all(weeks.map((w) => weekRows('stats', season, w)))
+export async function getWeekStats(
+  season: string, weeks: number[], defenders = false,
+): Promise<Map<string, Record<number, Record<string, number>>>> {
+  const all = await weeksRows('stats', season, weeks, defenders)
   const out = new Map<string, Record<number, Record<string, number>>>()
   all.forEach((rows, i) => {
     for (const r of rows) {

@@ -17,12 +17,12 @@ Deploys to Vercel as-is (pushes to `main` deploy automatically): `api/*.ts` are 
 
 ## How it works
 
-- **Data**: Sleeper's public API (CORS-open, no backend): league, rosters, users, the player DB (trimmed and cached for a day), and per-player weekly projections for every week of the season.
+- **Data**: Sleeper's public API (CORS-open, no backend): league, rosters, users, the player DB (trimmed and cached for a day), and weekly projections for every week of the season. Leagues that start individual defenders get theirs too.
 - **Scoring**: projected stat lines are scored with the league's own `scoring_settings` (PPR, TE premium, custom bonuses).
 - **Lineups** (`src/lib/lineup.ts`): the optimal lineup is a max-weight assignment of players to slots, solved exactly with the Hungarian algorithm, so overlapping flexes (W/R, W/T, SF) are handled. Byes count as 0. Bench reads QB, RB, WR, TE, K, DEF.
 - **Roster moves** (`src/lib/trade.ts`): after a trade, both rosters are made legal automatically, judged on the **rest of the season** whatever window is on screen:
   - healthy but still on IR → activate now, first, so the slot he leaves can be used;
-  - over the limit → stash IR-eligible players first (per the league's IR rules and free slots), then cut whoever costs the optimal lineups least, a player with no NFL team before anyone. My team's projections don't cover defenders (IDP), so it never cuts one that has a team;
+  - over the limit → stash IR-eligible players first (per the league's IR rules and free slots), then cut whoever costs the optimal lineups least, a player with no NFL team before anyone;
   - under the limit → fill each spot with the best pickup or IR activation, re-ranking after each pick.
   - on IR and coming back → activate once he may play. With a full roster that takes a cut, so he returns only when what he adds at his odds of playing beats what the cheapest cut costs from that week on; a 10% shot stays on IR.
   Before and after the trade are played out the same way, so a return you'd get anyway isn't credited to the trade, an open roster spot you could have filled anyway isn't either, and trading away a player on IR costs every week he'd have started.

@@ -10,7 +10,7 @@ import { scoreStats } from '../lib/scoring'
 import { playoffWeeks } from '../lib/season'
 import {
   getCommissionerMoves, getProjectionsFor, getRosterDrops, getRosterWeeks, getTrades, getWaiverClaims, getWeekProjections, getWeekStats,
-  getWeekTeams,
+  getWeekTeams, startsDefenders,
 } from '../lib/sleeper'
 import type { League, Player, Team } from '../lib/types'
 import { shortName } from './PlayerRow'
@@ -141,14 +141,15 @@ export function TradeHistory({ league, teams, players, currentWeek, seasonStart,
       if (!raw.length) return { ...none, reversed: reversed.length }
       const ids = [...new Set([...raw, ...claims].flatMap((t) => Object.keys(t.adds ?? {})))]
       const season = range(1, endWeek)
+      const defenders = startsDefenders(league)
       const past = range(1, Math.min(currentWeek - 1, endWeek))
       const [projections, stats, field, rosterWeeks, teamsByWeek, kickoffs] = await Promise.all([
         getProjectionsFor(ids, league.season),
-        getWeekStats(league.season, past),
+        getWeekStats(league.season, past, defenders),
         // Every week, not just the ones ahead: this feed is what tells a bye from a week missed hurt.
-        getWeekProjections(league.season, season),
+        getWeekProjections(league.season, season, defenders),
         getRosterWeeks(league.league_id, past).catch(() => new Map<number, Map<number, Set<string>>>()),
-        getWeekTeams(league.season, season).catch(() => new Map<string, Record<number, string>>()),
+        getWeekTeams(league.season, season, defenders).catch(() => new Map<string, Record<number, string>>()),
         // Exact kickoffs for every week so far; without them the Sunday-kickoff rule stands in.
         getKickoffs(league.season, range(1, Math.min(currentWeek, endWeek))).catch(() => null),
       ])

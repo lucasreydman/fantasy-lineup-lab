@@ -1,38 +1,15 @@
 import { lineupAt, SLOT_ELIGIBILITY } from './lineup'
 import { edgeReliability } from './playerRanks'
 import { scoreStats } from './scoring'
+import { getWeekRows } from './sleeper'
 import type { EvalContext } from './trade'
 import type { Player } from './types'
-
-/** The positions the week-by-week projection feed is asked for: a defender has no line in it. */
-export const OFFENSE = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF']
-
-let weekPool: { key: string; rows: Promise<{ player_id: string; stats: Record<string, number> }[]> } | null = null
-
-/** One bulk call: every projected player for a week (used only to shortlist free agents). A failure is thrown and not kept, so the next ask tries again. */
-function weekProjections(season: string, week: number) {
-  const key = `${season}:${week}`
-  if (weekPool?.key !== key) {
-    const pos = OFFENSE.map((p) => `position[]=${p}`).join('&')
-    const pool = {
-      key,
-      rows: fetch(`https://api.sleeper.app/projections/nfl/${season}/${week}?season_type=regular&${pos}`).then((r) => {
-        if (!r.ok) throw new Error(`Sleeper ${r.status}`)
-        return r.json()
-      }),
-    }
-    weekPool = pool
-    pool.rows.catch(() => {
-      if (weekPool === pool) weekPool = null
-    })
-  }
-  return weekPool.rows
-}
 
 /**
  * Shortlist free agents worth evaluating: the best few unrostered players at each
  * position the league can start, by this week's projection. The full horizon value is
- * computed later from per-player projections.
+ * computed later from per-player projections. Throws when the week can't be had, so an
+ * outage isn't taken for an empty waiver wire.
  */
 export async function freeAgentShortlist(
   season: string,
@@ -44,7 +21,7 @@ export async function freeAgentShortlist(
   perPosition = 10,
 ): Promise<string[]> {
   const startable = new Set(slots.flatMap((s) => SLOT_ELIGIBILITY[s] ?? []))
-  const rows = await weekProjections(season, week)
+  const rows = await getWeekRows(season, week, startable.has('LB') || startable.has('DL') || startable.has('DB'))
   const byPos = new Map<string, { id: string; pts: number }[]>()
   for (const r of rows) {
     const p = players.get(r.player_id)

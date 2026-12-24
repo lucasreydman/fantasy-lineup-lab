@@ -13,7 +13,7 @@ import type { PowerJob } from '../lib/power.worker'
 import { makeScorer, weekLock, withLive } from '../lib/scoring'
 import { playoffWeeks } from '../lib/season'
 import { getAbsences, missedOf } from '../lib/useProjections'
-import { getBrackets, getMatchupRows, getPairings, getWeekProjections } from '../lib/sleeper'
+import { getBrackets, getMatchupRows, getPairings, getWeekProjections, startsDefenders } from '../lib/sleeper'
 import type { League, Player, Team } from '../lib/types'
 import { Outlook } from './Outlook'
 import { shortName } from './PlayerRow'
@@ -97,7 +97,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
     const regular = weeks.filter((w) => w < playoffs.start)
     const round = roundOfWeek(league.settings, currentWeek)
     Promise.all([
-      getWeekProjections(league.season, weeks),
+      getWeekProjections(league.season, weeks, startsDefenders(league)),
       // The books only price this week; without them the rankings still run on Sleeper's numbers.
       loadBlendFeeds()
         .then(([market, dvp]) => buildBlendCtx(market, dvp, players))

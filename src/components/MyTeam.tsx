@@ -13,7 +13,7 @@ import type { League, MatchupRow, Player, Team } from '../lib/types'
 import { useLiveWeek } from '../lib/useLiveWeek'
 import { useLeagueBoard } from '../lib/useProjections'
 import { emptyPlan, evaluateTeam, planPickups, type SharedPickups, type TeamEnv } from '../lib/trade'
-import { OFFENSE, pickupCandidates } from '../lib/waivers'
+import { pickupCandidates } from '../lib/waivers'
 import { BoardSheet, opponentOf } from './BoardSheet'
 import { FLAG_STYLE } from './PlayerSheet'
 import { shortName } from './PlayerRow'
@@ -251,7 +251,6 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       points: (id: string, w: number) => points(id, w) * (weights.get(w) ?? 1),
       positionsOf: leagueView.positionsOf,
       noTeam: (id: string) => players.get(id)?.team === null,
-      unrated: (id: string) => !OFFENSE.includes(leagueView.posOf(id)),
       lock: leagueView.lockOf(team),
     }
     const env: TeamEnv = {

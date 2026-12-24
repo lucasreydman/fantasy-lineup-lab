@@ -4,7 +4,7 @@ import { loadBlendFeeds } from './market'
 import { missedGames, withAvailability } from './availability'
 import type { LiveWeek } from './live'
 import { makeScorer, scoreStats, withLive, type ProjectionMode, type Scorer } from './scoring'
-import { getTeamWeeks, getWeekProjections, getWeekStats } from './sleeper'
+import { getTeamWeeks, getWeekProjections, getWeekStats, startsDefenders } from './sleeper'
 import type { League, Player, PlayerProjections } from './types'
 
 export interface BlendState {
@@ -102,10 +102,11 @@ export function useLeagueBoard(
   const [attempt, setAttempt] = useState(0)
   const blend = useBlend(mode, players, refresh)
   const loaded = useRef(false)
+  const defenders = startsDefenders(league)
 
   useEffect(() => {
     let on = true
-    getWeekProjections(league.season, range(from, to)).then(
+    getWeekProjections(league.season, range(from, to), defenders).then(
       (p) => {
         if (!on) return
         loaded.current = true
@@ -115,14 +116,14 @@ export function useLeagueBoard(
       (e: Error) => on && !loaded.current && setError(e.message || 'Could not load projections'),
     )
     // Season averages are a nice-to-have: the page works without them.
-    getWeekStats(league.season, range(1, from - 1)).then(
+    getWeekStats(league.season, range(1, from - 1), defenders).then(
       (s) => on && setStats(s),
       () => on && setStats((have) => have ?? new Map()),
     )
     return () => {
       on = false
     }
-  }, [league.season, from, to, attempt, refresh])
+  }, [league.season, from, to, attempt, refresh, defenders])
 
   const lab = mode === 'lab' && !!blend.ctx
   // The projection model is rebuilt only when its inputs change; the live week is a thin layer on top.

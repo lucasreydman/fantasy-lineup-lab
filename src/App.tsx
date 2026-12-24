@@ -14,7 +14,7 @@ import { buildDemo, DEMO_ID } from './lib/demo'
 import { labFromLink, plainError } from './lib/links'
 import { gameLabel, useLive, type LiveWeek } from './lib/live'
 import type { SharedPickups } from './lib/trade'
-import { buildTeams, getLeague, getLeagueUsers, getPlayers, getRosters, getState, leagueAvatar, scoringLabel } from './lib/sleeper'
+import { buildTeams, getLeague, getLeagueUsers, getPlayers, getRosters, getState, leagueAvatar, scoringLabel, startsDefenders } from './lib/sleeper'
 import { withCurrentInjuries } from './lib/reports'
 import type { ProjectionMode } from './lib/scoring'
 import type { League, LeagueUser, NflState, Player, Team } from './lib/types'
@@ -167,7 +167,7 @@ export default function App() {
   // the NFL week itself) every five.
   const leagueId = loaded?.league.league_id ?? null
   const liveSeason = loaded && state && loaded.league.season === state.season && state.season_type === 'regular' ? state.season : null
-  const live = useLive(liveSeason, loaded?.currentWeek ?? 1)
+  const live = useLive(liveSeason, loaded?.currentWeek ?? 1, !!loaded && startsDefenders(loaded.league))
   const anyLive = live?.anyLive ?? false
   const [refresh, setRefresh] = useState(0)
 
