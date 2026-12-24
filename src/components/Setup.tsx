@@ -3,12 +3,13 @@ import { LogoMark } from './LogoMark'
 import { Who } from './MyTeam'
 import { inPlayoffs, myLeagueStatus, TONE_CLASS, type MyLeagueStatus } from '../lib/bracket'
 import { getBrackets, getLeague, getLeagues, getLeagueUsers, getRosters, getUser, leagueAvatar, NoProjections, scoringLabel } from '../lib/sleeper'
-import { leagueChecker, type LeagueChecker, type LeagueLine } from '../lib/leagueCheck'
+import { leagueChecker, type LeagueCheck, type LeagueChecker, type LeagueLine, type LeagueScore } from '../lib/leagueCheck'
+import { winLabel } from '../lib/liveMatchup'
 import { plainError, readEntry } from '../lib/links'
 import type { ProjectionMode } from '../lib/scoring'
 import { beforeSeason, seasonOver, weekFor } from '../lib/season'
 import type { League, LeagueUser, NflState, Player, Roster } from '../lib/types'
-import { gainOf, kickLabel, Spinner, TeamAvatar } from './ui'
+import { fmt1, gainOf, kickLabel, Spinner, TeamAvatar } from './ui'
 
 interface Props {
   /** Where the NFL is, to tell which season to list and where each league's playoffs are. */
@@ -60,6 +61,8 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
   const [statuses, setStatuses] = useState<Record<string, MyLeagueStatus | 'failed' | null>>({})
   /** The first thing to do in each league still being played; missing while it's being worked out. */
   const [lines, setLines] = useState<Record<string, LeagueLine | 'failed' | 'no projections'>>({})
+  /** Each league's last check that went through: its score stays up while the next one runs, or if that fails. */
+  const [last, setLast] = useState<Record<string, LeagueCheck>>({})
   const [players, setPlayers] = useState<Map<string, Player>>(new Map())
   const [turn, setTurn] = useState(0)
   const [aliveOnly, setAliveOnly] = useState(() => {
@@ -85,7 +88,9 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
           checker = leagueChecker(state, mode)
           checker.players.then((p) => live && setPlayers(p), () => undefined)
         }
-        line = await checker.check(l, userId, rosters, users)
+        const got = await checker.check(l, userId, rosters, users)
+        line = got.line
+        if (live) setLast((prev) => ({ ...prev, [l.league_id]: got }))
       } catch (e) {
         // Said as it is: a check that didn't finish is not "nothing to do".
         if (e instanceof NoProjections) line = 'no projections'
@@ -164,7 +169,10 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
         })
         ls.push(...last.filter((l) => !renewed.has(l.league_id)))
       }
-      if (u.user_id !== userId) setStatuses({})
+      if (u.user_id !== userId) {
+        setStatuses({})
+        setLast({})
+      }
       setUserId(u.user_id)
       setLeagues(ls)
       try {
@@ -218,6 +226,11 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
     return !!s && (s === 'failed' || s.alive !== false) && playing(l, state)
   }
   const shown = filtering ? alive : all
+  // The oldest of the scores below; one whose newest check failed gives its own time.
+  const scored = shown.flatMap((l) => {
+    const s = last[l.league_id]?.score
+    return s && s.week === week && toCheck(l) && lines[l.league_id] !== 'failed' ? [s.at] : []
+  })
 
   return (
     <div className="mx-auto max-w-xl pt-6 sm:pt-14">
@@ -262,7 +275,10 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
       {leagues && !busy && (
         <div className="mt-6 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">{leagues[0]?.season ?? season} leagues</div>
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">{leagues[0]?.season ?? season} leagues</div>
+              {scored.length > 0 && <div className="tabular text-[11.5px] text-muted">Scores as of {clock(Math.min(...scored))}</div>}
+            </div>
             {canFilter && (
               <div className="flex rounded-full bg-panel-2 p-1 ring-1 ring-line">
                 {[false, true].map((on) => (
@@ -311,7 +327,7 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
                 </div>
                 {!hasStarted(l, state) && <div className="mt-1 text-[11.5px] text-muted">{STARTED.has(l.status ?? '') ? "Season hasn't started" : 'Not drafted yet'}</div>}
                 <StatusLine s={statuses[l.league_id]} />
-                {toCheck(l) && <TodoLine line={lines[l.league_id]} players={players} />}
+                {toCheck(l) && <WeekLines line={lines[l.league_id]} last={last[l.league_id]} week={week} players={players} />}
               </div>
               <span className="text-muted">›</span>
             </button>
@@ -357,6 +373,38 @@ function StatusLine({ s }: { s: MyLeagueStatus | 'failed' | null | undefined }) 
         <span className="tabular">{record}</span>
         {regular ? ` · ${ordinal(s.rank)} of ${s.teams}` : s.text.detail ? `${record ? ' · ' : ''}${s.text.detail}` : ''}
       </span>
+    </div>
+  )
+}
+
+const clock = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+
+/** What to do in the league, then how this week's game stands; the game goes first when there's nothing to do. */
+function WeekLines({ line, last, week, players }: { line: LeagueLine | 'failed' | 'no projections' | undefined; last: LeagueCheck | undefined; week: number; players: Map<string, Player> }) {
+  const todo = <TodoLine line={line} players={players} />
+  const score = last?.score
+  if (!score || score.week !== week) return todo
+  const game = <ScoreLine s={score} old={typeof line === 'string'} />
+  return typeof line !== 'string' && !last.line.first ? <>{game}{todo}</> : <>{todo}{game}</>
+}
+
+/** This week's game: the projected final, the score once there is one, then the result. `old`: a newer look failed, so it says when this one was. */
+function ScoreLine({ s, old }: { s: LeagueScore; old: boolean }) {
+  const to = ([us, them]: [number, number]) => `${fmt1(us)} to ${fmt1(them)}`
+  const result = s.win > 0.5 ? 'Won' : s.win < 0.5 ? 'Lost' : 'Tied'
+  const tone = s.win >= 0.55 ? 'text-up' : s.win <= 0.45 ? 'text-te' : 'text-ink'
+  const chance = <span className={`font-semibold ${tone}`}>{s.over ? result : `${winLabel(s.win)} to win`}</span>
+  return (
+    <div className="tabular mt-1.5 text-[12px] leading-snug text-muted">
+      {s.over ? (
+        <>{chance} {to(s.now)}</>
+      ) : s.now[0] || s.now[1] ? (
+        <><span className="font-semibold text-ink">{to(s.now)}</span> · {chance}</>
+      ) : (
+        <>{chance} · {to(s.final)} projected</>
+      )}
+      {s.twoWeeks && ' over two weeks'}
+      {old && <span className="text-warn"> · as of {clock(s.at)}</span>}
     </div>
   )
 }

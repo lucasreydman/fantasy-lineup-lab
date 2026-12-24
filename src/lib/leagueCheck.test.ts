@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { checkDesk, lineOf, type CheckMessage, type CheckReply } from './leagueCheck'
 import { buildLive } from './live'
-import type { League, Player, Team } from './types'
+import type { League, MatchupRow, Player, Team } from './types'
 
 const none = { activations: [], toIr: [], drops: [] }
 // `addAt` past the end: the pickup comes last.
@@ -77,10 +77,12 @@ describe('the worker that checks leagues', () => {
       },
     },
   ]
-  const ask = (rosterId: number): CheckMessage => ({
+  const ask = (rosterId: number, over = {}): CheckMessage => ({
     id: rosterId, key: 'k',
-    data: { league, teams: [team(1, ['low', 'high']), team(2, ['x', 'y'])], rosterId, rows: [], brackets: null, earlier: new Map(), factors: new Map() },
+    data: { league, teams: [team(1, ['low', 'high']), team(2, ['x', 'y'])], rosterId, rows: [], at: 0, brackets: null, earlier: new Map(), factors: new Map(), ...over },
   })
+  const row = (roster_id: number, starter: string, points = 0) =>
+    ({ roster_id, matchup_id: 1, starters: [starter], players: [starter], players_points: { [starter]: points }, points }) as MatchupRow
   const run = (messages: CheckMessage[]) => {
     const out: CheckReply[] = []
     messages.forEach(checkDesk((r) => out.push(r)))
@@ -89,12 +91,23 @@ describe('the worker that checks leagues', () => {
 
   it("answers with each league's first move, its points and its lock", () => {
     const [mine, theirs] = run([...feeds, ask(1), ask(2)])
-    expect(mine).toMatchObject({ id: 1, line: { first: ['Start', { id: 'high' }, 'over', { id: 'low' }], count: 1, gain: 7, lock: kickoff } })
-    expect(theirs).toMatchObject({ id: 2, line: { first: null, later: false } })
+    expect(mine).toMatchObject({ id: 1, check: { line: { first: ['Start', { id: 'high' }, 'over', { id: 'low' }], count: 1, gain: 7, lock: kickoff } } })
+    expect(theirs).toMatchObject({ id: 2, check: { line: { first: null, later: false } } })
+  })
+
+  it("gives this week's game from your side, with the lineups as set", () => {
+    const rows = [row(2, 'x', 3), row(1, 'low', 4)]
+    const [mine, theirs, none] = run([...feeds, ask(1, { rows, at: 99 }), ask(2, { rows }), ask(1)])
+    expect(mine.check!.score).toMatchObject({ week: 5, now: [4, 3], final: [9, 11], over: false, twoWeeks: false, at: 99 })
+    expect(theirs.check!.score!.now).toEqual([3, 4])
+    expect(mine.check!.score!.win).toBeLessThan(0.5)
+    expect(mine.check!.score!.win + theirs.check!.score!.win).toBeCloseTo(1)
+    // On a bye, or with no schedule: no score rather than an empty one.
+    expect(none.check!.score).toBeNull()
   })
 
   it('answers with no line, not an empty one, when it lacks something', () => {
-    expect(run([ask(1)])).toEqual([{ id: 1, line: null }])
-    expect(run([...feeds, ask(3)])).toEqual([{ id: 3, line: null }])
+    expect(run([ask(1)])).toEqual([{ id: 1, check: null }])
+    expect(run([...feeds, ask(3)])).toEqual([{ id: 3, check: null }])
   })
 })

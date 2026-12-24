@@ -1,5 +1,5 @@
-// One line per league for the league picker: the first thing on that league's My team list, the
-// points at stake and the first lock. The data is fetched here, through the same caches the league
+// What the league picker says about each league: the first thing on its My team list, the points
+// at stake and the first lock, and this week's game as its Matchup tab has it. The data is fetched here, through the same caches the league
 // itself reads, and the list is worked out on a worker (leagueCheck.worker.ts) by My team's own
 // code. Any failure is a failure: a check that didn't finish must never read as nothing to do.
 
@@ -8,7 +8,7 @@ import { buildBlendCtx, type BlendCtx } from './blend'
 import { playoffSeeds, roundOfWeek, seasonStatus, standingOrder, type Brackets } from './bracket'
 import { starterSlots } from './lineup'
 import { loadLive, type LiveWeek } from './live'
-import { clocksFrom } from './liveMatchup'
+import { clocksFrom, gameFor } from './liveMatchup'
 import { loadBlendFeeds } from './market'
 import { firstLock, leagueNumbers, sitsOut, teamNow, type Todo } from './myTeam'
 import { withCurrentInjuries } from './reports'
@@ -39,6 +39,26 @@ export interface LeagueLine {
   lock: number | null
   /** This week is final: the week the list is for. */
   forWeek: number | null
+}
+
+/** This week's game: the score and the win chance the league's Matchup tab shows. */
+export interface LeagueScore {
+  week: number
+  /** Yours, then your opponent's: points so far, and the projected final. */
+  now: [number, number]
+  final: [number, number]
+  win: number
+  over: boolean
+  /** The game runs two weeks. */
+  twoWeeks: boolean
+  /** When Sleeper's scores were read (ms). */
+  at: number
+}
+
+export interface LeagueCheck {
+  line: LeagueLine
+  /** Null without an opponent this week. */
+  score: LeagueScore | null
 }
 
 /** My team's list, cut down to a line. */
@@ -97,6 +117,8 @@ interface LeagueData {
   teams: Team[]
   rosterId: number
   rows: MatchupRow[]
+  /** When `rows` were read (ms). */
+  at: number
   brackets: Brackets | null
   earlier: Map<number, number>
   /** In-game news, as `hurtInGame` gives it. */
@@ -108,14 +130,14 @@ export type CheckMessage = { shared: Shared } | { key: string; weeks: Weeks } | 
 export interface CheckReply {
   id: number
   /** Null when it couldn't be worked out. */
-  line: LeagueLine | null
+  check: LeagueCheck | null
 }
 
 const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
 const lastWeekOf = (league: League, week: number) => Math.max(week, playoffWeeks(league.settings).end)
 
-/** The line for one league, worked out the way its My team tab does (MyTeam.tsx, useLeagueBoard). */
-export function checkLeague({ season, week, players, absences }: Shared, blend: BlendCtx | null, { projections, live }: Weeks, data: LeagueData): LeagueLine {
+/** One league's list and score, worked out the way its My team and Matchup tabs do (MyTeam.tsx, Matchup.tsx, useLeagueBoard). */
+export function checkLeague({ season, week, players, absences }: Shared, blend: BlendCtx | null, { projections, live }: Weeks, data: LeagueData): LeagueCheck {
   const { league, teams, rosterId, brackets, earlier, factors } = data
   const base = makeScorer(projections, league.scoring_settings, blend ? { ctx: blend, players } : null)
   const now = live.week === week && live.season === season ? live : null
@@ -125,19 +147,29 @@ export function checkLeague({ season, week, players, absences }: Shared, blend: 
   const status = brackets ? seasonStatus(rosterId, brackets, league.settings, week) : null
   const rosWeeks = range(week, lastWeekOf(league, week))
   const ctx = { league, teams, players, currentWeek: week, rosWeeks, slots: starterSlots(league.roster_positions), bestBall: league.settings.best_ball === 1, board }
+  const pairings = pairRows(data.rows)
+  const weekNow = { roundWeeks: roundWeeksOf(league.settings, week), earlier, factorOf: (id: string) => factors.get(id) ?? 1 }
   const { todo, weighted } = teamNow({
     ...ctx,
     team,
     leagueView: leagueNumbers({ ...ctx, rankWeeks: rosWeeks }),
-    pairings: pairRows(data.rows),
-    week: { rows: data.rows, roundWeeks: roundWeeksOf(league.settings, week), earlier, factorOf: (id) => factors.get(id) ?? 1 },
+    pairings,
+    week: weekNow,
     brackets,
     status,
     seeds: brackets ? playoffSeeds(brackets.winners, standingOrder(teams)) : null,
     noGame: sitsOut(status),
     live: now,
   })
-  return lineOf(todo, weighted)
+  const oppId = pairings.find((p) => p.includes(rosterId))?.find((id) => id !== rosterId)
+  const opp = teams.find((t) => t.rosterId === oppId)
+  let score: LeagueScore | null = null
+  if (opp) {
+    const g = gameFor([team, opp], { ...weekNow, league, players, week, board, rows: data.rows, games: clocksFrom(live) })
+    const [us, them] = g.sides.map((s) => s.total)
+    score = { week, now: [us.actual, them.actual], final: [us.live, them.live], win: g.win, over: g.over, twoWeeks: weekNow.roundWeeks.length > 1, at: data.at }
+  }
+  return { line: lineOf(todo, weighted), score }
 }
 
 /** The worker's side: keeps the feeds, answers each league. */
@@ -151,20 +183,20 @@ export function checkDesk(reply: (r: CheckReply) => void): (m: CheckMessage) => 
       blend = shared.market && buildBlendCtx(...shared.market, shared.players)
     } else if ('weeks' in m) weeks.set(m.key, m.weeks)
     else {
-      let line: LeagueLine | null = null
+      let check: LeagueCheck | null = null
       try {
-        line = checkLeague(shared!, blend, weeks.get(m.key)!, m.data)
+        check = checkLeague(shared!, blend, weeks.get(m.key)!, m.data)
       } catch {
-        // No line: the picker says it couldn't check.
+        // No answer: the picker says it couldn't check.
       }
-      reply({ id: m.id, line })
+      reply({ id: m.id, check })
     }
   }
 }
 
 export interface LeagueChecker {
   /** Rejects when any part of the check fails. */
-  check: (league: League, userId: string, rosters: Roster[], users: LeagueUser[]) => Promise<LeagueLine>
+  check: (league: League, userId: string, rosters: Roster[], users: LeagueUser[]) => Promise<LeagueCheck>
   /** The players named in the lines, once loaded. */
   players: Promise<Map<string, Player>>
   stop: () => void
@@ -175,11 +207,11 @@ export function leagueChecker(state: NflState, mode: ProjectionMode): LeagueChec
   const { season } = state
   const week = weekFor(state, season)
   const worker = new Worker(new URL('./leagueCheck.worker.ts', import.meta.url), { type: 'module' })
-  const waiting = new Map<number, { resolve: (l: LeagueLine) => void; reject: (e: Error) => void }>()
-  const answer = ({ id, line }: CheckReply) => {
+  const waiting = new Map<number, { resolve: (c: LeagueCheck) => void; reject: (e: Error) => void }>()
+  const answer = ({ id, check }: CheckReply) => {
     const w = waiting.get(id)
     waiting.delete(id)
-    if (line) w?.resolve(line)
+    if (check) w?.resolve(check)
     else w?.reject(new Error("Couldn't check"))
   }
   worker.onmessage = ({ data }: MessageEvent<CheckReply>) => answer(data)
@@ -251,11 +283,11 @@ export function leagueChecker(state: NflState, mode: ProjectionMode): LeagueChec
       const [players, { key, live }, got, brackets, before] = await Promise.all([
         shared,
         weeksFor(league),
-        getMatchupRows(id, week),
+        getMatchupRows(id, week).then((rows) => ({ rows, at: Date.now() })),
         roundOfWeek(league.settings, week) > 0 ? getBrackets(id) : null,
         Promise.all(roundWeeks.filter((w) => w < week).map((w) => getMatchupRows(id, w))),
       ])
-      const rows = carryPairs(got, before[before.length - 1])
+      const rows = carryPairs(got.rows, before[before.length - 1])
       const factors = live.anyLive
         ? await hurtInGame(rows, pairRows(rows).find((p) => p.includes(me.rosterId)) ?? [me.rosterId], clocksFrom(live), (x) => players.get(x)?.team)
         : new Map<string, number>()
@@ -263,7 +295,7 @@ export function leagueChecker(state: NflState, mode: ProjectionMode): LeagueChec
         waiting.set(++next, { resolve, reject })
         // A chopped league's advice is about the teams still in it.
         const teams = isChopped(league) ? all.filter((t) => !t.eliminated) : all
-        send({ id: next, key, data: { league, teams, rosterId: me.rosterId, rows, brackets, earlier: pointsSoFar(before), factors } })
+        send({ id: next, key, data: { league, teams, rosterId: me.rosterId, rows, at: got.at, brackets, earlier: pointsSoFar(before), factors } })
       })
     },
   }
