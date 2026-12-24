@@ -69,6 +69,8 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
   const [owned, setOwned] = useState<Owned>('all')
   const [layout, setLayout] = useState<Layout>('list')
   const [query, setQuery] = useState('')
+  const [help, setHelp] = useState(false)
+  const [allPickups, setAllPickups] = useState(false)
   const [card, setCard] = useState<string | null>(null)
   const closeCard = useCallback(() => setCard(null), [])
 
@@ -170,58 +172,41 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-        <div>
-          <h2 className="text-xl font-bold tracking-tight">Player rankings</h2>
-          <p className="mt-0.5 max-w-2xl text-[12.5px] text-muted">
-            Ranked on points over replacement in a {teams.length}-team league with your lineup slots and scoring, not raw
-            points. That's what makes a top back worth more than a quarterback who outscores him.
-          </p>
-        </div>
+        <h2 className="flex items-center gap-2 text-xl font-bold tracking-tight">
+          Player rankings
+          <button
+            type="button"
+            onClick={() => setHelp(!help)}
+            aria-expanded={help}
+            aria-label="How the rankings work"
+            className="flex h-7 w-7 items-center justify-center rounded-full text-[13px] font-semibold text-muted ring-1 ring-line hover:text-ink"
+          >
+            ?
+          </button>
+        </h2>
         <ProjectionToggle mode={mode} onChange={onMode} blend={board.blend} />
       </div>
 
-      <div className="grid grid-cols-2 items-stretch gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-        {rankings.positions.map((m) => {
-          const on = pos === m.pos
-          return (
-            <button
-              key={m.pos}
-              type="button"
-              onClick={() => setPos(on ? 'ALL' : m.pos)}
-              aria-pressed={on}
-              className="flex flex-col rounded-2xl bg-panel px-3.5 py-3 text-left ring-1 ring-line transition hover:bg-panel-2"
-              style={on ? { boxShadow: `0 0 0 2px ${posColor(m.pos)}` } : undefined}
-            >
-              <div className="flex w-full items-baseline justify-between gap-2">
-                <span className="text-[15px]"><PosText pos={m.pos} /></span>
-                <span className="tabular text-[11.5px] text-muted">
-                  <span className="text-[14px] font-bold text-ink">{m.starters}</span> start
-                </span>
-              </div>
-              <div className="mt-1.5 w-full space-y-0.5 text-[11px] text-muted">
-                {gradeBands(m, teams.length).map((b) => (
-                  <div key={b.label} className="tabular flex justify-between">
-                    <span className="font-semibold text-ink/85">{b.label}</span>
-                    <span>{b.from === b.to ? b.from : `${b.from}–${b.to}`}</span>
-                  </div>
-                ))}
-              </div>
-              <div className="tabular mt-auto w-full pt-2 text-[11px] text-faint">
-                Replacement <span className="font-semibold text-muted">{fmt1(m.replacement)}</span> pts
-              </div>
-            </button>
-          )
-        })}
-      </div>
+      {help && <Help rankings={rankings} unit={unit} />}
 
       {myTeam && (
         <section className="overflow-hidden rounded-2xl bg-panel ring-1 ring-line">
           <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-line px-4 py-2.5">
-            <h3 className="text-[12px] font-semibold uppercase tracking-wider text-muted">Suggested pickups for {myTeam.name}</h3>
+            <h3 className="text-[12px] font-semibold uppercase tracking-wider text-muted">Suggested pickups</h3>
+            {pickups && pickups.length > 2 && (
+              <button
+                type="button"
+                onClick={() => setAllPickups(!allPickups)}
+                aria-expanded={allPickups}
+                className="text-[12px] font-semibold text-teal sm:hidden"
+              >
+                {allPickups ? 'Show 2' : `Show all ${pickups.length}`}
+              </button>
+            )}
             {shared && shared.weeks.length > 0 && (
               <span className="text-[11.5px] text-faint">
-                Lineup points added over {shared.weeks.length > 1 ? `Weeks ${shared.weeks[0]}–${shared.weeks[shared.weeks.length - 1]}` : `Week ${shared.weeks[0]}`}
-                {shared.weighted && `, each counted at your chance of still playing (${shared.weeks.map((w) => `W${w} ${pct(shared.weights[w] ?? 0)}`).join(', ')})`}
+                Points added over {shared.weeks.length > 1 ? `Weeks ${shared.weeks[0]}–${shared.weeks[shared.weeks.length - 1]}` : `Week ${shared.weeks[0]}`}
+                {shared.weeks.some((w) => (shared.weights[w] ?? 0) < 1) && `, by your chance of still playing (${shared.weeks.map((w) => `W${w} ${pct(shared.weights[w] ?? 0)}`).join(', ')})`}
               </span>
             )}
           </header>
@@ -249,15 +234,16 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
             <p className="px-4 py-4 text-[12.5px] text-muted">No add (or add and drop) would improve your roster right now. My team has the details.</p>
           ) : (
             <div className="grid sm:grid-cols-2 lg:grid-cols-5">
-              {pickups.map((pick) => {
+              {pickups.map((pick, i) => {
                 const p = players.get(pick.id)
                 const r = rankings.byId.get(pick.id)
+                const others = pick.drops.length ? pick.drops : pick.toIr.slice(0, 1)
                 return (
                   <button
                     key={pick.id}
                     type="button"
                     onClick={() => setCard(pick.id)}
-                    className="flex min-w-0 items-start gap-2.5 border-b border-line/60 px-4 py-2.5 text-left transition hover:bg-panel-2 lg:border-r lg:border-b-0 lg:last:border-r-0"
+                    className={`${i > 1 && !allPickups ? 'hidden sm:flex' : 'flex'} min-w-0 items-center gap-2.5 border-b border-line/60 px-4 py-2 text-left transition hover:bg-panel-2 lg:border-r lg:border-b-0 lg:last:border-r-0`}
                   >
                     <PlayerAvatar id={pick.id} pos={p?.pos ?? '?'} size={32} />
                     <span className="min-w-0 flex-1">
@@ -265,27 +251,19 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
                         <span className="text-[13px] font-semibold">{shortName(p, pick.id)}</span>
                         {r && <GradeChip pos={r.pos} grade={r.grade} shade={r.shade} compact />}
                       </span>
-                      <span className={`block text-[11.5px] ${pick.net > 0 ? 'text-up' : 'text-muted'}`}>
-                        +{pick.net.toFixed(1)} {shared?.weighted ? 'expected pts' : 'pts'}
-                        {pick.drops.length ? ` after the ${pick.drops.length > 1 ? 'drops' : 'drop'}` : ''}
+                      <span className="flex flex-wrap items-center gap-x-1.5 text-[11.5px] text-muted">
+                        <span className={`font-semibold ${pick.net > 0 ? 'text-up' : ''}`}>+{pick.net.toFixed(1)} pts</span>
+                        {others.length
+                          ? others.map((id) => (
+                              <span key={id} className="flex items-center gap-1">
+                                {pick.drops.length ? 'drop' : 'move'}
+                                <PlayerAvatar id={id} pos={players.get(id)?.pos ?? '?'} size={16} />
+                                <span className={`font-semibold ${pick.drops.length ? 'text-down' : 'text-ink'}`}>{shortName(players.get(id), id)}</span>
+                                {!pick.drops.length && 'to IR'}
+                              </span>
+                            ))
+                          : 'open roster spot'}
                       </span>
-                      <span className="block text-[11px] text-muted">
-                      {pick.drops.length ? (
-                        pick.drops.map((id) => (
-                          <span key={id} className="flex items-center gap-1">
-                            Drop <PlayerAvatar id={id} pos={players.get(id)?.pos ?? '?'} size={16} />
-                            <span className="font-semibold text-down">{shortName(players.get(id), id)}</span>
-                          </span>
-                        ))
-                      ) : pick.toIr.length ? (
-                        <>
-                          Move <span className="font-semibold text-ink">{shortName(players.get(pick.toIr[0]), pick.toIr[0])}</span> (
-                          {players.get(pick.toIr[0])?.injury ?? 'out'}) to the open IR slot
-                        </>
-                      ) : (
-                        'Open roster spot'
-                      )}
-                    </span>
                     </span>
                   </button>
                 )
@@ -370,23 +348,53 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
         />
       )}
 
-      <p className="text-[11.5px] leading-relaxed text-faint">
-        Value is projected points above replacement {unit}. Replacement is the best player at the position who doesn't start
-        anywhere: each week every team's slots are filled league-wide, best projections first, with flex spots going to the
-        best players left, and the next man up sets the bar. A bye costs nothing extra, since you'd start a replacement
-        that week. Each edge is then discounted by how much of it has held up in two seasons of results: this week nearly all
-        of it at every position but kicker; in later weeks a running back keeps 70%, a receiver 79%, a tight end 96%, a
-        quarterback 48%, a kicker 23% and a defense 14%. Points already scored count in full. A hurt player's later
-        weeks count at his chance of playing them, and points per game are for the games he plays. {league.name} starts {rankings.positions.map((m) => `${m.starters} ${m.pos}`).join(', ')} in a typical
-        week; more teams would start more and lower every bar. Grades are bands of {teams.length}, one per team: a WR1 is a
-        top-{teams.length} receiver, a WR2 is in the next {teams.length}, and high-end, mid and low-end are the thirds of each band. Tiers are natural breaks in value, so players in
-        one tier are close to interchangeable.
-      </p>
-
       {card && (
         <BoardSheet id={card} board={board} players={players} currentWeek={currentWeek} rosWeeks={rosWeeks} tradeLink={tradeLink(card)} onClose={closeCard} />
       )}
     </div>
+  )
+}
+
+/** What's behind the "?": the idea, each position's starters and replacement, and what the numbers mean. */
+function Help({ rankings, unit }: { rankings: PlayerRankings; unit: string }) {
+  const { teams, positions } = rankings
+  return (
+    <section className="space-y-3 rounded-2xl bg-panel p-4 text-[12.5px] leading-relaxed text-muted ring-1 ring-line">
+      <p>
+        Value is projected points above replacement {unit}, with your league's lineup slots and scoring. That's what makes a top
+        back worth more than a quarterback who outscores him. Replacement is the best player at the position who doesn't start
+        for any of the {teams} teams. A bye costs nothing extra.
+      </p>
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+        {positions.map((m) => (
+          <div key={m.pos} className="tabular rounded-xl bg-panel-2 px-3 py-2.5 text-[11px]">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-[14px]"><PosText pos={m.pos} /></span>
+              <span><span className="font-bold text-ink">{m.starters}</span> start</span>
+            </div>
+            {gradeBands(m, teams).map((b) => (
+              <div key={b.label} className="flex justify-between">
+                <span className="font-semibold text-ink/85">{b.label}</span>
+                <span>{b.from === b.to ? b.from : `${b.from}–${b.to}`}</span>
+              </div>
+            ))}
+            <div className="pt-1">Replacement <span className="font-semibold text-ink/85">{fmt1(m.replacement)}</span> pts</div>
+          </div>
+        ))}
+      </div>
+      <p>
+        Each edge is cut by how much of it has held up in two seasons of results. This week that's nearly all of it, except at
+        kicker. In later weeks a tight end keeps 96%, a receiver 79%, a running back 70%, a quarterback 48%, a kicker 23% and a
+        defense 14%. Points already scored count in full.
+      </p>
+      <p>
+        A hurt player's later weeks count at his chance of playing them. Points per game are for the games he plays.
+      </p>
+      <p>
+        Grades are bands of {teams}, one per team: a WR1 is a top-{teams} receiver, a WR2 is in the next {teams}. High-end, mid
+        and low-end are the thirds of a band. Players in one tier are close to interchangeable.
+      </p>
+    </section>
   )
 }
 
@@ -548,6 +556,9 @@ function RankList({
                 </span>
                 <span className={`tabular w-11 text-right text-[13.5px] font-semibold ${r.value < 0 ? 'text-muted' : ''}`}>
                   {signed(r.value, 1)}
+                  <span className="block text-[10.5px] font-normal whitespace-nowrap text-muted lg:hidden">
+                    {win === 'week' ? `${fmt1(r.total)} pts` : `${fmt1(r.ppg)} / g`}
+                  </span>
                 </span>
               </span>
             </button>

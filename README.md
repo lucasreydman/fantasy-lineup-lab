@@ -79,7 +79,7 @@ Every player ranked on points over replacement, sized to the league (`src/lib/pl
 - **Grades.** WR1 is the top `teams` receivers, WR2 the next `teams`, and so on.
 - **Tiers** are natural breaks in value (Fisher-Jenks), capped at about a point a game wide at replacement level and wider at the top.
 
-Rank on the rest of the season, per game, or this week; filter by position, free agents or your roster; view as a list or a tier board.
+Rank on the rest of the season, per game, or this week; filter by position, free agents or your roster; view as a list or a tier board. Starters, replacement and how the value works are behind the "?".
 
 ## Power rankings
 
