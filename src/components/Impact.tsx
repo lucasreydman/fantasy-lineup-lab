@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { tradeVerdict } from '../lib/labWords'
 import type { TeamEval } from '../lib/trade'
-import { Delta, fmt1, signed, TeamAvatar } from './ui'
+import type { Player } from '../lib/types'
+import { shortName } from './PlayerRow'
+import { Delta, fmt1, PlayerAvatar, signed, TeamAvatar } from './ui'
 
 export interface Horizon {
   start: number
@@ -91,9 +93,10 @@ interface ImpactProps {
   week: number
   onWeek: (w: number) => void
   hasTrade: boolean
+  players: Map<string, Player>
 }
 
-export function Impact({ me, partner, week, onWeek, hasTrade }: ImpactProps) {
+export function Impact({ me, partner, week, onWeek, hasTrade, players }: ImpactProps) {
   const n = me.ev.weeks.length
   const range = n === 1 ? `Week ${me.ev.weeks[0].week}` : `Weeks ${me.ev.weeks[0].week}–${me.ev.weeks[n - 1].week}`
   return (
@@ -103,8 +106,8 @@ export function Impact({ me, partner, week, onWeek, hasTrade }: ImpactProps) {
         {hasTrade && <Verdict me={me.ev.delta} partner={partner.ev.delta} />}
       </div>
       <div className="grid gap-3 md:grid-cols-2">
-        <ImpactCard {...me} label="You" n={n} />
-        <ImpactCard {...partner} label="Trade partner" n={n} />
+        <ImpactCard {...me} label="You" n={n} players={players} />
+        <ImpactCard {...partner} label="Trade partner" n={n} players={players} />
       </div>
       {n > 1 && <WeekBars me={me.ev} partner={partner.ev} partnerName={partner.name} week={week} onWeek={onWeek} />}
     </div>
@@ -118,22 +121,54 @@ function Verdict({ me, partner }: { me: number; partner: number }) {
 }
 
 function ImpactCard({
-  label, name, avatarUrl, ev, n,
-}: { label: string; name: string; avatarUrl: string | null; ev: TeamEval; n: number }) {
+  label, name, avatarUrl, ev, n, players,
+}: { label: string; name: string; avatarUrl: string | null; ev: TeamEval; n: number; players: Map<string, Player> }) {
   return (
-    <div className="flex items-center gap-3 rounded-xl bg-panel-2 px-4 py-3">
-      <TeamAvatar url={avatarUrl} name={name} size={36} />
-      <div className="min-w-0 flex-1">
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">{label}</div>
-        <div className="break-words text-[14px] font-medium">{name}</div>
-      </div>
-      <div className="text-right">
-        <div className="tabular text-[12px] text-muted">
-          {fmt1(ev.beforeTotal)} → <span className="text-ink">{fmt1(ev.afterTotal)}</span>
+    <div className="rounded-xl bg-panel-2 px-4 py-3">
+      <div className="flex items-center gap-3">
+        <TeamAvatar url={avatarUrl} name={name} size={36} />
+        <div className="min-w-0 flex-1">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">{label}</div>
+          <div className="break-words text-[14px] font-medium">{name}</div>
         </div>
-        <Delta value={ev.delta} className="text-[22px] leading-tight" digits={1} />
-        {n > 1 && <div className="tabular text-[11px] text-faint">{signed(ev.delta / n, 1)} / wk</div>}
+        <div className="text-right">
+          <div className="tabular text-[12px] text-muted">
+            {fmt1(ev.beforeTotal)} → <span className="text-ink">{fmt1(ev.afterTotal)}</span>
+          </div>
+          <Delta value={ev.delta} className="text-[22px] leading-tight" digits={1} />
+          {n > 1 && <div className="tabular text-[11px] text-faint">{signed(ev.delta / n, 1)} / wk</div>}
+        </div>
       </div>
+      <BeforeMoves ev={ev} players={players} />
+    </div>
+  )
+}
+
+/** The automatic moves inside the "before" total, so it doesn't look like a wrong number for the roster as it is. */
+function BeforeMoves({ ev, players }: { ev: TeamEval; players: Map<string, Player> }) {
+  const { adds, activations, toIr, drops } = ev.beforeMoves
+  const last = ev.weeks[ev.weeks.length - 1].week
+  const moves = [
+    ...adds.map((id) => ({ id, what: 'add' })),
+    ...activations.map((id) => ({ id, what: 'off IR' })),
+    ...toIr.map((id) => ({ id, what: 'to IR' })),
+    ...drops.map((id) => ({ id, what: 'cut' })),
+    ...ev.returnsBefore
+      .filter((r) => r.week <= last)
+      .flatMap((r) => [{ id: r.id, what: `off IR Wk ${r.week}` }, ...(r.drop ? [{ id: r.drop, what: `cut Wk ${r.week}` }] : [])]),
+  ]
+  if (!moves.length) return null
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line/60 pt-2 text-[11.5px] text-muted">
+      <span>{fmt1(ev.beforeTotal)} already counts:</span>
+      {moves.map((m) => (
+        <span key={`${m.what}-${m.id}`} className="flex items-center gap-1.5">
+          <PlayerAvatar id={m.id} pos={players.get(m.id)?.pos ?? ''} size={18} />
+          <span>
+            <span className="text-ink">{shortName(players.get(m.id), m.id)}</span> {m.what}
+          </span>
+        </span>
+      ))}
     </div>
   )
 }

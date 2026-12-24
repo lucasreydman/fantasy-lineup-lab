@@ -428,6 +428,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
             week={viewWeek}
             onWeek={setViewWeek}
             hasTrade={hasTrade}
+            players={players}
           />
 
           <TradeAlerts incoming={incoming} players={players} flagsFor={flagsFor} onOpen={setCard} />
