@@ -8,6 +8,7 @@ import { scoreStats } from './scoring'
 import { emptyPlan, evaluateTeam, moveTags, planPickups, type EvalContext, type TeamEnv, type TeamPlan } from './trade'
 import type { Team } from './types'
 import { freeAgentShortlist } from './waivers'
+import { restOfWeek } from './week.fixture'
 
 const p = (id: string, pos: string, points: number) => ({ id, positions: [pos], points })
 
@@ -292,7 +293,7 @@ describe('freeAgentShortlist', () => {
     vi.stubGlobal('fetch', fetch)
     fetch.mockResolvedValueOnce({ ok: false, status: 503 })
     await expect(ask()).rejects.toThrow('503')
-    fetch.mockResolvedValue({ ok: true, json: async () => [{ player_id: 'fa', stats: { rush_yd: 50 } }] })
+    fetch.mockResolvedValue({ ok: true, json: async () => [{ player_id: 'fa', stats: { rush_yd: 50 } }, ...restOfWeek] })
     expect(await ask()).toEqual(['fa'])
     await ask()
     expect(fetch).toHaveBeenCalledTimes(2)

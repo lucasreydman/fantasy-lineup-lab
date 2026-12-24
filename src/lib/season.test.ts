@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { choppedPlaces, myLeagueStatus, seasonResult } from './bracket'
 import { DEMO_ID } from './demo'
-import { choppedWeek, finalWeek, isChopped, seasonOver, weekFor } from './season'
+import { beforeSeason, choppedWeek, feedReady, finalWeek, isChopped, seasonOver, undrafted, weekFor } from './season'
 import type { BracketMatch, League, NflState, Roster, Team } from './types'
+import weeks2026 from './weeks.fixture.json'
 
 const nfl = (x: Partial<NflState> = {}): NflState => ({ week: 16, display_week: 16, season: '2026', season_type: 'regular', ...x })
 const offseason = nfl({ week: 0, season: '2027', previous_season: '2026', season_type: 'off' })
@@ -44,6 +45,58 @@ describe('where the season is', () => {
     expect(finalWeek(league())).toBe(17)
     expect(finalWeek(league({ settings: { playoff_week_start: 0, last_scored_leg: 16 } }))).toBe(16)
     expect(finalWeek(chopped)).toBe(3)
+  })
+})
+
+describe('before the season', () => {
+  it('is a season still to kick off, never one that is on or finished', () => {
+    const renewed = league({ season: '2027', status: 'pre_draft' })
+    expect(beforeSeason(renewed, offseason)).toBe(true)
+    expect(beforeSeason(renewed, nfl())).toBe(true)
+    expect(beforeSeason(renewed, nfl({ season: '2027', season_type: 'pre', week: 2 }))).toBe(true)
+    expect(beforeSeason(renewed, nfl({ season: '2027', week: 1 }))).toBe(false)
+    expect(beforeSeason(league(), nfl())).toBe(false)
+    expect(beforeSeason(league(), offseason)).toBe(false)
+    // Sleeper can call it the offseason before it moves to the next season.
+    expect(beforeSeason(league({ status: 'complete' }), nfl({ season_type: 'off' }))).toBe(false)
+  })
+
+  it('has no draft yet only when nobody can field a lineup', () => {
+    const slots = { status: 'pre_draft', roster_positions: ['QB', 'RB', 'WR', 'BN', 'BN'] }
+    const have = (...counts: number[]) => counts.map((n, i) => ({ ...team(i + 1, 0), active: Array.from({ length: n }, (_, k) => `p${i}-${k}`) }))
+    expect(undrafted(league(slots), have(0, 0))).toBe(true)
+    // Two keepers each: still nothing to line up.
+    expect(undrafted(league(slots), have(2, 0))).toBe(true)
+    // A dynasty league before its rookie draft.
+    expect(undrafted(league(slots), have(5, 0))).toBe(false)
+    expect(undrafted(league({ ...slots, status: 'in_season' }), have(0, 0))).toBe(false)
+  })
+})
+
+describe('the projection feed', () => {
+  /** Every 2026 week as Sleeper had it: per team, how many players had yards and how many only a game. */
+  const week = (teams: Record<string, number[]>) =>
+    Object.entries(teams).flatMap(([team, [yards, rest]]) =>
+      Array.from({ length: yards + rest }, (_, i) => ({ team, opponent: 'OPP', stats: (i < yards ? { rec_yd: 20 } : { gp: 1 }) as Record<string, number> })),
+    )
+
+  it('passes in every week of 2026', () => {
+    const weeks = Object.values(weeks2026 as Record<string, Record<string, number[]>>)
+    expect(weeks).toHaveLength(18)
+    for (const w of weeks) expect(feedReady(week(w), '2026')).toBe(true)
+  })
+
+  it('fails when it is empty, not posted yet, or has renamed what it holds', () => {
+    const rows = week(weeks2026[16])
+    expect(feedReady([], '2026')).toBe(false)
+    expect(feedReady(rows.map((r) => ({ ...r, opponent: null, stats: { adp_dd_ppr: 1000 } })), '2027')).toBe(false)
+    expect(feedReady(rows.map(({ opponent, ...r }) => ({ ...r, opp: opponent }) as never), '2026')).toBe(false)
+    expect(feedReady(rows.map(({ stats, ...r }) => ({ ...r, line: stats }) as never), '2026')).toBe(false)
+  })
+
+  it('does not judge seasons from before the archive was whole', () => {
+    expect(feedReady([], '2017')).toBe(true)
+    expect(feedReady([], '2020')).toBe(true)
   })
 })
 

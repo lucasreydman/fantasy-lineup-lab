@@ -1,4 +1,6 @@
 import { DEMO_ID } from './demo'
+import { starterSlots } from './lineup'
+import type { StatRow } from './sleeper'
 import type { League, NflState, Team } from './types'
 
 /** The NFL regular season has 18 weeks; fantasy leagues finish inside it. */
@@ -57,6 +59,29 @@ export function seasonOver(league: SeasonOf, state: NflState): boolean {
   if (league.season !== state.season) return false
   if (state.season_type === 'post') return true
   return state.season_type === 'regular' && Number(league.settings.playoff_week_start) > 0 && state.week > playoffWeeks(league.settings).end
+}
+
+/** This league's season is still to kick off: next year's, or this year's in the offseason and preseason. */
+export function beforeSeason(league: Pick<League, 'season' | 'status'>, state: NflState): boolean {
+  if (league.status === 'complete') return false
+  return Number(league.season) > Number(state.season) || (league.season === state.season && ['off', 'pre'].includes(state.season_type))
+}
+
+/** The draft is still to come and nobody can field a lineup. A dynasty league before its rookie draft can. */
+export const undrafted = (league: Pick<League, 'status' | 'roster_positions'>, teams: Team[]) =>
+  ['pre_draft', 'drafting'].includes(league.status ?? '') &&
+  teams.every((t) => t.active.length + t.reserve.length + t.taxi.length < Math.max(1, starterSlots(league.roster_positions).length))
+
+/**
+ * Does a week's projection feed (the offense's) have projections in it? Before Sleeper posts a season it
+ * lists every player with no opponent and no stats. A real week has 26 to 32 teams playing and 280 or more
+ * players with yards. Older seasons aren't judged: Sleeper has none for 2017, and there was no Week 18 before 2021.
+ */
+export function feedReady(rows: Pick<StatRow, 'team' | 'opponent' | 'stats'>[], season: string): boolean {
+  if (Number(season) < 2021) return true
+  const playing = rows.filter((r) => r.opponent && r.team)
+  const yards = playing.filter(({ stats }) => ['pass_yd', 'rush_yd', 'rec_yd'].some((k) => (stats?.[k] ?? 0) > 0))
+  return new Set(playing.map((r) => r.team)).size >= 20 && yards.length >= 100
 }
 
 /** The last week a finished league played: its final, or the last one Sleeper scored where there are no playoffs. */

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { carryPairs, pairRows } from './sleeper'
 import type { MatchupRow } from './types'
+import { restOfWeek } from './week.fixture'
 
 /** Sleeper, faked: `reply` decides what each URL answers. A fresh copy of the module per test, so nothing is remembered between them. */
 let asked: string[] = []
@@ -81,12 +82,39 @@ describe('when Sleeper is down', () => {
   })
 })
 
+describe('a projection feed with no projections in it', () => {
+  const load = async (rows: unknown, season = '2026') => {
+    const { getWeekProjections } = await import('./sleeper')
+    reply = () => rows
+    return getWeekProjections(season, [16])
+  }
+
+  it('is an error, and is asked for again', async () => {
+    const { NoProjections } = await import('./sleeper')
+    await expect(load(restOfWeek.map((r) => ({ ...r, opponent: null, stats: {} })))).rejects.toBeInstanceOf(NoProjections)
+    expect((await load(restOfWeek)).size).toBe(160)
+    expect(asked).toHaveLength(2)
+  })
+
+  it('does not stop a season from before the archive, whose trades are still graded', async () => {
+    expect((await load([], '2017')).size).toBe(0)
+  })
+
+  it("leaves a defenders' feed and the per-player one alone", async () => {
+    const { getWeekProjections, getPlayerProjections } = await import('./sleeper')
+    reply = (url) => (url.includes('/player/') ? {} : url.includes('position[]=LB') ? [] : restOfWeek)
+    expect((await getWeekProjections('2026', [16], true)).size).toBe(160)
+    expect(await getPlayerProjections('p1', '2026')).toEqual({})
+  })
+})
+
 describe('finished weeks', () => {
   it('are marked to be kept, all but the latest, which can still be corrected', async () => {
     const { getWeekStats, getTeamWeeks, getWeekProjections } = await import('./sleeper')
     await Promise.all([getWeekStats('2026', [1, 2, 3]), getTeamWeeks('2026', [1, 2, 3])])
     expect(asked.map((u) => u.endsWith('&final=1'))).toEqual([true, true, false])
     asked = []
+    reply = () => restOfWeek
     await getWeekProjections('2026', [1, 2])
     expect(asked.some((u) => u.includes('final'))).toBe(false)
   })
@@ -97,7 +125,7 @@ describe('defenders', () => {
   const league = (...roster_positions: string[]) => ({ roster_positions })
 
   beforeEach(() => {
-    reply = (url) => (url.includes('position[]=LB') ? [row('backer', { idp_tkl: 7 })] : [row('back', { rush_yd: 80 })])
+    reply = (url) => (url.includes('position[]=LB') ? [row('backer', { idp_tkl: 7 })] : [row('back', { rush_yd: 80 }), ...restOfWeek])
   })
 
   it('are only wanted by a league that starts them', async () => {
@@ -109,14 +137,15 @@ describe('defenders', () => {
 
   it('come with the projections and the live stat lines when asked for, and cost no request when not', async () => {
     const { getWeekProjections, fetchWeekStats } = await import('./sleeper')
-    expect([...(await getWeekProjections('2026', [16])).keys()]).toEqual(['back'])
+    const offense = await getWeekProjections('2026', [16])
+    expect([offense.has('back'), offense.has('backer')]).toEqual([true, false])
     expect(asked).toHaveLength(1)
     const both = await getWeekProjections('2026', [16], true)
     expect(both.get('backer')?.[16]?.stats).toEqual({ idp_tkl: 7 })
     expect(both.get('back')?.[16]?.stats).toEqual({ rush_yd: 80 })
     // The offense's copy is reused.
     expect(asked).toHaveLength(2)
-    expect((await fetchWeekStats('2026', 16, true)).map((r) => r.player_id)).toEqual(['back', 'backer'])
+    expect((await fetchWeekStats('2026', 16, true)).map((r) => r.player_id).filter((id) => !id.startsWith('rest'))).toEqual(['back', 'backer'])
   })
 })
 

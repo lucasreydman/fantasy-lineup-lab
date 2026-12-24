@@ -31,13 +31,14 @@ beforeEach(() => {
     const [, kind, season, w] = /\/(projections|stats)\/nfl\/(\d+)\/(\d+)\?/.exec(url)!
     const week = Number(w)
     const rows = POOL.map(({ id, pos, i, p }) => {
-      const player = { position: pos, team: 'KC', injury_status: hurt.includes(id) ? 'Out' : null }
-      if (kind === 'stats') return { player_id: id, stats: { gp: 1, rush_yd: yards(id, week) }, opponent: 'BUF', team: 'KC', player }
+      const team = `T${i % 32}`
+      const player = { position: pos, team, injury_status: hurt.includes(id) ? 'Out' : null }
+      if (kind === 'stats') return { player_id: id, stats: { gp: 1, rush_yd: yards(id, week) }, opponent: 'BUF', team, player }
       // One player in six is on a bye in odd weeks: no opponent, no ADP.
       const bye = (i % 6 === 5 && week % 2 === 1) || (id === BACK && (week === 14 || week === 15))
       const stats: Record<string, number> = bye ? {} : { rush_yd: 250 - i * 4 + (week === 16 ? drift * (i % 3) : 0) }
       if (p < 4 && !bye) stats.adp_dd_ppr = 1 + i * 4 + p + (week === 16 ? drift * (i % 5) : 0)
-      return { player_id: id, stats, opponent: bye ? null : 'BUF', team: 'KC', player }
+      return { player_id: id, stats, opponent: bye ? null : 'BUF', team, player }
     })
     return new Response(JSON.stringify(kind === 'projections' && quiet(`${season}/${week}`) ? [] : rows))
   })

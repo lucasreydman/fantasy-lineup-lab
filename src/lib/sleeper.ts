@@ -1,4 +1,5 @@
 import { DEMO_ID, demoReply } from './demo'
+import { feedReady } from './season'
 import type {
   BracketMatch,
   League,
@@ -242,6 +243,9 @@ export interface StatRow {
   } | null
 }
 
+/** Sleeper answered, but without the week's projections in it: a season not posted yet, or a feed that changed shape. */
+export class NoProjections extends Error {}
+
 const bulkCache = new Map<string, { at: number; p: Promise<StatRow[]> }>()
 
 /**
@@ -251,7 +255,10 @@ const bulkCache = new Map<string, { at: number; p: Promise<StatRow[]> }>()
 const weekUrl = (kind: 'projections' | 'stats', season: string, week: number, positions = OFFENSE, settled = false) =>
   `${kind === 'stats' ? 'https://api.sleeper.com' : 'https://api.sleeper.app'}/${kind}/nfl/${season}/${week}?season_type=regular&${positions}${settled ? '&final=1' : ''}`
 
-/** One call for every player's line in a week: projections, or actual stats. A failure isn't cached. */
+/**
+ * One call for every player's line in a week: projections, or actual stats. A failure isn't cached.
+ * Projections with next to nothing in them are a failure too, or everyone would be on bye with 0 points.
+ */
 function weekRows(
   kind: 'projections' | 'stats', season: string, week: number,
   { ttl = kind === 'stats' ? STATS_TTL : PROJECTION_TTL, positions = OFFENSE, settled = false } = {},
@@ -261,7 +268,10 @@ function weekRows(
   let p = hit && Date.now() - hit.at < ttl ? hit.p : undefined
   if (!p) {
     p = get<StatRow[] | null>(weekUrl(kind, season, week, positions, settled))
-      .then((rows) => rows ?? [])
+      .then((rows) => {
+        if (kind === 'projections' && positions === OFFENSE && !feedReady(rows ?? [], season)) throw new NoProjections(`Sleeper's Week ${week} projections are missing or incomplete`)
+        return rows ?? []
+      })
       .catch((e) => {
         bulkCache.delete(key)
         throw e

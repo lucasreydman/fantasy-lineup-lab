@@ -30,6 +30,8 @@ interface Props {
   refresh?: number
   /** Your pickups as My team worked them out (null while it's still working). */
   pickups?: SharedPickups | null
+  /** No rosters yet: rank the players, suggest no pickups. */
+  undrafted?: boolean
 }
 
 type Window = 'ros' | 'game' | 'week'
@@ -90,7 +92,7 @@ function useScored(board: LeagueBoard | null, weeks: number[]) {
   return done
 }
 
-function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, onMode, live, refresh, pickups: shared = null }: Props) {
+function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, onMode, live, refresh, undrafted = false, pickups: shared = null }: Props) {
   const [win, setWin] = useState<Window>('ros')
   const [pos, setPos] = useState('ALL')
   const [owned, setOwned] = useState<Owned>('all')
@@ -144,7 +146,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
     })
   }, [scorer, projections, teams.length, league.roster_positions, win, currentWeek, rankWeeks, players, ownerOf])
 
-  const myTeam = teams.find((t) => t.rosterId === meRosterId)
+  const myTeam = undrafted ? undefined : teams.find((t) => t.rosterId === meRosterId)
   const pickups = shared?.rosterId === meRosterId ? shared.list : null
 
   if (error)
