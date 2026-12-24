@@ -33,9 +33,11 @@ Deploys to Vercel as-is (pushes to `main` deploy automatically): `api/*.ts` are 
 ## Links, and which team is yours
 
 - **The address** carries the league, the tab, the trade and the projections, so a refresh or a shared link lands in the same place (`src/lib/links.ts`). Weeks already played are left out. A failed load leaves the address alone and offers Retry.
-- **Your team** comes from your Sleeper username, or from your answer to "Which team is yours?", remembered per league on the device. A link never decides it: a trade sent to you opens with you on the left. A link's projections aren't saved over your own choice.
-- **Start-up** without a league in the address opens the last league you had a team in. Switch goes back to the picker.
+- **Your team** comes from the Sleeper username you signed in with, or from your answer to "Which team is yours?", remembered per league on the device. A link never decides it: a trade sent to you opens with you on the left. A link's projections aren't saved over your own choice.
+- **Start-up** without a league in the address opens the last league you had a team in. The league's name in the header switches leagues (staying on the same tab) and signs out.
 - **Back** closes an open player card or dialog first (`src/lib/backCloses.ts`), then returns to the previous tab.
+- **Signing in** (`src/lib/account.ts`) is a Sleeper username, no password. It stays on the device until you sign out, or lasts one visit if "Keep me signed in" is unticked. Signing out also forgets the last league and your answers to "Which team is yours?".
+- **First time**: signing in with one league opens it; the first league opened (or the demo) starts the tour (`src/lib/tour.ts`), which lights up parts marked `data-tour`. The ? in the header has the tour again and explains every page and term (`src/components/Guide.tsx`).
 
 ## Live
 

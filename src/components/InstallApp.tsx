@@ -102,7 +102,7 @@ const STEPS: Record<Platform, { label: string; steps: ReactNode[] }> = {
         Scroll down and tap <b>Add to Home Screen</b> <PlusSquare />.
       </>,
       <>
-        Tap <b>Add</b>. Lineup Lab opens full-screen from your home screen, like any other app.
+        Tap <b>Add</b>. Lineup Lab opens full-screen from your home screen, like any other app. Sign in there once and it remembers you.
       </>,
     ],
   },

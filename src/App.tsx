@@ -3,7 +3,9 @@ import { LogoMark, Wordmark } from './components/LogoMark'
 import { UpdateNote } from './components/UpdateNote'
 import { TabBar, type Tab } from './components/TabBar'
 import { InstallButton, InstallSheet, useInstall } from './components/InstallApp'
+import { Guide } from './components/Guide'
 import { Lab, type LabState } from './components/Lab'
+import { LeagueSheet } from './components/LeagueSheet'
 import { Matchup } from './components/Matchup'
 import { MyTeam } from './components/MyTeam'
 import { NotStarted } from './components/NotStarted'
@@ -11,17 +13,21 @@ import { Players } from './components/Players'
 import { Rankings } from './components/Rankings'
 import { SeasonOver } from './components/SeasonOver'
 import { Setup } from './components/Setup'
+import { SignIn } from './components/SignIn'
+import { Tour } from './components/Tour'
 import { TradeHistory } from './components/TradeHistory'
 import { WhichTeam } from './components/WhichTeam'
 import { Dots, solid, Spinner, TeamAvatar } from './components/ui'
+import { forgetAccount, lastLeague, leaguesOf, readAccount, rememberLeague, saveAccount, updateAccount, type Account } from './lib/account'
 import { asReplayed, buildDemo, DEMO_ID } from './lib/demo'
 import { labFromLink, plainError } from './lib/links'
 import { gameLabel, useLive, type LiveWeek } from './lib/live'
 import { withLineups } from './lib/liveMatchup'
 import type { SharedPickups } from './lib/trade'
-import { buildTeams, getLeague, getLeagueUsers, getMatchupRows, getPlayers, getRosters, getState, getWeekProjections, leagueAvatar, NoProjections, olderPlayers, preloadAdvice, scoringLabel, startsDefenders } from './lib/sleeper'
+import { buildTeams, getLeague, getLeagueUsers, getMatchupRows, getPlayers, getRosters, getState, getUser, getWeekProjections, leagueAvatar, NoProjections, olderPlayers, preloadAdvice, scoringLabel, startsDefenders } from './lib/sleeper'
 import { withCurrentInjuries } from './lib/reports'
 import type { ProjectionMode } from './lib/scoring'
+import { markTourSeen, tourSeen } from './lib/tour'
 import { onTabChange, VERSION } from './lib/update'
 import { beforeSeason, choppedWeek, finalWeek, isChopped, playoffWeeks, seasonOver, undrafted, weekFor } from './lib/season'
 import type { League, LeagueUser, MatchupRow, NflState, Player, Team } from './lib/types'
@@ -52,8 +58,6 @@ const VIEWS: Tab<View>[] = [
 
 /** Lineup Lab projections unless Sleeper's were chosen. (A new key: the old one recorded Sleeper as everyone's default.) */
 const MODE_KEY = 'projMode:v2'
-/** Opened on start-up when the address has no league: the installed app always starts at "/". */
-const LAST_KEY = 'lastLeague'
 /** Your answer to "Which team is yours?" in a league. */
 const mineKey = (leagueId: string) => `myTeam:${leagueId}`
 
@@ -85,12 +89,15 @@ export default function App() {
     (next: SharedPickups) => setMyPickups((cur) => (cur && JSON.stringify(cur) === JSON.stringify(next) ? cur : next)),
     [],
   )
+  /** Your Sleeper profile, once you've signed in. */
+  const [account, setAccount] = useState(readAccount)
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const [loading, setLoading] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   // `pick` marks the address "/" as the picker you asked for, so a refresh there stays there.
-  const [leagueParam, setLeagueParam] = useState(() => readParams().league ?? (history.state?.pick ? null : safeGet(LAST_KEY)))
-  const [showInstall, setShowInstall] = useState(false)
+  const [leagueParam, setLeagueParam] = useState(() => readParams().league ?? (history.state?.pick ? null : lastLeague()))
+  const [sheet, setSheet] = useState<'install' | 'leagues' | 'guide' | 'tour' | null>(null)
+  const closeSheet = () => setSheet(null)
   const [view, setView] = useState<View>(() => readParams().view)
   const [visited, setVisited] = useState<Set<View>>(() => new Set<View>([readParams().view]))
   const [mode, setMode] = useState<ProjectionMode>('lab')
@@ -115,8 +122,7 @@ export default function App() {
 
   // Only the newest open counts: Back or Switch can leave one still loading.
   const opening = useRef(0)
-  /** From the picker, for when storage is blocked and it couldn't be saved. */
-  const pickedUser = useRef<string | null>(null)
+  const accountId = account?.id ?? null
   const open = useCallback(
     async (leagueId: string) => {
       if (!state) return
@@ -125,7 +131,6 @@ export default function App() {
       setError(null)
       try {
         const params = readParams()
-        const knownUser = pickedUser.current ?? safeGet('sleeper:userId')
         // The reports are worth a short wait, not a long one: the first beat below picks up a slow answer.
         const withReports = (all: Map<string, Player>) =>
           Promise.race([
@@ -137,7 +142,7 @@ export default function App() {
           leagueId === DEMO_ID
             ? buildDemo(state.season, state.season_type === 'regular' ? weekFor(state, state.season) : null)
             : Promise.all([getLeague(leagueId), getRosters(leagueId), getLeagueUsers(leagueId)]).then(
-                ([league, rosters, users]) => ({ league, rosters, users, meId: knownUser }),
+                ([league, rosters, users]) => ({ league, rosters, users, meId: accountId }),
               ),
           (older ? Promise.resolve(older) : getPlayers()).then(withReports),
         ])
@@ -185,12 +190,47 @@ export default function App() {
         if (turn === opening.current) setLoading(null)
       }
     },
-    [state],
+    [state, accountId],
   )
 
   useEffect(() => {
     if (state && leagueParam && !loaded && !error) void open(leagueParam)
   }, [state, open, leagueParam, loaded, error])
+
+  // ── your leagues ──────────────────────────────────────────────────────────
+  const [mine, setMine] = useState<{ of: string; list: League[] } | null>(null)
+  const [mineError, setMineError] = useState<string | null>(null)
+  const [mineTurn, setMineTurn] = useState(0)
+  const leagues = mine && mine.of === accountId ? mine.list : null
+  useEffect(() => {
+    if (!state || !accountId) return
+    let on = true
+    setMineError(null)
+    leaguesOf(accountId, state).then(
+      (list) => on && setMine((cur) => (cur?.of === accountId && JSON.stringify(cur.list) === JSON.stringify(list) ? cur : { of: accountId, list })),
+      (e) => on && setMineError(plainError(e)),
+    )
+    return () => {
+      on = false
+    }
+  }, [state, accountId, mineTurn])
+  const refreshLeagues = () => setMineTurn((t) => t + 1)
+  const recheckLeagues = useCallback(() => recheckState().then(() => setMineTurn((t) => t + 1)), [recheckState])
+
+  // The name or picture may have changed in Sleeper since you signed in.
+  useEffect(() => {
+    if (!accountId) return
+    getUser(accountId).then(
+      (u) =>
+        setAccount((cur) => {
+          if (!cur || cur.id !== u.user_id || (cur.name === u.display_name && cur.avatar === u.avatar)) return cur
+          const next: Account = { ...cur, name: u.display_name || cur.name, avatar: u.avatar }
+          updateAccount(next)
+          return next
+        }),
+      () => undefined,
+    )
+  }, [accountId])
 
   const retry = () => {
     setError(null)
@@ -415,12 +455,33 @@ export default function App() {
     history.pushState({ pick: true }, '', location.pathname)
     goTo(null)
   }
-  const pick = (leagueId: string, userId: string | null) => {
-    pickedUser.current = userId ?? pickedUser.current
+  const pick = (leagueId: string, v: View = 'team') => {
     // Opened from the picker, a league that isn't yours asks again, in case the last answer was wrong.
     safeSet(mineKey(leagueId), null)
-    history.pushState(null, '', `${location.pathname}?league=${leagueId}`)
-    goTo(leagueId)
+    history.pushState(null, '', `${location.pathname}?league=${leagueId}${v === 'team' ? '' : `&view=${v}`}`)
+    goTo(leagueId, v)
+  }
+  /** Signing in with one league goes straight into it. */
+  const justSignedIn = useRef(false)
+  const signIn = (a: Account, keep: boolean) => {
+    saveAccount(a, keep)
+    justSignedIn.current = true
+    setAccount(a)
+    window.scrollTo(0, 0)
+  }
+  useEffect(() => {
+    if (!leagues || !justSignedIn.current) return
+    justSignedIn.current = false
+    if (!leagueParam && leagues.length === 1) pick(leagues[0].league_id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leagues])
+  const signOut = () => {
+    forgetAccount()
+    setAccount(null)
+    setMine(null)
+    setSheet(null)
+    leave()
+    window.scrollTo(0, 0)
   }
 
   const onPop = useRef(() => {})
@@ -455,6 +516,20 @@ export default function App() {
     safeSet(MODE_KEY, m)
   }
 
+  // The first league you open comes with a look around. Not when a link brought you to a trade, or to someone else's league.
+  const canTour = !!loaded && loaded.mine !== null && !over && !out && !waiting
+  const demo = loaded?.league.league_id === DEMO_ID
+  useEffect(() => {
+    if (!canTour || !(account || demo) || tourSeen() || labState.current?.send.length || labState.current?.receive.length) return
+    setSheet((cur) => cur ?? 'tour')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canTour, leagueId])
+  const endTour = () => {
+    markTourSeen()
+    setSheet(null)
+    window.scrollTo(0, 0)
+  }
+
   return (
     <div className="min-h-screen">
       <header className="safe-top sticky top-0 z-20 border-b border-line bg-bg/85 backdrop-blur">
@@ -464,35 +539,48 @@ export default function App() {
             <Wordmark className={`h-[18px] w-auto ${loaded ? 'hidden sm:block' : ''}`} />
           </button>
           {!install.installed && (
-            <div className={loaded ? 'order-last hidden sm:block' : 'ml-auto'}>
-              <InstallButton onClick={() => setShowInstall(true)} />
+            <div className={loaded ? 'order-last hidden sm:block' : account ? 'ml-auto hidden sm:block' : 'ml-auto'}>
+              <InstallButton onClick={() => setSheet('install')} />
             </div>
           )}
           {loaded && (
-            <div className="ml-auto flex min-w-0 items-center gap-2.5">
-              <TeamAvatar url={leagueAvatar(loaded.league.avatar)} name={loaded.league.name} size={28} />
-              <div className="min-w-0 leading-tight">
-                <h1 className="break-words font-sans text-[13px] font-semibold">{loaded.league.name}</h1>
+            <button
+              type="button"
+              data-tour="league"
+              onClick={() => setSheet('leagues')}
+              aria-haspopup="dialog"
+              className="ml-auto flex min-h-11 min-w-0 items-center gap-2.5 rounded-2xl bg-panel-2 py-1.5 pr-3 pl-2 text-left transition hover:bg-panel-3"
+            >
+              <TeamAvatar key={loaded.league.league_id} url={leagueAvatar(loaded.league.avatar)} name={loaded.league.name} size={28} />
+              <span className="min-w-0 leading-tight">
+                <span className="block break-words text-[13px] font-semibold">{loaded.league.name}</span>
                 <Dots className="text-[11px] text-muted">
                   {chopped && !over ? `${stillIn.length} of ${loaded.teams.length} teams left` : <span className="max-sm:hidden">{loaded.teams.length} teams</span>}
                   {scoringLabel(loaded.league.scoring_settings)}
                   {over ? `${loaded.league.season}, finished` : waiting ? `${loaded.league.season}, not started` : loaded.league.replay ? `Week ${loaded.currentWeek} of ${loaded.league.season}, replayed` : `Week ${loaded.currentWeek}`}
                   <LiveNote live={live} />
                 </Dots>
-              </div>
-              <button
-                type="button"
-                onClick={leave}
-                className="ml-1 shrink-0 rounded-full bg-panel-3 px-3 py-2.5 text-[12px] font-medium text-muted hover:text-ink"
-              >
-                Switch
-              </button>
-            </div>
+              </span>
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="Switch leagues" className="shrink-0 text-muted">
+                <path d="M2.5 4.5L6 8l3.5-3.5" />
+              </svg>
+            </button>
+          )}
+          {(loaded || account) && (
+            <button
+              type="button"
+              onClick={() => setSheet('guide')}
+              aria-label="How it works"
+              className={`flex size-10 shrink-0 items-center justify-center rounded-full bg-panel-2 text-[15px] font-bold text-muted transition hover:bg-panel-3 hover:text-ink ${loaded ? '' : install.installed ? 'ml-auto' : 'max-sm:ml-auto'}`}
+            >
+              ?
+            </button>
           )}
         </div>
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pt-5 pb-16">
+        {loaded && <h1 className="sr-only">{loaded.league.name}</h1>}
         {error && (
           <div role="alert" className="mb-4 flex flex-wrap items-center gap-2 rounded-xl bg-down/10 px-4 py-3 text-[13px] text-down ring-1 ring-down/30">
             <span className="mr-auto">{error}</span>
@@ -525,8 +613,8 @@ export default function App() {
                 players={loaded.players}
                 meRosterId={loaded.mine}
                 over={over}
-                userId={pickedUser.current ?? safeGet('sleeper:userId')}
-                onRenewal={(id) => pick(id, null)}
+                userId={accountId}
+                onRenewal={(id) => pick(id)}
                 view={view}
                 refresh={refresh}
               />
@@ -648,20 +736,71 @@ export default function App() {
             )}
           </>
         ) : (
-          <Setup state={state} onRecheck={recheckState} mode={safeGet(MODE_KEY) === 'sleeper' ? 'sleeper' : 'lab'} onPick={pick} onInstall={install.installed ? undefined : () => setShowInstall(true)} />
+          account ? (
+            <Setup
+              key={account.id}
+              state={state}
+              account={account}
+              leagues={leagues}
+              error={mineError}
+              onRetry={refreshLeagues}
+              onRecheck={recheckLeagues}
+              mode={safeGet(MODE_KEY) === 'sleeper' ? 'sleeper' : 'lab'}
+              onPick={(id) => pick(id)}
+              onSignOut={signOut}
+              onInstall={install.installed ? undefined : () => setSheet('install')}
+            />
+          ) : (
+            <SignIn onSignIn={signIn} onLeague={(id) => pick(id)} onDemo={() => pick(DEMO_ID)} onGuide={() => setSheet('guide')} />
+          )
         )}
       </main>
 
       <footer className={`mx-auto max-w-6xl px-4 ${loaded && loaded.mine !== null ? 'pb-[calc(env(safe-area-inset-bottom)+6.5rem)] sm:pb-10' : 'pb-[calc(env(safe-area-inset-bottom)+2.5rem)]'} text-[11px] leading-relaxed text-faint`}>
         {!over && !standIn && <>Scored with your league's exact settings.</>} Not affiliated with Sleeper. {VERSION && <span className="whitespace-nowrap">{VERSION}</span>}
         {loaded && !install.installed && (
-          <button type="button" onClick={() => setShowInstall(true)} className="mt-1.5 block py-2.5 text-[12px] font-semibold text-brand sm:hidden">
+          <button type="button" onClick={() => setSheet('install')} className="mt-1.5 block py-2.5 text-[12px] font-semibold text-brand sm:hidden">
             Get the app
           </button>
         )}
       </footer>
       <UpdateNote />
-      {showInstall && <InstallSheet onClose={() => setShowInstall(false)} />}
+      {sheet === 'install' && <InstallSheet onClose={closeSheet} />}
+      {sheet === 'guide' && <Guide onClose={closeSheet} onTour={canTour ? () => setSheet('tour') : undefined} />}
+      {sheet === 'leagues' && loaded && (
+        <LeagueSheet
+          account={account}
+          current={loaded.league}
+          leagues={leagues}
+          error={mineError}
+          onRetry={refreshLeagues}
+          onPick={(id) => {
+            closeSheet()
+            pick(id, view)
+          }}
+          onHome={() => {
+            closeSheet()
+            leave()
+          }}
+          onSignOut={signOut}
+          onClose={closeSheet}
+        />
+      )}
+      {sheet === 'tour' && loaded && (
+        <Tour
+          league={{ name: loaded.league.name, chopped, bestBall: loaded.league.settings.best_ball === 1 }}
+          onView={turnTo}
+          onInstall={
+            install.installed
+              ? undefined
+              : () => {
+                  markTourSeen()
+                  setSheet('install')
+                }
+          }
+          onClose={endTour}
+        />
+      )}
     </div>
   )
 }
@@ -703,8 +842,6 @@ function safeSet(key: string, value: string | null) {
     /* non-essential */
   }
 }
-
-const rememberLeague = (leagueId: string) => leagueId !== DEMO_ID && safeSet(LAST_KEY, leagueId)
 
 function Logo() {
   return <LogoMark size={34} />

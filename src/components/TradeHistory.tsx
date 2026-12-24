@@ -411,7 +411,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
   const turnaround = cards.find((c) => c.id === 'flip')?.lead
 
   return (
-    <div className="space-y-5">
+    <div data-tour="history" className="space-y-5">
       <div>
         <h2 className="text-xl font-bold">Trade history</h2>
         <p className="mt-0.5 text-[12.5px] leading-relaxed text-muted">
