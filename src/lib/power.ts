@@ -18,6 +18,7 @@
 //   - the spread of results around a projection grows with it (WR: sd 5 at 5 pts, 9 at 16)
 
 import { IR_WEEKLY, stepAvailability } from './availability'
+import { titleGames } from './bracket'
 import { optimizeLineup, SLOT_ELIGIBILITY } from './lineup'
 import type { PointsFn } from './scoring'
 import type { BracketMatch, Team } from './types'
@@ -393,7 +394,7 @@ export function powerRankings(input: PowerInput): PowerResult {
   const weeklySq = teams.map(() => new Array<number>(W).fill(0))
   const pfSum = new Array<number>(T).fill(0)
   const placeCount = teams.map(() => new Array<number>(T).fill(0))
-  const titlePath = liveB ? liveB.matches.filter((m) => !m.p || m.p === 1).sort((a, b) => a.r - b.r || a.m - b.m) : []
+  const titlePath = liveB ? titleGames(liveB.matches).sort((a, b) => a.r - b.r || a.m - b.m) : []
   const roundCount = liveB ? Math.max(1, ...titlePath.map((m) => m.r)) : Math.round(Math.log2(size))
   const roundWeekIdx = (r: number) => (input.playoffRounds[r - 1] ?? []).map((w) => weeks.indexOf(w)).filter((i) => i >= 0)
   const pairCounts = new Map<number, Record<string, [number, number]>>()

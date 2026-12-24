@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
-import { describeStatus, matchName, playoffSeeds, roundOfWeek, seasonStatus, sidesOf, standingOrder, titleRounds, TONE_CLASS, type SeasonStatus } from '../lib/bracket'
+import { describeStatus, matchName, playoffSeeds, roundOfWeek, seasonStatus, sidesOf, standingOrder, TONE_CLASS, type SeasonStatus } from '../lib/bracket'
 import { starterSlots } from '../lib/lineup'
 import { liveLine, liveTotal, liveWinChance, roundExtra, withRound, type LiveLine, type LiveTotal, type RoundExtra } from '../lib/liveMatchup'
 import { playoffRounds } from '../lib/power'
@@ -30,6 +30,7 @@ interface Props {
   refresh?: number
 }
 
+const isTitle = (label: string) => label !== 'Consolation' && !label.includes('place')
 const pairKey = (p: [number, number]) => [...p].sort((a, b) => a - b).join('-')
 
 interface Side {
@@ -81,11 +82,10 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
   const labelOf = useCallback(
     (p: [number, number]) => {
       if (!brackets || round === 0) return `Week ${currentWeek}`
-      const total = titleRounds(brackets.winners)
       for (const [list, kind] of [[brackets.winners, 'winners'], [brackets.losers, 'losers']] as const) {
         const byM = new Map(list.map((m) => [m.m, m]))
         const m = list.find((x) => x.r === round && pairKey(sidesOf(x, byM) as [number, number]) === pairKey(p))
-        if (m) return matchName(m, total, kind)
+        if (m) return matchName(m, brackets.winners, kind)
       }
       return `Week ${currentWeek}`
     },
@@ -96,7 +96,7 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
   const pairings = useMemo(() => {
     const rank = (p: [number, number]) => {
       const label = labelOf(p)
-      return p.includes(meRosterId) ? 0 : label === 'Consolation' ? 3 : label.includes('place') ? 2 : 1
+      return p.includes(meRosterId) ? 0 : label === 'Consolation' ? 3 : !isTitle(label) ? 2 : 1
     }
     return [...rawPairings].sort((a, b) => rank(a) - rank(b))
   }, [rawPairings, labelOf, meRosterId])
@@ -115,7 +115,7 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
       const hit = sides && pairings.find((p) => pairKey(p) === pairKey(sides as [number, number]))
       if (hit) return hit
     }
-    const title = brackets && pairings.find((p) => labelOf(p) !== 'Consolation' && !labelOf(p).includes('place'))
+    const title = brackets && pairings.find((p) => isTitle(labelOf(p)))
     return title || pairings[0]
   }, [pairings, pick, meRosterId, status, brackets, labelOf])
 

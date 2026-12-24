@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aliveTeams, describeStatus, inPlayoffs, playoffSeeds, roundOfWeek, seasonStatus, standingOrder, stillAlive, survivalWeights, type Brackets } from './bracket'
+import { aliveTeams, describeStatus, inPlayoffs, matchName, playoffSeeds, roundOfWeek, seasonStatus, standingOrder, stillAlive, survivalWeights, titleGames, type Brackets } from './bracket'
 import { inGameFactor, liveLine, liveTotal, liveWinChance, roundExtra, withRound } from './liveMatchup'
 import { mergePower, powerRankings, projectLiveBracket, type PowerInput } from './power'
 import type { BracketMatch, Team } from './types'
@@ -80,6 +80,43 @@ describe('still alive filter', () => {
 
   it('is offered only while the playoffs are on', () => {
     expect([14, 15, 17, 18].map((w) => inPlayoffs(settings, w))).toEqual([false, true, true, false])
+  })
+})
+
+describe('a 7-team bracket, where two beaten teams meet on the way to fifth place', () => {
+  // As Sleeper sends it in the semifinal week of a league that reseeds: the semifinals have lost their feeding links.
+  const semis: BracketMatch[] = [
+    { m: 1, r: 1, w: 8, l: 3, t1: 3, t2: 8 },
+    { m: 2, r: 1, w: 1, l: 7, t1: 7, t2: 1 },
+    { m: 3, r: 1, w: 5, l: 4, t1: 5, t2: 4 },
+    { m: 4, r: 2, w: null, l: null, t1: 9, t2: 1 },
+    { m: 5, r: 2, w: null, l: null, t1: 5, t2: 8 },
+    { m: 6, r: 2, w: null, l: null, t1: 3, t2: 4 },
+    { m: 7, p: 1, r: 3, w: null, l: null, t1: null, t2: null, t1_from: { w: 4 }, t2_from: { w: 5 } },
+    { m: 8, p: 3, r: 3, w: null, l: null, t1: null, t2: null, t1_from: { l: 4 }, t2_from: { l: 5 } },
+    { m: 9, p: 5, r: 3, w: null, l: null, t1: 7, t2: null, t2_from: { w: 6 } },
+  ]
+  const s7 = { ...settings, playoff_teams: 7 }
+  const b: Brackets = { winners: semis, losers: [] }
+  const path = (list: BracketMatch[]) => titleGames(list).map((m) => m.m)
+
+  it('leaves that game off the title path, before and after the teams are known', () => {
+    expect(path(semis)).toEqual([1, 2, 3, 4, 5, 7])
+    // The final week: every link gone, only who has lost tells.
+    expect(path(semis.map((m) => ({ ...m, t1_from: null, t2_from: null })))).toEqual([1, 2, 3, 4, 5, 7])
+    // Week one of the playoffs: nobody has lost yet, only the links tell.
+    const drawn = semis.map((m) => (m.r === 1 ? { ...m, w: null, l: null } : { ...m, t1: null, t2: null }))
+    expect(path(drawn.map((m) => (m.m === 6 ? { ...m, t1_from: { l: 1 }, t2_from: { l: 3 } } : m)))).toEqual([1, 2, 3, 4, 5, 7])
+    expect(path(winners)).toEqual([1, 2, 3, 4, 6])
+  })
+
+  it('calls its teams eliminated and gives their later weeks no weight', () => {
+    const out = seasonStatus(3, b, s7, 16)
+    expect(out).toMatchObject({ kind: 'game', title: false, label: '5th place semifinal', opponent: 4 })
+    expect(stillAlive(3, out, b)).toBe(false)
+    expect(Object.fromEntries(survivalWeights({ weeks: [16, 17], settings: s7, currentWeek: 16, status: out, currentWin: 0.5, futureWin: () => 0.5 }))).toEqual({ 16: 1, 17: 0 })
+    expect(seasonStatus(9, b, s7, 16)).toMatchObject({ title: true, label: 'Semifinal', opponent: 1 })
+    expect(matchName(semis[8], semis)).toBe('5th place game')
   })
 })
 
