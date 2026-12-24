@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest'
 import type { LiveGame } from '../../shared/live'
 import { lineupAt } from './lineup'
 import { buildLive, gameLabel, nextPoll } from './live'
+import { bestNote, clocksFrom, gameFor, lastPlayers, withLineups } from './liveMatchup'
 import { powerRankings, type PowerInput } from './power'
 import { makeScorer, weekLock, withLive } from './scoring'
-import type { Player, PlayerProjections, Team } from './types'
+import type { League, MatchupRow, Player, PlayerProjections, Team } from './types'
 
 const WEEK = 12
 const SCORING = { rec: 1, rec_yd: 0.1, rush_yd: 0.1, pass_yd: 0.04, pts_allow_0: 10, pts_allow_14_20: 1 }
@@ -109,6 +110,19 @@ describe('lineup locks', () => {
     expect(lu.bench).toContain('benchDone')
   })
 
+  it("locks the lineup set for the week, where Sleeper's roster still has last week's", () => {
+    const stale = team(['benchDone', 'bye'], ['done', 'benchDone', 'later', 'bye'])
+    const locked = (rows: MatchupRow[]) => {
+      const [t] = withLineups([stale], rows)
+      return lineupAt(t.active, WEEK, ctx(t, ['WR', 'WR'])).slots.map((s) => s.playerId)
+    }
+    const row = (starters: string[] | null) => ({ roster_id: 1, matchup_id: 1, points: 0, starters }) as MatchupRow
+    expect(locked([row(['done', 'later'])])).toEqual(['done', 'later'])
+    expect(locked([row(['0', '0'])])).toEqual(['benchDone', 'later'])
+    expect(locked([row(null)])).toEqual(['benchDone', 'later'])
+    expect(locked([])).toEqual(['benchDone', 'later'])
+  })
+
   it("can't start a bench player whose game is over, however he did", () => {
     const t = team(['later', '0'], ['later', 'done'])
     const lu = lineupAt(t.active, WEEK, ctx(t, ['WR', 'WR']))
@@ -134,6 +148,86 @@ describe('lineup locks', () => {
     expect(lineupAt(t.active, WEEK + 1, ctx(t, ['WR', 'WR'])).total).toBe(20)
     const bestBall = { slots: ['WR', 'WR'], points: scorer.points, positionsOf, lock: weekLock(scorer, t, true) }
     expect(lineupAt(t.active, WEEK, bestBall).total).toBeCloseTo(32.2)
+  })
+})
+
+describe('the week\'s game, as My team and Matchup both show it', () => {
+  const team = (rosterId: number, active: string[]): Team => ({
+    rosterId, name: `T${rosterId}`, ownerName: 'o', avatarUrl: null, ownerIds: [], active, reserve: [], taxi: [], starters: [],
+    record: { wins: 0, losses: 0, ties: 0, pf: 0 },
+  })
+  const row = (roster_id: number, starters: string[], players: string[], players_points: Record<string, number> = {}): MatchupRow =>
+    ({ roster_id, matchup_id: 1, starters, players, players_points, points: 0 })
+  const play = (rows: [MatchupRow, MatchupRow], settings: Record<string, number> = {}) =>
+    gameFor([team(1, rows[0].players!), team(2, rows[1].players!)], {
+      league: { roster_positions: ['WR', 'BN'], settings } as unknown as League,
+      players: PLAYERS, week: WEEK, board: { scorer, projections }, rows, games: clocksFrom(live), roundWeeks: [WEEK], earlier: new Map(), factorOf: () => 1,
+    })
+
+  it('goes by the lineups as set, and says what it would be if both set their best', () => {
+    // Team 2 has a man on bye in its one spot, with a better one on the bench.
+    const g = play([row(1, ['later'], ['later']), row(2, ['bye'], ['bye', 'later2'])])
+    expect(g.sides.map((s) => s.total.live)).toEqual([10, 0])
+    expect(g.win).toBeGreaterThan(0.75)
+    expect(g.bestWin).toBeCloseTo(0.5)
+    expect(bestNote(g)).toBe('50% if both set their best')
+    expect(g.over).toBe(false)
+  })
+
+  it("keeps quiet about the best lineups when they're the ones set", () => {
+    expect(bestNote(play([row(1, ['later'], ['later']), row(2, ['later2'], ['bye', 'later2'])]))).toBeNull()
+  })
+
+  it('counts a healthy player on IR in the best lineup, not in the one set', () => {
+    const rows: [MatchupRow, MatchupRow] = [row(1, ['bye'], ['bye', 'later']), row(2, ['later2'], ['later2'])]
+    const mine = { ...team(1, ['bye']), reserve: ['later'] }
+    const g = gameFor([mine, team(2, ['later2'])], {
+      league: { roster_positions: ['WR', 'BN', 'IR'], settings: {} } as unknown as League,
+      players: PLAYERS, week: WEEK, board: { scorer, projections }, rows, games: clocksFrom(live), roundWeeks: [WEEK], earlier: new Map(), factorOf: () => 1,
+    })
+    expect(g.win).toBeLessThan(0.25)
+    expect(g.bestWin).toBeCloseTo(0.5)
+  })
+
+  it('is over once everyone in both lineups has played, whoever sat', () => {
+    const g = play([row(1, ['done'], ['done', 'later'], { done: 22.2 }), row(2, ['benchDone'], ['benchDone'], { benchDone: 3.1 })])
+    expect(g).toMatchObject({ over: true, win: 1 })
+    expect(g.sides.map((s) => s.total.actual)).toEqual([22.2, 3.1])
+  })
+
+  it('takes the best lineup in best ball, whatever Sleeper lists', () => {
+    const rows: [MatchupRow, MatchupRow] = [
+      { ...row(1, ['0'], ['done', 'later'], { done: 22.2 }), points: 22.2 },
+      { ...row(2, ['bye'], ['bye', 'later2']), points: 0 },
+    ]
+    const g = play(rows, { best_ball: 1 })
+    expect(g.sides.map((s) => s.starters.map((x) => x.line?.id))).toEqual([['done'], ['later2']])
+    expect(g.sides.map((s) => s.total.actual)).toEqual([22.2, 0])
+    // His lineup is final for now, but the man on the bench could still beat it.
+    expect(g.sides[0].total.yetToPlay).toBe(1)
+    expect(g.over).toBe(false)
+    expect(bestNote(g)).toBeNull()
+  })
+})
+
+describe('when it comes down to the last player', () => {
+  const g = (left: [string[], string[]], actual: [number, number], projected = 0) =>
+    ({
+      over: false,
+      sides: left.map((ids, i) => ({
+        starters: ids.map((id) => ({ slot: 'WR', line: { id, proj: 10, remaining: 1 } })),
+        total: { actual: actual[i] },
+        extra: projected ? { banked: 0, projected, variance: 1 } : undefined,
+      })),
+    }) as unknown as Parameters<typeof lastPlayers>[0]
+
+  it('names him and the gap, and only then', () => {
+    expect(lastPlayers(g([['a'], []], [90.1, 102.46]), false)).toEqual({ left: ['a', null], lead: -12.36 })
+    expect(lastPlayers(g([['a'], ['b']], [90, 80]), false)).toEqual({ left: ['a', 'b'], lead: 10 })
+    expect(lastPlayers(g([['a', 'c'], ['b']], [90, 80]), false)).toBeNull()
+    expect(lastPlayers(g([[], []], [90, 80]), false)).toBeNull()
+    expect(lastPlayers(g([['a'], []], [90, 80], 100), false)).toBeNull()
+    expect(lastPlayers(g([['a'], []], [90, 80]), true)).toBeNull()
   })
 })
 

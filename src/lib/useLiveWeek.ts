@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { roundOfWeek, type Brackets } from './bracket'
 import type { LiveWeek } from './live'
 import { clocksFrom, getGameClocks, inGameFactor, type GameClock } from './liveMatchup'
 import { playoffRounds } from './power'
-import { getBrackets, getMatchupRows, getPlayerNews } from './sleeper'
+import { carryPairs, getBrackets, getMatchupRows, getPlayerNews } from './sleeper'
 import type { League, MatchupRow } from './types'
 
-const REFRESH_MS = 60_000
+const MINUTE = 60_000
+/** A copy this fresh isn't fetched again just because the tab came back to the front. */
+const FRESH = 10_000
+
 
 export interface LiveMatchups {
   /** This week's matchup rows: pairings, lineups as set right now, points so far. Null until loaded. */
@@ -27,11 +30,51 @@ export interface LiveMatchups {
   refresh: () => void
 }
 
+/** The playoff round's weeks when it runs two weeks, else just this one. */
+export const roundWeeksOf = (settings: League['settings'], week: number) => {
+  const round = roundOfWeek(settings, week)
+  return round > 0 ? (playoffRounds(settings)[round - 1] ?? [week]) : [week]
+}
+
+/** Points by roster over a round's earlier week(s). */
+export function pointsSoFar(weeks: MatchupRow[][]): Map<number, number> {
+  const sum = new Map<number, number>()
+  for (const wk of weeks) for (const row of wk) sum.set(row.roster_id, (sum.get(row.roster_id) ?? 0) + (row.points ?? 0))
+  return sum
+}
+
+/** What in-game news leaves of the projection for the focus teams' starters, for those it takes from (see `factorOf`). */
+export async function hurtInGame(
+  rows: MatchupRow[], focus: number[], games: Map<string, GameClock>, teamOf: (id: string) => string | null | undefined,
+): Promise<Map<string, number>> {
+  // Only starters whose own game is on: news since its kickoff is about this game. A defense (its id is the team's) can't be hurt.
+  const ids = rows
+    .filter((r) => focus.includes(r.roster_id))
+    .flatMap((r) => (r.starters ?? []).filter((id) => id && id !== '0' && id !== teamOf(id) && games.get(teamOf(id) ?? '')?.state === 'in'))
+  const all = await Promise.all(
+    ids.map((id) =>
+      getPlayerNews(id, 2 * 60_000).then(
+        (news) => [id, news] as const,
+        () => [id, []] as const,
+      ),
+    ),
+  )
+  const out = new Map<string, number>()
+  for (const [id, news] of all) {
+    const f = inGameFactor(news, games.get(teamOf(id) ?? '')!.kickoff)
+    if (f < 1) out.set(id, f)
+  }
+  return out
+}
+
 /**
  * Everything live about the week, shared by My team and Matchup: Sleeper's matchup rows,
  * the game clocks, the playoff brackets, the earlier week of a two-week round, and news
- * from games in progress for the starters of the focus teams. While `active` and a game is
- * on, it refreshes every minute.
+ * from games in progress for the starters of the focus teams. While `active` it's fetched
+ * every minute with a game on and every five otherwise (a lineup can still change), when the
+ * tab comes to the front, when a game starts or ends, and once more a minute after one ends,
+ * since Sleeper's rows trail the scoreboard. A failed fetch keeps the last good copy and
+ * sets `error`.
  */
 export function useLiveWeek(
   league: League,
@@ -43,7 +86,9 @@ export function useLiveWeek(
   /** The app's live week (game clocks, polled every 30 s with a game on), when it covers this week. */
   appLive?: LiveWeek | null,
 ): LiveMatchups {
-  const [rows, setRows] = useState<MatchupRow[] | null>(null)
+  const [got, setGot] = useState<{ week: number; rows: MatchupRow[] } | null>(null)
+  // Another week's copy (the season just rolled over) is no use.
+  const rows = got?.week === week ? got.rows : null
   const [fetched, setGames] = useState<Map<string, GameClock>>(new Map())
   const shared = appLive && appLive.week === week && appLive.season === league.season ? appLive : null
   const games = useMemo(() => (shared ? clocksFrom(shared) : fetched), [shared, fetched])
@@ -53,27 +98,28 @@ export function useLiveWeek(
   const [updated, setUpdated] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
+  const asked = useRef(0)
 
   const round = roundOfWeek(league.settings, week)
-  const roundWeeks = useMemo(() => (round > 0 ? (playoffRounds(league.settings)[round - 1] ?? [week]) : [week]), [league.settings, round, week])
+  const roundWeeks = useMemo(() => roundWeeksOf(league.settings, week), [league.settings, week])
   const before = roundWeeks.filter((w) => w < week)
 
   useEffect(() => {
     let live = true
+    asked.current = Date.now()
     Promise.all([
       getMatchupRows(league.league_id, week),
-      shared ? Promise.resolve(null) : getGameClocks(league.season, week).catch(() => new Map<string, GameClock>()),
+      // A replayed week hasn't kicked off, whatever the scoreboard says.
+      shared || league.replay ? Promise.resolve(null) : getGameClocks(league.season, week).catch(() => new Map<string, GameClock>()),
       round > 0 ? getBrackets(league.league_id).catch(() => null) : Promise.resolve(null),
-      Promise.all(before.map((w) => getMatchupRows(league.league_id, w).catch(() => []))),
+      Promise.all(before.map((w) => getMatchupRows(league.league_id, w))),
     ]).then(
       ([r, g, b, prev]) => {
         if (!live) return
-        setRows(r)
+        setGot({ week, rows: carryPairs(r, prev[prev.length - 1]) })
         if (g) setGames(g)
         if (b) setBrackets(b)
-        const sum = new Map<number, number>()
-        for (const wk of prev) for (const row of wk) sum.set(row.roster_id, (sum.get(row.roster_id) ?? 0) + (row.points ?? 0))
-        setEarlier(sum)
+        setEarlier(pointsSoFar(prev))
         setUpdated(Date.now())
         setError(null)
       },
@@ -84,19 +130,29 @@ export function useLiveWeek(
     }
     // `before` is derived from roundWeeks and week.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [league.league_id, league.season, week, round, roundWeeks, tick, !!shared])
+  }, [league.league_id, league.season, league.replay, week, round, roundWeeks, tick, !!shared])
 
   const anyLive = [...games.values()].some((g) => g.state === 'in')
+  const finals = [...games.values()].filter((g) => g.state === 'post').length
   useEffect(() => {
-    if (!active || !anyLive) return
-    const id = window.setInterval(() => document.visibilityState === 'visible' && setTick((t) => t + 1), REFRESH_MS)
-    const onShow = () => document.visibilityState === 'visible' && setTick((t) => t + 1)
-    document.addEventListener('visibilitychange', onShow)
-    return () => {
-      window.clearInterval(id)
-      document.removeEventListener('visibilitychange', onShow)
+    if (!active) return
+    const pull = () => {
+      if (document.visibilityState === 'visible' && Date.now() - asked.current >= FRESH) setTick((t) => t + 1)
     }
-  }, [active, anyLive])
+    pull()
+    const after = finals ? window.setTimeout(pull, MINUTE) : 0
+    const id = window.setInterval(pull, anyLive ? MINUTE : 5 * MINUTE)
+    document.addEventListener('visibilitychange', pull)
+    window.addEventListener('focus', pull)
+    window.addEventListener('online', pull)
+    return () => {
+      window.clearTimeout(after)
+      window.clearInterval(id)
+      document.removeEventListener('visibilitychange', pull)
+      window.removeEventListener('focus', pull)
+      window.removeEventListener('online', pull)
+    }
+  }, [active, anyLive, finals])
 
   // News from games in progress, for the focus teams' starters: a player hurt mid-game stops being projected.
   const focus = rows ? focusOf(rows) : []
@@ -104,26 +160,7 @@ export function useLiveWeek(
   useEffect(() => {
     if (!rows || !anyLive) return
     let live = true
-    // Only starters whose own game is on: news since its kickoff is about this game.
-    const ids = rows
-      .filter((r) => focus.includes(r.roster_id))
-      .flatMap((r) => (r.starters ?? []).filter((id) => id && id !== '0' && games.get(teamOf(id) ?? '')?.state === 'in'))
-    Promise.all(
-      ids.map((id) =>
-        getPlayerNews(id, 2 * 60_000).then(
-          (news) => [id, news] as const,
-          () => [id, []] as const,
-        ),
-      ),
-    ).then((all) => {
-      if (!live) return
-      const out = new Map<string, number>()
-      for (const [id, news] of all) {
-        const f = inGameFactor(news, games.get(teamOf(id) ?? '')!.kickoff)
-        if (f < 1) out.set(id, f)
-      }
-      setFactors(out)
-    })
+    void hurtInGame(rows, focus, games, teamOf).then((out) => live && setFactors(out))
     return () => {
       live = false
     }

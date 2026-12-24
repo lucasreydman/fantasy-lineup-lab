@@ -1,5 +1,6 @@
 import type { TraderLine } from '../lib/history'
 import type { Team } from '../lib/types'
+import { Fold } from './Fold'
 import { signed, TeamAvatar } from './ui'
 
 /**
@@ -11,7 +12,7 @@ import { signed, TeamAvatar } from './ui'
 
 const COLUMNS = [
   { key: 'thenNet', label: 'Deal', sign: '=', hint: 'won at the table, on the day' },
-  { key: 'read', label: 'Read', sign: '+', hint: 'how the players did since, healthy' },
+  { key: 'read', label: 'Read', sign: '+', hint: 'how the players have done since' },
   { key: 'injury', label: 'Luck', sign: '+', hint: 'injuries after the deal' },
 ] as const
 
@@ -60,7 +61,7 @@ export function TradeMarket({
 }: {
   board: TraderLine[]
   teams: Map<number, Team>
-  meRosterId: number
+  meRosterId: number | null
   /** The manager the trade list is filtered to, if any. */
   active: number | null
   onPick: (rosterId: number | null) => void
@@ -69,13 +70,15 @@ export function TradeMarket({
   const max = Math.max(10, ...board.flatMap((b) => [b.nowNet, b.thenNet, b.read, b.injury].map(Math.abs)))
   const nameOf = (id: number) => teams.get(id)?.name ?? `Team ${id}`
 
+  const mine = board.findIndex((b) => b.rosterId === meRosterId)
+
   return (
-    <section className="rounded-2xl bg-panel p-4 ring-1 ring-line">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 className="text-[15px] font-bold tracking-tight">Who's won the trade market</h3>
-        <span className="text-[11.5px] text-muted">Points above replacement, all of a manager's deals added up</span>
-      </div>
-      <p className="mt-1 text-[12px] leading-relaxed text-muted">
+    <Fold
+      title="Who has gained the most from trades?"
+      note="All of a manager's deals added up, good and bad luck included"
+      answer={board.length > 0 && <>1. {nameOf(board[0].rosterId)}{mine > 0 && <span className="text-teal"> · You're {mine + 1} of {board.length}</span>}</>}
+    >
+      <p className="text-[12px] leading-relaxed text-muted">
         <span className="hidden sm:inline">Bars to the right are points gained, to the left points lost, all on one scale. </span>
         <span className="font-semibold text-ink">Result = Deal + Read + Luck.</span> Tap a manager to see only their trades.
       </p>
@@ -123,7 +126,7 @@ export function TradeMarket({
                 <Bar value={b.nowNet} max={max} strong label="Result" title={`${name}: ${signed(b.nowNet, 1)} across ${b.trades} deals, as things stand`} />
                 <Bar value={b.thenNet} max={max} label="Deal" title={`Deal: ${signed(b.thenNet, 1)} on the day the trades were made`} />
                 <Bar value={b.read} max={max} label="Read" title={`Read: ${signed(b.read, 1)} from how the players have done since, injuries aside`} />
-                <Bar value={b.injury} max={max} luck label="Luck" title={`Luck: ${signed(b.injury, 1)} from players missing games after the deal`} />
+                <Bar value={b.injury} max={max} luck label="Luck" title={`Luck: ${signed(b.injury, 1)} from injuries after the deal`} />
               </button>
             </li>
           )
@@ -138,18 +141,18 @@ export function TradeMarket({
         <div>
           <dt className="inline font-semibold text-ink">Read. </dt>
           <dd className="inline">
-            How the players have done since, when healthy, against what they were dealt for. Buying cheap before a breakout shows
-            here. One good read can be fortune; several in a row isn't.
+            How the players have done since, and are projected to do, injuries aside, against what they were dealt for. Buying cheap before a
+            breakout shows here. One good read can be fortune; several in a row isn't.
           </dd>
         </div>
         <div>
           <dt className="inline font-semibold" style={{ color: 'var(--color-warn)' }}>Luck. </dt>
           <dd className="inline">
-            Injuries: games a traded player missed after the deal, at what he was dealt for. Minus for your own players, plus for
+            Injuries: games a traded player has missed since the deal, and the odds he misses more, at what he was dealt for. Minus for your own players, plus for
             the ones you sent away.
           </dd>
         </div>
       </dl>
-    </section>
+    </Fold>
   )
 }

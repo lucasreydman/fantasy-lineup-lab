@@ -101,7 +101,7 @@ export function makeScorer(
  * were set in. None in best ball, where the best lineup is picked after the fact.
  */
 export function weekLock(scorer: Scorer, team: Team, bestBall = false): WeekLock | null {
-  // No lineup on file (the demo league): there's nothing to lock anyone into.
+  // No lineup on file (Sleeper has none until one is set): there's nothing to lock anyone into.
   if (scorer.liveWeek === null || bestBall || !team.starters?.some((id) => id && id !== '0')) return null
   return { week: scorer.liveWeek, set: team.starters ?? [], started: (id) => (scorer.live(id)?.state ?? 'pre') !== 'pre' }
 }
@@ -109,11 +109,17 @@ export function weekLock(scorer: Scorer, team: Team, bestBall = false): WeekLock
 const r2 = (x: number) => Math.round(x * 100) / 100
 
 /**
+ * A player's finish on pace: his points plus his projection for the share of the game left.
+ * A defense starts with its shutout points and gives them back, so its number leans from
+ * the projection to the scoreboard as the clock runs instead of adding the two.
+ */
+export const onPace = (actual: number, proj: number, left: number, pos: string | undefined) =>
+  pos === 'DEF' ? actual * (1 - left) + proj * left : actual + proj * left
+
+/**
  * Lay the week in progress over a scorer. Before kickoff nothing changes. During a game a
  * player has what he's scored plus his projection for the share of the game left; at the
  * final whistle he has what he scored, and a player who never got on the field has zero.
- * A defense starts with its shutout points and gives them back, so its live number leans
- * from the projection to the scoreboard as the clock runs instead of adding the two.
  */
 export function withLive(
   base: Scorer,
@@ -137,7 +143,7 @@ export function withLive(
       const actual = game.state === 'pre' || !line ? 0 : scoreStats(line, scoring)
       const left = game.state === 'pre' ? 1 : game.state === 'final' ? 0 : game.left
       const ahead = r2(proj * left)
-      const total = game.state === 'pre' ? proj : p?.pos === 'DEF' ? r2(actual * (1 - left) + proj * left) : r2(actual + ahead)
+      const total = game.state === 'pre' ? proj : r2(onPace(actual, proj, left, p?.pos))
       hit = { state: game.state, game, actual, proj, ahead, total }
     }
     cache.set(id, hit)

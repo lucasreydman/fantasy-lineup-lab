@@ -23,7 +23,8 @@
 //            belongs to the later deal. A player the new team dropped counts only for
 //            the weeks it kept him, and nothing after: letting him go was its call.
 //   injuries games a player missed (or is projected to miss) after the deal, valued at
-//            what he was dealt for, are counted separately. They're still part of the
+//            what he was dealt for, are counted separately. A week to come he may sit
+//            counts for the share of it he's likely to miss. They're still part of the
 //            result (you lost those points) but they're luck, not a bad read. Selling a
 //            player on while he's hurt, for less than he was dealt for, counts the same.
 //
@@ -32,7 +33,7 @@
 // trade (the weeks around it), not a stored rest-of-season forecast.
 
 import { demand } from './waivers'
-import type { RawTrade } from './types'
+import type { League, RawTrade } from './types'
 
 export interface HistoryCtx {
   /** First week that hasn't been played yet. */
@@ -55,6 +56,11 @@ export interface HistoryCtx {
    * week. Without it, the Sunday-kickoff rule in `tradeWeek` stands in for everyone.
    */
   kickoff?: (id: string, week: number) => number | null
+  /**
+   * A week after the current one with today's injuries counted: the chance he plays, and his
+   * projection at those odds. Without it `projected` stands, as if everyone's healthy.
+   */
+  outlook?: (id: string, week: number) => { plays: number; points: number }
   /** Replacement level, points a week, at a position. */
   replacement: (pos: string) => number
   posOf: (id: string) => string
@@ -80,7 +86,7 @@ export interface TradedPlayer {
   nowValue: number
   /** Games missed since the deal while he was held, plus those he's projected to miss. */
   missed: number
-  /** What those games were worth at the rate he was dealt for (plus the markdown if he was flipped while hurt). */
+  /** What those games, and the odds he sits in the rest, cost at the rate he was dealt for (plus the markdown if he was flipped while hurt). */
   injuryLoss: number
   /** Traded on in a later deal: the week he left, and what he was worth that day. */
   flip: { week: number; value: number } | null
@@ -129,6 +135,11 @@ export interface TradeEval {
   flipped: boolean
   /** How the deal reads with hindsight. */
   kind: TradeKind
+  /**
+   * Why a deal the same side still leads ('held') isn't a fleece: the lead was 'small' on
+   * the day, it 'shrank' since, or it's only this big because of 'injuries'. Null otherwise.
+   */
+  notFleece: 'small' | 'shrank' | 'injuries' | null
   /** How far the result has moved from the day's read, from the current winner's side. */
   swing: number
   /**
@@ -173,7 +184,8 @@ export const KIND_LABEL: Record<TradeKind, string> = {
 const EVEN = 5
 /** A gap this big, per week the trade covers (and never under 20 points), is lopsided. */
 const LOPSIDED_PER_WEEK = 4
-const WEEK_MS = 7 * 24 * 3600 * 1000
+const DAY_MS = 24 * 3600 * 1000
+const WEEK_MS = 7 * DAY_MS
 const round1 = (x: number) => Math.round(x * 10) / 10
 
 /**
@@ -187,6 +199,24 @@ export function tradeWeek(trade: RawTrade, seasonStart: number | null): number {
   const week = calendarWeek(at, seasonStart)
   const sundayKickoff = seasonStart + (week - 1) * WEEK_MS + (4 * 24 + 17) * 3600 * 1000
   return at >= sundayKickoff ? week + 1 : week
+}
+
+/**
+ * The first week a league hasn't played. Sleeper's week speaks only for the season the NFL is
+ * in: an earlier season's league, or one that has finished, has nothing left to play. The
+ * demo's replay is of an earlier season, and still being played.
+ */
+export function firstUnplayed(league: Pick<League, 'season' | 'status' | 'replay'>, nflSeason: string, week: number, endWeek: number): number {
+  if (league.replay) return week
+  return league.status === 'complete' || Number(league.season) < Number(nflSeason) ? Math.max(week, endWeek + 1) : week
+}
+
+/** The Wednesday a season starts on, from its first kickoff: Sleeper only gives the date for the season under way. */
+export function seasonStartFrom(kickoffs: Iterable<number>): number | null {
+  const first = Math.min(...kickoffs)
+  if (!Number.isFinite(first)) return null
+  const midnight = Math.floor(first / DAY_MS) * DAY_MS
+  return midnight - ((new Date(midnight).getUTCDay() + 4) % 7) * DAY_MS
 }
 
 /** The NFL week (Wednesday to Tuesday) a moment falls in. */
@@ -229,6 +259,12 @@ export function replacementByPosition(
     if (n > 0) table.set(pos, list.sort((a, b) => b - a)[n] ?? 0)
   }
   return (pos) => table.get(pos) ?? 0
+}
+
+/** Points above replacement a player still projects to in a week: his edge when he plays, at the chance he does. */
+export function stillToCome(id: string, week: number, ctx: Pick<HistoryCtx, 'projected' | 'outlook' | 'replacement' | 'posOf'>): number {
+  const { plays, points } = ctx.outlook?.(id, week) ?? { plays: 1, points: ctx.projected(id, week) ?? 0 }
+  return Math.max(0, points - plays * ctx.replacement(ctx.posOf(id)))
 }
 
 function gradePlayer(
@@ -298,8 +334,14 @@ function gradePlayer(
       banked += over
       return over
     }
-    if (proj(w) <= 0 && expected.has(w)) missed++
-    const over = Math.max(0, proj(w) - repl)
+    const over = stillToCome(id, w, ctx)
+    if (expected.has(w)) {
+      const plays = ctx.outlook?.(id, w).plays ?? 1
+      // Projected at nothing, he's missing the game. Otherwise the odds he sits (and a slow
+      // return) cost him part of one: the share of his healthy edge they take, never both.
+      if (proj(w) <= 0) missed++
+      else if (plays < 1) injuryLoss += edge * (1 - (proj(w) > repl ? Math.min(1, over / (proj(w) - repl)) : plays))
+    }
     ahead += over
     return over
   })
@@ -416,6 +458,15 @@ export function gradeTrade(trade: RawTrade, ctx: HistoryCtx, all: RawTrade[] = [
   // What the current winner's lead is with the injuries taken out: a fleece has to stand without them.
   const winnerSide = sides.find((s) => s.rosterId === now.winner)
   const sharpLead = winnerSide ? winnerSide.nowNet - winnerSide.injury : 0
+  const kind: TradeKind = ungraded
+    ? 'ungraded'
+    : then.winner === null
+      ? now.winner === null ? 'even' : 'aged'
+      : now.winner === null
+        ? 'fizzled'
+        : then.winner !== now.winner
+          ? 'flipped'
+          : Math.min(then.margin, now.margin, sharpLead) >= lopsided ? 'robbery' : 'held'
   return {
     id: trade.transaction_id,
     when: trade.status_updated || trade.created,
@@ -428,15 +479,8 @@ export function gradeTrade(trade: RawTrade, ctx: HistoryCtx, all: RawTrade[] = [
     marginNow: now.margin,
     flipped: then.winner !== null && now.winner !== null && then.winner !== now.winner,
     ungraded,
-    kind: ungraded
-      ? 'ungraded'
-      : then.winner === null
-        ? now.winner === null ? 'even' : 'aged'
-        : now.winner === null
-          ? 'fizzled'
-          : then.winner !== now.winner
-            ? 'flipped'
-            : Math.min(then.margin, now.margin, sharpLead) >= lopsided ? 'robbery' : 'held',
+    kind,
+    notFleece: kind !== 'held' ? null : then.margin < lopsided ? 'small' : now.margin < lopsided ? 'shrank' : 'injuries',
     // A deal one side is running away with isn't a win-win (or a lose-lose), whatever the hauls did.
     mood:
       ungraded || now.margin >= lopsided
@@ -606,69 +650,4 @@ export function faabRate(claims: ClaimResult[]): number {
   const dollarWeeks = claims.reduce((s, c) => s + c.bid * c.weeksLeft, 0)
   if (claims.length < 8 || spend < 50 || dollarWeeks <= 0) return 0
   return claims.reduce((s, c) => s + c.value, 0) / dollarWeeks
-}
-
-export interface Highlight {
-  key: string
-  title: string
-  /** One line on why this trade is here. */
-  note: string
-  tradeId: string
-}
-
-/** The trades of the season, one per angle. */
-export function highlights(trades: TradeEval[], name: (rosterId: number) => string, player: (id: string) => string): Highlight[] {
-  const out: Highlight[] = []
-  const best = <T,>(list: T[], score: (x: T) => number) => list.reduce<T | null>((b, x) => (b === null || score(x) > score(b) ? x : b), null)
-  const f = (x: number) => x.toFixed(1)
-
-  const won = best(trades.filter((t) => t.winnerNow !== null), (t) => t.marginNow)
-  if (won) out.push({ key: 'now', title: 'Biggest win as it stands', note: `${name(won.winnerNow!)} is up ${f(won.marginNow)}`, tradeId: won.id })
-
-  const robbery = best(trades.filter((t) => t.kind === 'robbery'), (t) => Math.min(t.marginThen, t.marginNow))
-  if (robbery)
-    out.push({
-      key: 'robbery',
-      title: 'Biggest fleece',
-      note: `${name(robbery.winnerNow!)} won it by ${f(robbery.marginThen)} on the day and ${f(robbery.marginNow)} now`,
-      tradeId: robbery.id,
-    })
-
-  const flip = best(trades.filter((t) => t.flipped), (t) => t.swing)
-  if (flip)
-    out.push({
-      key: 'flip',
-      title: 'Biggest turnaround',
-      note: `${name(flip.winnerThen!)} won it by ${f(flip.marginThen)} on the day; ${name(flip.winnerNow!)} is up ${f(flip.marginNow)}`,
-      tradeId: flip.id,
-    })
-
-  const aged = best(trades.filter((t) => t.kind === 'aged'), (t) => t.marginNow)
-  if (aged) out.push({ key: 'aged', title: 'Even on the day, not any more', note: `${name(aged.winnerNow!)} is up ${f(aged.marginNow)}`, tradeId: aged.id })
-
-  const worst = (t: TradeEval) => Math.min(...t.sides.map((s) => Math.abs(s.haulMove)))
-  const both = (t: TradeEval) => t.sides.map((s) => `${name(s.rosterId)} ${s.haulMove > 0 ? '+' : '−'}${f(Math.abs(s.haulMove))}`).join(', ')
-  const winWin = best(trades.filter((t) => t.mood === 'win-win'), worst)
-  if (winWin) out.push({ key: 'winwin', title: 'Best win-win', note: `Everyone's players beat what they were dealt for: ${both(winWin)}`, tradeId: winWin.id })
-  const loseLose = best(trades.filter((t) => t.mood === 'lose-lose'), worst)
-  if (loseLose) out.push({ key: 'loselose', title: 'Worst lose-lose', note: `Nobody got what they paid for: ${both(loseLose)}`, tradeId: loseLose.id })
-
-  const lines = trades.flatMap((t) => t.sides.flatMap((s) => s.gets.map((g) => ({ t, s, g }))))
-  const boom = best(lines, (x) => x.g.nowValue - x.g.thenValue)
-  if (boom && boom.g.nowValue - boom.g.thenValue > 0)
-    out.push({
-      key: 'boom',
-      title: 'Best pickup in a trade',
-      note: `${player(boom.g.id)} to ${name(boom.s.rosterId)}: worth ${f(boom.g.thenValue)} then, ${f(boom.g.nowValue)} now`,
-      tradeId: boom.t.id,
-    })
-  const bust = best(lines, (x) => x.g.thenValue - x.g.nowValue)
-  if (bust && bust.g.thenValue - bust.g.nowValue > 0)
-    out.push({
-      key: 'bust',
-      title: 'Biggest bust',
-      note: `${player(bust.g.id)} to ${name(bust.s.rosterId)}: worth ${f(bust.g.thenValue)} then, ${f(bust.g.nowValue)} now`,
-      tradeId: bust.t.id,
-    })
-  return out
 }

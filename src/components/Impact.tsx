@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import { tradeVerdict } from '../lib/labWords'
 import type { TeamEval } from '../lib/trade'
-import { Delta, fmt1, signed, TeamAvatar } from './ui'
+import type { Player } from '../lib/types'
+import { shortName } from './PlayerRow'
+import { Delta, fmt1, PlayerAvatar, signed, TeamAvatar } from './ui'
 
 export interface Horizon {
   start: number
@@ -20,7 +23,8 @@ export function HorizonPicker({ current, lastWeek, playoffs, value, onChange }: 
   const seasonEnd = Math.max(current, playoffs.end)
   const presets: { label: string; h: Horizon }[] = [
     { label: 'This week', h: { start: current, end: current } },
-    { label: 'Next 3 weeks', h: { start: current, end: Math.min(seasonEnd, current + 2) } },
+    // Only while there's more season than that; otherwise it's the rest of the season.
+    ...(current + 2 < seasonEnd ? [{ label: 'Next 3 weeks', h: { start: current, end: current + 2 } }] : []),
     // Once the playoffs start there's no regular season left to show.
     ...(current < playoffs.start
       ? [{ label: 'Rest of reg. season', h: { start: current, end: playoffs.start - 1 } }]
@@ -30,7 +34,7 @@ export function HorizonPicker({ current, lastWeek, playoffs, value, onChange }: 
       ? [{ label: 'Playoffs', h: { start: Math.max(current, playoffs.start), end: playoffs.end } }]
       : []),
   ].filter((p, i, all) => all.findIndex((q) => q.h.start === p.h.start && q.h.end === p.h.end) === i)
-  const weeks = Array.from({ length: lastWeek }, (_, i) => i + 1)
+  const weeks = Array.from({ length: lastWeek - current + 1 }, (_, i) => current + i)
   const select = 'rounded-lg bg-panel-3 px-2 py-1.5 text-[12px] font-medium outline-none ring-1 ring-line focus:ring-teal'
   return (
     <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
@@ -89,20 +93,21 @@ interface ImpactProps {
   week: number
   onWeek: (w: number) => void
   hasTrade: boolean
+  players: Map<string, Player>
 }
 
-export function Impact({ me, partner, week, onWeek, hasTrade }: ImpactProps) {
+export function Impact({ me, partner, week, onWeek, hasTrade, players }: ImpactProps) {
   const n = me.ev.weeks.length
   const range = n === 1 ? `Week ${me.ev.weeks[0].week}` : `Weeks ${me.ev.weeks[0].week}–${me.ev.weeks[n - 1].week}`
   return (
     <div className="rounded-2xl bg-panel p-4 ring-1 ring-line">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-[13px] font-semibold uppercase tracking-wider text-muted">Projected impact · {range}</h2>
+        <h3 className="text-[13px] font-semibold uppercase tracking-wider text-muted">Projected impact · {range}</h3>
         {hasTrade && <Verdict me={me.ev.delta} partner={partner.ev.delta} />}
       </div>
       <div className="grid gap-3 md:grid-cols-2">
-        <ImpactCard {...me} label="You" n={n} />
-        <ImpactCard {...partner} label="Trade partner" n={n} />
+        <ImpactCard {...me} label="You" n={n} players={players} />
+        <ImpactCard {...partner} label="Trade partner" n={n} players={players} />
       </div>
       {n > 1 && <WeekBars me={me.ev} partner={partner.ev} partnerName={partner.name} week={week} onWeek={onWeek} />}
     </div>
@@ -110,37 +115,62 @@ export function Impact({ me, partner, week, onWeek, hasTrade }: ImpactProps) {
 }
 
 function Verdict({ me, partner }: { me: number; partner: number }) {
-  const text =
-    me > 0.05 && partner > 0.05
-      ? 'Win-win on projections'
-      : me > 0.05
-        ? 'Helps you, hurts them'
-        : partner > 0.05
-          ? 'Helps them more than you'
-          : me < -0.05 && partner < -0.05
-            ? 'Hurts both lineups'
-            : 'Roughly neutral'
-  const tone = me > 0.05 ? 'bg-up/15 text-up' : me < -0.05 ? 'bg-down/15 text-down' : 'bg-panel-3 text-muted'
-  return <span className={`rounded-full px-3 py-1 text-[12px] font-semibold ${tone}`}>{text}</span>
+  const { text, tone } = tradeVerdict(me, partner)
+  const color = { up: 'bg-up/15 text-up', level: 'bg-panel-3 text-muted', down: 'bg-down/15 text-down' }[tone]
+  return <span className={`rounded-full px-3 py-1 text-[12px] font-semibold ${color}`}>{text}</span>
 }
 
 function ImpactCard({
-  label, name, avatarUrl, ev, n,
-}: { label: string; name: string; avatarUrl: string | null; ev: TeamEval; n: number }) {
+  label, name, avatarUrl, ev, n, players,
+}: { label: string; name: string; avatarUrl: string | null; ev: TeamEval; n: number; players: Map<string, Player> }) {
   return (
-    <div className="flex items-center gap-3 rounded-xl bg-panel-2 px-4 py-3">
-      <TeamAvatar url={avatarUrl} name={name} size={36} />
-      <div className="min-w-0 flex-1">
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">{label}</div>
-        <div className="break-words text-[14px] font-medium">{name}</div>
-      </div>
-      <div className="text-right">
-        <div className="tabular text-[12px] text-muted">
-          {fmt1(ev.beforeTotal)} → <span className="text-ink">{fmt1(ev.afterTotal)}</span>
+    <div className="rounded-xl bg-panel-2 px-4 py-3">
+      <div className="flex items-center gap-3">
+        <TeamAvatar url={avatarUrl} name={name} size={36} />
+        <div className="min-w-0 flex-1">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">{label}</div>
+          <div className="break-words text-[14px] font-medium">{name}</div>
         </div>
-        <Delta value={ev.delta} className="text-[22px] leading-tight" digits={1} />
-        {n > 1 && <div className="tabular text-[11px] text-faint">{signed(ev.delta / n, 1)} / wk</div>}
+        <div className="text-right">
+          <div className="tabular text-[12px] text-muted">
+            {fmt1(ev.beforeTotal)} → <span className="text-ink">{fmt1(ev.afterTotal)}</span>
+          </div>
+          <Delta value={ev.delta} className="text-[22px] leading-tight" digits={1} />
+          {n > 1 && <div className="tabular text-[11px] text-faint">{signed(ev.delta / n, 1)} / wk</div>}
+        </div>
       </div>
+      <BeforeMoves ev={ev} players={players} />
+    </div>
+  )
+}
+
+/** The automatic moves inside the "before" total, so it doesn't look like a wrong number for the roster as it is. */
+function BeforeMoves({ ev, players }: { ev: TeamEval; players: Map<string, Player> }) {
+  const { adds, activations, toIr, drops } = ev.beforeMoves
+  const last = ev.weeks[ev.weeks.length - 1].week
+  const moves = [
+    ...adds.map((id) => ({ id, what: 'added' })),
+    ...activations.map((id) => ({ id, what: 'off IR' })),
+    ...toIr.map((id) => ({ id, what: 'to IR' })),
+    ...drops.map((id) => ({ id, what: 'cut' })),
+    ...ev.returnsBefore
+      .filter((r) => r.week <= last)
+      .flatMap((r) => [{ id: r.id, what: `off IR Wk ${r.week}` }, ...(r.drop ? [{ id: r.drop, what: `cut Wk ${r.week}` }] : [])]),
+  ]
+  if (!moves.length) return null
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line/60 pt-2 text-[11.5px] text-muted">
+      <span>{fmt1(ev.beforeTotal)} already counts:</span>
+      {moves.slice(0, 6).map((m) => (
+        <span key={`${m.what}-${m.id}`} className="flex items-center gap-1.5">
+          <PlayerAvatar id={m.id} pos={players.get(m.id)?.pos ?? ''} size={18} />
+          <span>
+            <span className="text-ink">{shortName(players.get(m.id), m.id)}</span> {m.what}
+          </span>
+        </span>
+      ))}
+      {/* A near-empty roster is refilled from the wire: the panel below has the full list. */}
+      {moves.length > 6 && <span>and {moves.length - 6} more</span>}
     </div>
   )
 }

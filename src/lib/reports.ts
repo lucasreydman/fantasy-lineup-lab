@@ -54,17 +54,21 @@ export function withReports(
 const TOO_OLD = 12 * 3_600_000
 
 const loadReports = () =>
-  getJson<InjurySnapshot>('/api/injuries').then((s) => (Date.now() - s.updatedAt < TOO_OLD ? s : null)).catch(() => null)
+  getJson<InjurySnapshot>('/api/injuries').then((s) => (Date.now() - s.updatedAt < TOO_OLD ? s : null))
 
 /**
  * Everything known right now about who plays this week: Sleeper's current tags, then the
- * injury reports. When the reports can't be had, the ones already laid over stand.
+ * injury reports. When the reports can't be had, the ones already laid over stand; `strict` fails instead.
  */
-export async function withCurrentInjuries(players: Map<string, Player>, season: string, week: number): Promise<Map<string, Player>> {
+export async function withCurrentInjuries(players: Map<string, Player>, season: string, week: number, strict = false): Promise<Map<string, Player>> {
+  const orNull = (e: unknown) => {
+    if (strict) throw e
+    return null
+  }
   const [tagged, reports, market] = await Promise.all([
     withLiveInjuries(players, season, week),
-    loadReports(),
-    loadMarket().catch(() => null),
+    loadReports().catch(orNull),
+    loadMarket().catch(orNull),
   ])
   if (!reports || reports.season !== season || reports.week !== week) return tagged
   return withReports(tagged, reports.reports, market?.season === season && market.week === week ? market : null)

@@ -72,12 +72,12 @@ export function buildLive(season: string, week: number, games: LiveGame[], rows:
   }
 }
 
-export async function loadLive(season: string, week: number): Promise<LiveWeek> {
+export async function loadLive(season: string, week: number, defenders = false): Promise<LiveWeek> {
   const [games, rows] = await Promise.all([
     getJson<LiveSnapshot>(`/api/live?season=${season}&week=${week}`)
       .then((s) => s.games)
       .catch(() => sleeperGames(season, week)),
-    fetchWeekStats(season, week),
+    fetchWeekStats(season, week, defenders),
   ])
   return buildLive(season, week, games, rows)
 }
@@ -124,9 +124,9 @@ export function nextPoll(live: LiveWeek | null, now = Date.now()): number {
 /**
  * The live week, kept fresh while the tab is open and visible: polled as `nextPoll`
  * says, and again the moment the tab comes back to the front. A failed fetch keeps the
- * last good copy.
+ * last good copy. `defenders`: the league starts them, so their stat lines are wanted too.
  */
-export function useLive(season: string | null, week: number): LiveWeek | null {
+export function useLive(season: string | null, week: number, defenders = false): LiveWeek | null {
   const [live, setLive] = useState<LiveWeek | null>(null)
   const latest = useRef<LiveWeek | null>(null)
 
@@ -141,7 +141,7 @@ export function useLive(season: string | null, week: number): LiveWeek | null {
       if (running) return
       running = true
       try {
-        const next = await loadLive(season, week)
+        const next = await loadLive(season, week, defenders)
         if (!on) return
         latest.current = next
         setLive(next)
@@ -165,7 +165,7 @@ export function useLive(season: string | null, week: number): LiveWeek | null {
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('online', onVisible)
     }
-  }, [season, week])
+  }, [season, week, defenders])
 
   // A copy from another week (the season just rolled over) is no use to anyone.
   return live && live.season === season && live.week === week ? live : null

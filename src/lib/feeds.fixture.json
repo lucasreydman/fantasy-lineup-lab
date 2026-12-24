@@ -1,0 +1,41 @@
+{
+  "pinMatchups": [
+    {"id":1641919744,"type":"matchup","startTime":"2026-12-25T01:15:00Z","units":"Regular","participants":[{"name":"Philadelphia Eagles","alignment":"home"},{"name":"Houston Texans","alignment":"away"}],"parent":null},
+    {"id":1642556510,"type":"special","startTime":"2026-12-25T01:15:00Z","units":"Receiving Yards","participants":[{"id":1642556511,"name":"Over","alignment":"neutral"},{"id":1642556512,"name":"Under","alignment":"neutral"}],"parent":{"participants":[{"name":"Philadelphia Eagles","alignment":"home"},{"name":"Houston Texans","alignment":"away"}]},"special":{"category":"Player Props","description":"Nico Collins Total Receiving Yards"}}
+  ],
+  "pinMarkets": [
+    {"matchupId":1641919744,"type":"team_total","period":0,"isAlternate":false,"side":"home","prices":[{"designation":"over","points":13.5,"price":-111},{"designation":"under","points":13.5,"price":-105}]},
+    {"matchupId":1641919744,"type":"team_total","period":0,"isAlternate":false,"side":"away","prices":[{"designation":"over","points":22.5,"price":107},{"designation":"under","points":22.5,"price":-125}]},
+    {"matchupId":1641919744,"type":"spread","period":0,"isAlternate":false,"prices":[{"designation":"home","points":7.5,"price":-126},{"designation":"away","points":-7.5,"price":112}]},
+    {"matchupId":1641919744,"type":"total","period":0,"isAlternate":false,"prices":[{"designation":"over","points":36,"price":-100},{"designation":"under","points":36,"price":-115}]},
+    {"matchupId":1642556510,"type":"total","period":0,"prices":[{"participantId":1642556511,"points":51.5,"price":106},{"participantId":1642556512,"points":51.5,"price":-136}]}
+  ],
+  "scoreboard": {
+    "events": [
+      {"date":"2026-12-25T01:15Z","status":{"clock":0,"displayClock":"0:00","period":0,"type":{"name":"STATUS_SCHEDULED","state":"pre","completed":false}},"competitions":[{"competitors":[{"homeAway":"home","score":"0","team":{"abbreviation":"PHI"}},{"homeAway":"away","score":"0","team":{"abbreviation":"HOU"}}],"odds":[{"spread":7,"overUnder":35.5}]}]},
+      {"date":"2026-12-18T01:15Z","status":{"clock":0,"displayClock":"0:00","period":4,"type":{"name":"STATUS_FINAL","state":"post","completed":true}},"competitions":[{"competitors":[{"homeAway":"home","score":"21","team":{"abbreviation":"LAC"}},{"homeAway":"away","score":"31","team":{"abbreviation":"SF"}}]}]}
+    ]
+  },
+  "kona": {
+    "players": [
+      {"player":{"id":3117251,"fullName":"Christian McCaffrey","proTeamId":25,"defaultPositionId":2,"injuryStatus":"ACTIVE","stats":[{"statSourceId":1,"scoringPeriodId":16,"seasonId":2026,"stats":{"23":13.85271892,"24":57.32937386,"25":0.582535193,"42":41.81068246,"43":0.216858708,"53":4.607165539,"58":5.895221757,"72":0.061153277}}]}},
+      {"player":{"id":4360405,"fullName":"Jake Bobo","proTeamId":26,"defaultPositionId":3,"injuryStatus":"INJURY_RESERVE","stats":[]}}
+    ]
+  },
+  "underdog": {
+    "appearances": [
+      {"id":"a1","match_id":9,"match_type":"Game","player_id":"p1"}
+    ],
+    "games": [
+      {"id":8,"home_team_id":"t3","away_team_id":"t4","scheduled_at":"2026-12-25T18:00:00Z","abbreviated_title":"GB @ CHI"},
+      {"id":9,"home_team_id":"t1","away_team_id":"t2","scheduled_at":"2026-12-25T01:15:00Z","abbreviated_title":"HOU @ PHI"}
+    ],
+    "players": [
+      {"id":"p1","first_name":"Nico","last_name":"Collins","sport_id":"NFL"}
+    ],
+    "over_under_lines": [
+      {"stat_value":"52.5","status":"active","live_event":false,"options":[{"choice":"higher","american_price":"-110","status":"active"},{"choice":"lower","american_price":"-110","status":"active"}],"over_under":{"appearance_stat":{"appearance_id":"a1","stat":"receiving_yds"}}},
+      {"stat_value":"0.5","status":"active","live_event":false,"options":[{"choice":"higher","american_price":"150","status":"active"}],"over_under":{"appearance_stat":{"appearance_id":"a1","stat":"rush_rec_tds"}}}
+    ]
+  }
+}

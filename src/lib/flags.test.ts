@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { newsVsTag, playerFlags } from './flags'
+import { badNews, newsVsTag, playerFlags, unsaid } from './flags'
 import type { Player, PlayerProjections } from './types'
 
 const base: Player = {
@@ -45,6 +45,17 @@ describe('playerFlags', () => {
   })
 })
 
+describe('unsaid', () => {
+  const left = (p: Player, over = {}) => unsaid(playerFlags(p, opts(over)), p).map((f) => f.label)
+  it("keeps what a row's tag, practice note and opponent don't show", () => {
+    expect(left({ ...base, injury: 'Questionable', practice: 'Did Not Participate' })).toEqual([])
+    expect(left(base, { currentWeek: 7 })).toEqual([])
+    expect(left({ ...base, injury: 'Questionable' }, { points: () => 0 })).toEqual(['Projected for 0 points the rest of the season'])
+    expect(left({ ...base, team: null })).toEqual(['Not on an NFL team'])
+    expect(left({ ...base, status: 'Practice Squad' })).toEqual(['Practice Squad'])
+  })
+})
+
 describe('newsVsTag', () => {
   const q = { ...base, injury: 'Questionable' }
   it('spots a tagged player the news has cleared', () => {
@@ -55,7 +66,22 @@ describe('newsVsTag', () => {
     expect(newsVsTag(base, { title: 'Lamb ruled out for Week 6', description: null })).toBe('out')
     expect(newsVsTag({ ...base, injury: 'Out' }, { title: 'Lamb ruled out for Week 6', description: null })).toBeNull()
   })
+  it("doesn't call him out when it's the teammate he's replacing", () => {
+    const n = { title: 'Backup - Primed for lead role', description: 'He leads the backfield with the starter being ruled out for Week 6.' }
+    expect(newsVsTag(base, n)).toBeNull()
+    expect(badNews(base, n)).toBe(false)
+  })
   it('stays quiet on ordinary news', () => {
     expect(newsVsTag(q, { title: 'Olave practices Friday', description: 'Limited participant.' })).toBeNull()
   })
+})
+
+describe('badNews', () => {
+  const says = (title: string) => badNews(base, { title, description: null })
+  it.each(['Ruled out for Week 6', 'Inactive for Monday night', 'Coach explains his benching', 'Misses practice Wednesday', 'Exits early with ankle injury'])(
+    'flags "%s"', (title) => expect(says(title)).toBe(true),
+  )
+  it.each(['Totals 125 yards and a touchdown', 'Off injury report for Week 6', 'Logs full practice Wednesday', 'Quiet in Week 5', 'Will start in Week 6'])(
+    'passes "%s"', (title) => expect(says(title)).toBe(false),
+  )
 })

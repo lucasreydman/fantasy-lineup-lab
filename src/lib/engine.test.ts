@@ -1,12 +1,14 @@
 import type { Player } from './types'
-import { makeScorer } from './scoring'
+import { makeScorer, type PointsFn } from './scoring'
 import { injuryStart, missedGames, outlook, stepAvailability, withAvailability } from './availability'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { playoffWeeks, tradesOpen } from './season'
 import { optimizeLineup, rosterLimit } from './lineup'
 import { scoreStats } from './scoring'
 import { emptyPlan, evaluateTeam, moveTags, planPickups, type EvalContext, type TeamEnv, type TeamPlan } from './trade'
 import type { Team } from './types'
+import { freeAgentShortlist } from './waivers'
+import { restOfWeek } from './week.fixture'
 
 const p = (id: string, pos: string, points: number) => ({ id, positions: [pos], points })
 
@@ -113,10 +115,10 @@ describe('evaluateTeam', () => {
     pts.fa3 = 13
     const freeAgent = { ...env(), decide: view }
     const withSlot = planPickups(roster, ['fa3'], { ...freeAgent, irSlots: 1, irEligible: (id) => id === 'hurt' })
-    expect(withSlot[0]).toMatchObject({ id: 'fa3', drop: null, toIr: ['hurt'] })
+    expect(withSlot[0]).toMatchObject({ id: 'fa3', drops: [], toIr: ['hurt'] })
     // A league whose IR slots don't take "Out": the room has to come from a cut.
     const noSlot = planPickups(roster, ['fa3'], { ...freeAgent, irSlots: 1, irEligible: () => false })
-    expect(noSlot[0].drop).not.toBeNull()
+    expect(noSlot[0].drops).toHaveLength(1)
     expect(noSlot[0].toIr).toEqual([])
   })
 
@@ -130,6 +132,14 @@ describe('evaluateTeam', () => {
     expect(ev.autoIr).toEqual(['hurt'])
     expect(ev.drops).toEqual([])
     expect(ev.irAfter).toEqual(['hurt'])
+  })
+
+  it('cuts a player with no NFL team before a stash who also projects nothing', () => {
+    // Both project 0 and never start; the stash comes first on the roster.
+    const roster: Team = { ...team, active: [...team.active.slice(0, 4), 'stash', 'cut'] }
+    pos.stash = pos.cut = 'WR'
+    const ctx = { ...view, noTeam: (id: string) => id === 'cut' }
+    expect(evaluateTeam(roster, plan({ incoming: ['star'] }), env({ view: ctx, decide: ctx })).autoDrops).toEqual(['cut'])
   })
 
   it('respects manual drops and keeps', () => {
@@ -161,6 +171,18 @@ describe('IR returns', () => {
     expect(ev.weeks[2].before.slots.some((s) => s.playerId === 'rice')).toBe(true)
   })
 
+  it('a long shot to return cuts nobody, and comes back later if his odds improve', () => {
+    // 'rice' may play from week 2, but at odds that make him worth less than wr3 until week 4.
+    const odds = (late: number): PointsFn => (id, week) => (id === 'rice' ? [0, 0.5, 0.5, late][week - 1] : pts[id] ?? 0)
+    const at = (late: number, over: Partial<Team> = {}) => {
+      const ctx = { ...view, points: odds(late) }
+      return evaluateTeam({ ...team, ...over }, emptyPlan(), env({ view: ctx, decide: ctx })).returns
+    }
+    expect(at(0.5)).toEqual([])
+    expect(at(0.5, { active: team.active.slice(0, 5) })).toEqual([{ id: 'rice', week: 2, drop: null }])
+    expect(at(16)).toEqual([{ id: 'rice', week: 4, drop: 'wr3' }])
+  })
+
   it('trading away a player on IR costs the weeks he would have started', () => {
     const ev = evaluateTeam(team, { ...emptyPlan(), outgoing: ['rice'] }, env())
     expect(ev.weeks[0].after.total - ev.weeks[0].before.total).toBe(0)
@@ -184,9 +206,98 @@ describe('IR returns', () => {
     expect(ev.rosterAfter).toContain('fine')
   })
 
+  it('a healthy player leaves his IR slot to a bench player who is out, and nobody is cut', () => {
+    const roster: Team = { ...team, active: ['qb', 'rb1', 'rb2', 'wr1', 'wr2', 'rice'], reserve: ['fine'] }
+    const ev = evaluateTeam(roster, emptyPlan(), env({ irSlots: 1 }))
+    expect(ev).toMatchObject({ autoActivations: ['fine'], autoIr: ['rice'], drops: [], irAfter: ['rice'] })
+  })
+
+  it('reports every cut of a pickup, apart from the moves the roster needs anyway', () => {
+    // Activating 'fine' costs wr3 whatever else happens; the pickup costs wr2 on top.
+    const roster: Team = { ...team, reserve: ['fine'] }
+    pos.fa = 'RB'
+    pts.fa = 13
+    const [pick] = planPickups(roster, ['fa'], env({ irSlots: 1 }))
+    expect(pick.ev.anyway).toEqual({ activations: ['fine'], toIr: [], drops: ['wr3'] })
+    expect(pick).toMatchObject({ id: 'fa', drops: ['wr2'], toIr: [], net: 4 })
+    expect(pick.ev.drops).toEqual(['wr3', 'wr2'])
+  })
+
+  it('a healthy player on IR who is the least use to the team is dropped, not activated over someone better', () => {
+    const weak: PointsFn = (id) => (id === 'fine' ? 1 : pts[id] ?? 0)
+    const ctx = { ...view, points: weak }
+    const ev = evaluateTeam({ ...team, reserve: ['fine'] }, emptyPlan(), env({ view: ctx, decide: ctx }))
+    expect(ev.anyway).toEqual({ activations: [], toIr: [], drops: ['fine'] })
+    expect(ev.rosterAfter).toEqual(team.active)
+    expect(ev.irAfter).toEqual([])
+  })
+
   it('keeping a player on IR skips his return', () => {
     const ev = evaluateTeam(team, { ...emptyPlan(), declined: ['rice'] }, env())
     expect(ev.returns).toEqual([])
+  })
+})
+
+describe('swaps at a full position', () => {
+  // One defense, one kicker: a second is never held, but a better one can replace the first.
+  const pos: Record<string, string> = { qb: 'QB', rb: 'RB', d1: 'DEF', d2: 'DEF', d3: 'DEF', k1: 'K', k2: 'K' }
+  const pts: Record<string, number[]> = {
+    qb: [20, 20], rb: [10, 10], d1: [7, 7], d2: [11, 17], d3: [9, 0], k1: [0, 8], k2: [9, 8],
+  }
+  const ctx = (over: Partial<EvalContext> = {}): EvalContext => ({
+    slots: ['QB', 'RB', 'K', 'DEF'], limit: 6, weeks: [16, 17],
+    points: (id, w) => pts[id][w - 16], positionsOf: (id) => [pos[id]], ...over,
+  })
+  const env = (view = ctx(), over: Partial<TeamEnv> = {}): TeamEnv => ({
+    view, decide: view, irSlots: 0, irEligible: () => false, pool: [], posOf: (id) => pos[id], ...over,
+  })
+  const team: Team = {
+    rosterId: 1, name: 'T', ownerName: 'o', avatarUrl: null, ownerIds: [], record: { wins: 0, losses: 0, ties: 0, pf: 0 },
+    active: ['qb', 'rb', 'd1', 'k1'], reserve: [], taxi: [],
+  }
+
+  it('replaces the defense even with open spots, counting later weeks at their measured share', () => {
+    const [pick] = planPickups(team, ['d2'], env())
+    // +4 this week, and 0.14 of +10 next week.
+    expect(pick).toMatchObject({ id: 'd2', swap: 'd1', drops: ['d1'], net: 5.4 })
+    expect(pick.ev.rosterAfter.filter((id) => pos[id] === 'DEF')).toEqual(['d2'])
+  })
+
+  it('counts the gain over a kicker on bye in full, and stashes a hurt one instead of cutting him', () => {
+    expect(planPickups(team, ['k2'], env())[0]).toMatchObject({ swap: 'k1', drops: ['k1'], net: 9 })
+    const hurt = planPickups(team, ['k2'], env(ctx(), { irSlots: 1, irEligible: (id) => id === 'k1' }))[0]
+    expect(hurt).toMatchObject({ drops: [], toIr: ['k1'] })
+  })
+
+  it('leaves a full QB spot alone where players carry over, but still swaps defenses', () => {
+    pos.qb2 = pos.qb3 = 'QB'
+    pts.qb2 = [15, 15]
+    pts.qb3 = [25, 25]
+    const deep = { ...team, active: [...team.active, 'qb2'] }
+    const ids = (keepers: boolean) => planPickups(deep, ['qb3', 'd2'], env(ctx(), { keepers })).map((x) => [x.id, x.drops])
+    expect(ids(false)).toEqual([['qb3', ['qb2']], ['d2', ['d1']]])
+    expect(ids(true)).toEqual([['d2', ['d1']]])
+  })
+
+  it('looks past this week: a defense who is better now and on bye next week loses', () => {
+    expect(planPickups(team, ['d3'], env())).toEqual([])
+    expect(planPickups(team, ['d3'], env(ctx({ weeks: [16] })))[0].net).toBe(2)
+  })
+})
+
+describe('freeAgentShortlist', () => {
+  it('asks again after a failed request instead of keeping an empty wire', async () => {
+    const players = new Map([['fa', { id: 'fa', pos: 'RB', team: 'TB', injury: null } as Player]])
+    const ask = () => freeAgentShortlist('2026', 16, new Set(), players, ['RB'], { rush_yd: 0.1 })
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    fetch.mockResolvedValueOnce({ ok: false, status: 503 })
+    await expect(ask()).rejects.toThrow('503')
+    fetch.mockResolvedValue({ ok: true, json: async () => [{ player_id: 'fa', stats: { rush_yd: 50 } }, ...restOfWeek] })
+    expect(await ask()).toEqual(['fa'])
+    await ask()
+    expect(fetch).toHaveBeenCalledTimes(2)
+    vi.unstubAllGlobals()
   })
 })
 
@@ -243,6 +354,7 @@ describe('injuryStart and outlook', () => {
 
   it('a first game Out: the measured rate, moved by the injury', () => {
     expect(injuryStart(player({ injury: 'Out' }), 1, pre)!.first).toBeCloseTo(0.35, 2)
+    for (const injury of ['Sus', 'NA', 'DNR']) expect(injuryStart(player({ injury }), 1, pre)!.first).toBeCloseTo(0.35, 2)
     expect(injuryStart(player({ injury: 'Out', pos: 'QB' }), 1, pre)!.first).toBeCloseTo(0.21, 2)
     expect(injuryStart(player({ injury: 'Out', bodyPart: 'Concussion' }), 1, pre)!.first).toBeCloseTo(0.35 * 1.34, 2)
     expect(injuryStart(player({ injury: 'Out', bodyPart: 'Ankle' }), 1, pre)!.first).toBeCloseTo(0.35 * 0.71, 2)
@@ -292,9 +404,9 @@ describe('injuryStart and outlook', () => {
 })
 
 describe('withAvailability', () => {
-  it('scales a hurt starter next week and hands his backup the measured share', () => {
+  it.each(['Out', 'Sus', 'NA', 'DNR'])('scales a starter tagged %s next week and hands his backup the measured share', (injury) => {
     const players = new Map<string, Player>([
-      ['star', { id: 'star', pos: 'RB', team: 'TB', injury: 'Out', status: 'Active', bodyPart: null, injuryNotes: null } as Player],
+      ['star', { id: 'star', pos: 'RB', team: 'TB', injury, status: 'Active', bodyPart: null, injuryNotes: null } as Player],
       ['back', { id: 'back', pos: 'RB', team: 'TB', injury: null, status: 'Active' } as Player],
     ])
     const raw: Record<string, number> = { star: 18, back: 6 }

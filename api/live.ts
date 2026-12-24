@@ -4,7 +4,7 @@
 
 import type { LiveGame, LiveSnapshot } from '../shared/live.js'
 import { cached, getJson } from './_lib/cache.js'
-import { weekCtx } from './_lib/sleeper.js'
+import { currentWeek } from './_lib/sleeper.js'
 import { teamAbbr } from './_lib/teams.js'
 
 interface Scoreboard {
@@ -16,6 +16,10 @@ interface Scoreboard {
 }
 
 const QUARTER = 900
+/** The app polls live scores every 30 seconds. Past this, Sleeper's schedule says more than a stopped clock. */
+const STALE_OK = 2 * 60_000
+/** A week that's over doesn't change. */
+const isOver = (games: LiveGame[]) => games.length > 0 && games.every((g) => g.state === 'final')
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x))
 
 async function build(season: string, week: number): Promise<LiveSnapshot> {
@@ -46,6 +50,11 @@ async function build(season: string, week: number): Promise<LiveSnapshot> {
       awayScore: Number(side('away')?.score) || 0,
     })
   }
+  // Passed on as it is, an empty scoreboard reads as every team on bye.
+  if (!games.length) {
+    const now = await currentWeek().catch(() => null)
+    if (data.events?.length || (now?.inSeason && now.season === season)) throw new Error(`ESPN scoreboard: no games for ${season} week ${week}`)
+  }
   return { updatedAt: Date.now(), season, week, games }
 }
 
@@ -55,13 +64,13 @@ export async function GET(req: Request) {
     let season = q.get('season') ?? ''
     let week = Number(q.get('week'))
     if (!/^\d{4}$/.test(season) || !(week >= 1 && week <= 18)) {
-      const wk = await cached('week-ctx', 5 * 60_000, weekCtx)
+      const wk = await currentWeek()
       season = wk.season
       week = wk.week
     }
-    const snap = await cached(`live-${season}-${week}`, 8_000, () => build(season, week))
-    // A week that's over doesn't change: let the CDN keep it (trade history reads every past week's kickoffs).
-    const over = snap.games.length > 0 && snap.games.every((g) => g.state === 'final')
+    const snap = await cached(`live-${season}-${week}`, 8_000, (s) => (isOver(s.games) ? Infinity : STALE_OK), () => build(season, week))
+    // Let the CDN keep a finished week (trade history reads every past week's kickoffs).
+    const over = isOver(snap.games)
     const cache = over ? 'public, s-maxage=3600, stale-while-revalidate=86400' : 'public, s-maxage=10, stale-while-revalidate=20'
     return Response.json(snap, { headers: { 'cache-control': cache } })
   } catch (e) {

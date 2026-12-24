@@ -1,31 +1,15 @@
 import { lineupAt, SLOT_ELIGIBILITY } from './lineup'
+import { edgeReliability } from './playerRanks'
 import { scoreStats } from './scoring'
+import { getWeekRows } from './sleeper'
 import type { EvalContext } from './trade'
 import type { Player } from './types'
-
-const OFFENSE = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF']
-
-let weekPool: { key: string; rows: Promise<{ player_id: string; stats: Record<string, number> }[]> } | null = null
-
-/** One bulk call: every projected player for a week (used only to shortlist free agents). */
-function weekProjections(season: string, week: number) {
-  const key = `${season}:${week}`
-  if (weekPool?.key !== key) {
-    const pos = OFFENSE.map((p) => `position[]=${p}`).join('&')
-    weekPool = {
-      key,
-      rows: fetch(`https://api.sleeper.app/projections/nfl/${season}/${week}?season_type=regular&${pos}`)
-        .then((r) => (r.ok ? r.json() : []))
-        .catch(() => []),
-    }
-  }
-  return weekPool.rows
-}
 
 /**
  * Shortlist free agents worth evaluating: the best few unrostered players at each
  * position the league can start, by this week's projection. The full horizon value is
- * computed later from per-player projections.
+ * computed later from per-player projections. Throws when the week can't be had, so an
+ * outage isn't taken for an empty waiver wire.
  */
 export async function freeAgentShortlist(
   season: string,
@@ -37,7 +21,7 @@ export async function freeAgentShortlist(
   perPosition = 10,
 ): Promise<string[]> {
   const startable = new Set(slots.flatMap((s) => SLOT_ELIGIBILITY[s] ?? []))
-  const rows = await weekProjections(season, week)
+  const rows = await getWeekRows(season, week, startable.has('LB') || startable.has('DL') || startable.has('DB'))
   const byPos = new Map<string, { id: string; pts: number }[]>()
   for (const r of rows) {
     const p = players.get(r.player_id)
@@ -84,6 +68,42 @@ export interface Pickup {
   /** Raw projected points over the horizon. */
   total: number
   reason: string
+  /** His position is full: the player there who makes way for him. */
+  swap: string | null
+}
+
+/**
+ * Share of a week's gain to count when a kicker or defense replaces another one. Projected
+ * gaps between them barely hold past the current week (EDGE_KEPT in playerRanks.ts). When
+ * one of the two isn't playing (a bye, out) the gap is real and counts in full.
+ */
+export function swapKept(ctx: EvalContext, pos: string, id: string, out: string | null, week: number): number {
+  if (!out || (pos !== 'K' && pos !== 'DEF') || ctx.points(out, week) <= 0 || ctx.points(id, week) <= 0) return 1
+  return edgeReliability(ctx.weeks[0])(pos, week)
+}
+
+const HOUR = 3_600_000
+const PACIFIC = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', weekday: 'short', hour: 'numeric', hourCycle: 'h23' })
+const pacific = (ms: number) => {
+  const parts = PACIFIC.formatToParts(ms)
+  const of = (type: string) => parts.find((p) => p.type === type)!.value
+  return { day: of('weekday'), hour: Number(of('hour')) }
+}
+
+/**
+ * Leagues with waivers on every day: nobody can be added on the spot, only claimed at a daily run. The last run
+ * still to come that a pickup due by `deadline` can go through at, null when there's none left, and undefined
+ * where the rule isn't known to hold. The settings are undocumented (README: how it was measured), so it's
+ * kept to exactly what was seen: `daily_waivers_days` 5461, runs Wednesday to Sunday, done within the hour.
+ */
+export function claimBy(settings: Record<string, unknown>, deadline: number | null, now: number): number | null | undefined {
+  const at = settings.daily_waivers_hour
+  if (settings.daily_waivers !== 1 || settings.daily_waivers_days !== 5461 || typeof at !== 'number' || !Number.isInteger(at) || at < 0 || at > 23 || !deadline) return undefined
+  const none = ['Mon', 'Tue']
+  if (none.includes(pacific(deadline).day)) return undefined
+  let run = Math.floor(deadline / HOUR) * HOUR - HOUR
+  while (pacific(run).hour !== at) run -= HOUR
+  return run > now && !none.includes(pacific(run).day) ? run : null
 }
 
 /** How many of a position a roster can usefully hold before the next one is dead weight. */
@@ -113,6 +133,8 @@ export function demand(slots: string[], pos: string): number {
  * horizon. That's positionally aware by construction: a third QB never starts in a
  * one-QB league, so he adds nothing however many points he's projected. Ties (pure
  * depth adds) go to the position the roster is thinnest at relative to what it starts.
+ * At a full position `canSwap` allows, he's judged as a straight swap for
+ * whoever there is best replaced, over every week: better this week and worse next can lose.
  */
 export function rankPickups(
   roster: string[],
@@ -120,6 +142,7 @@ export function rankPickups(
   ctx: EvalContext,
   posOf: (id: string) => string,
   limit = 6,
+  canSwap: (pos: string) => boolean = () => false,
 ): Pickup[] {
   const caps = positionCaps(ctx.slots)
   const counts = new Map<string, number>()
@@ -129,32 +152,42 @@ export function rankPickups(
     lineupAt(roster, w, ctx).total,
   )
 
+  const totalOf = (id: string) => ctx.weeks.reduce((s, w) => s + ctx.points(id, w), 0)
   const out: (Pickup & { need: number })[] = []
   for (const id of candidates) {
     if (roster.includes(id)) continue
     const pos = posOf(id)
-    const startWeeks: number[] = []
-    let gain = 0
-    let total = 0
-    ctx.weeks.forEach((w, i) => {
-      const pts = ctx.points(id, w)
-      total += pts
-      if (pts <= 0) return
-      const lu = lineupAt([...roster, id], w, ctx)
-      const d = lu.total - base[i]
-      if (d > 0.005) {
-        gain += d
-        startWeeks.push(w)
-      }
-    })
     const have = counts.get(pos) ?? 0
     const cap = caps[pos]
-    const starts = gain > 0.05
     // Hard cap at QB/TE/K/DEF: two QBs (one-QB league) means no third, however well
     // he projects. Upgrading a position that's full is a swap, not a pickup.
-    if (cap !== undefined && have >= cap) continue
+    const full = cap !== undefined && have >= cap
+    if (full && !canSwap(pos)) continue
     const dem = demand(ctx.slots, pos)
     if (dem === 0) continue
+    const total = totalOf(id)
+    const playOut = (swap: string | null) => {
+      const ids = [...roster.filter((x) => x !== swap), id]
+      const startWeeks: number[] = []
+      let gain = 0
+      ctx.weeks.forEach((w, i) => {
+        if (!swap && ctx.points(id, w) <= 0) return
+        const d = lineupAt(ids, w, ctx).total - base[i]
+        if (d > 0.005) startWeeks.push(w)
+        gain += d * swapKept(ctx, pos, id, swap, w)
+      })
+      return { swap, gain, startWeeks }
+    }
+    // Whoever is best replaced; a tie (neither would start) goes to the lower projection.
+    const { swap, gain, startWeeks } = full
+      ? roster
+          .filter((x) => posOf(x) === pos)
+          .sort((a, b) => totalOf(a) - totalOf(b))
+          .map(playOut)
+          .reduce((a, b) => (b.gain > a.gain + 1e-6 ? b : a))
+      : playOut(null)
+    const starts = gain > 0.05
+    if (full && !starts) continue
     // Depth target: the position's share of the starting lineup, scaled up to the whole
     // roster, never past the cap. Shortfall against it is what a depth add should fix.
     const target = Math.min(cap ?? Infinity, (dem * ctx.limit) / ctx.slots.length)
@@ -167,7 +200,7 @@ export function rankPickups(
           ? `Starts Wk ${startWeeks.join(', ')} · +${gain.toFixed(1)} pts`
           : `Starts ${startWeeks.length} of ${ctx.weeks.length} wks · +${gain.toFixed(1)} pts`
       : `${pos} depth · you have ${have}`
-    out.push({ id, gain: starts ? Math.round(gain * 100) / 100 : 0, startWeeks, total: Math.round(total * 10) / 10, reason, need })
+    out.push({ id, gain: starts ? Math.round(gain * 100) / 100 : 0, startWeeks, total: Math.round(total * 10) / 10, reason, swap, need })
   }
   // Real lineup gains first; then depth at the thinnest position; no more than two per position.
   out.sort((a, b) => b.gain - a.gain || b.need - a.need || b.total - a.total)

@@ -4,8 +4,11 @@
 
 import type { LiveGame, LiveSnapshot } from '../../shared/live'
 import { gameLabel, type LiveWeek } from './live'
-import { optimizeLineup } from './lineup'
+import { lineupAt, optimizeLineup, starterSlots } from './lineup'
+import { readyRoster } from './moves'
 import { phi, scoreSd } from './power'
+import { onPace, weekLock, type Scorer } from './scoring'
+import type { League, MatchupRow, Player, PlayerProjections, Team } from './types'
 
 /** One NFL game as a matchup sees it. */
 export interface GameClock {
@@ -78,7 +81,7 @@ async function fromSleeper(season: string, week: number): Promise<Map<string, Ga
       remaining: state === 'post' ? 0 : state === 'in' ? 0.5 : 1,
       // The schedule has the day but no kickoff time, so a game to come just says so.
       label: state === 'post' ? 'Final' : state === 'in' ? 'Live' : 'Not started',
-      kickoff: Date.parse(g.date) || 0,
+      kickoff: 0,
     }
     out.set(g.home, game)
     out.set(g.away, game)
@@ -94,7 +97,7 @@ export interface LiveLine {
   actual: number
   /** Projection for the whole game. */
   proj: number
-  /** Scored so far plus the projection for what's left of the game. */
+  /** Where he finishes on pace (`onPace`): scored so far plus the projection for what's left of the game. */
   live: number
   remaining: number
   game: GameClock | null
@@ -113,20 +116,30 @@ export function liveLine(
   games: Map<string, GameClock>,
   byeWeek: boolean,
   factor = 1,
+  pos?: string,
 ): LiveLine {
   const game = team ? (games.get(team) ?? null) : null
   const bye = byeWeek || (!game && games.size > 0)
   const remaining = bye ? 0 : (game?.remaining ?? 1)
   const f = game?.state === 'in' ? factor : 1
-  return { id, actual, proj, live: actual + proj * remaining * f, remaining: remaining * f, game, bye, factor: f }
+  return { id, actual, proj, live: onPace(actual, proj, remaining * f, pos), remaining: remaining * f, game, bye, factor: f }
 }
 
-/** What the news says about a player mid-game: 0 if he's out for the rest of it, a share if he might come back, 1 if nothing. */
-export function inGameFactor(news: readonly { title: string; description: string | null; published: number }[], kickoff: number): number {
+/** A game that's on kicked off no longer ago than this: how far back to read when the kickoff isn't known. */
+const GAME_MS = 4 * 3600_000
+
+/**
+ * What the news, newest first, says about a player mid-game: 0 if he's out for the rest of
+ * it, a share if he might come back, 1 if nothing, or if he's back in. `kickoff` is 0 when
+ * the source doesn't say.
+ */
+export function inGameFactor(news: readonly { title: string; description: string | null; published: number }[], kickoff: number, now = Date.now()): number {
+  const since = kickoff || now - GAME_MS
   for (const n of news) {
-    if (n.published < kickoff) break
+    if (n.published < since) break
     const text = `${n.title} ${n.description ?? ''}`
     if (/(ruled out|won'?t return|will not return|not return to|out for the (rest of the )?(game|day|night)|carted off|done for the day)/i.test(text)) return 0
+    if (/(?<!\b(not|never|yet)\s|n['’]t\s)(returned to|back in|re-?entered) (the |this |\w+day['’]s )?(game|contest|matchup|action)\b/i.test(text)) return 1
     if (/doubtful to return/i.test(text)) return 0.2
     if (/questionable to return/i.test(text)) return 0.5
   }
@@ -192,21 +205,6 @@ export function liveWinChance(a: LiveTotal, b: LiveTotal): number {
   return phi((a.live - b.live) / Math.sqrt(v))
 }
 
-/** A roster's starters this week as live lines, from Sleeper's matchup row. */
-export function rowLines(
-  row: { starters: string[] | null; players_points: Record<string, number> | null },
-  points: (id: string, week: number) => number,
-  teamOf: (id: string) => string | null | undefined,
-  isBye: (id: string) => boolean,
-  week: number,
-  games: Map<string, GameClock>,
-  factorOf: (id: string) => number = () => 1,
-): LiveLine[] {
-  return (row.starters ?? [])
-    .filter((id) => id && id !== '0')
-    .map((id) => liveLine(id, row.players_points?.[id] ?? 0, points(id, week), teamOf(id), games, isBye(id), factorOf(id)))
-}
-
 /**
  * The other week of a two-week round for one team: the points from its earlier week, and
  * the projection (best lineup) and spread for its later week.
@@ -229,4 +227,142 @@ export function roundExtra(
     for (const s of lu.slots) if (s.playerId) variance += scoreSd(s.points, posOf(s.playerId)) ** 2 * varianceScale
   }
   return { banked, projected, variance }
+}
+
+export interface Side {
+  team: Team
+  starters: { slot: string; line: LiveLine | null }[]
+  bench: LiveLine[]
+  /** The matchup: this week, plus the other week of a two-week round. */
+  total: LiveTotal
+  extra: RoundExtra | undefined
+}
+
+export interface WeekGame {
+  sides: [Side, Side]
+  /** Chance the first side wins with both lineups as they're set in Sleeper. */
+  win: number
+  /** The same if both managers still set their best lineup. */
+  bestWin: number
+  /** Everyone has played: the result is in. */
+  over: boolean
+}
+
+/** What a week's game is worked out from. */
+export interface WeekCtx {
+  league: League
+  players: Map<string, Player>
+  week: number
+  board: { scorer: Scorer; projections: Map<string, PlayerProjections> }
+  rows: MatchupRow[]
+  games: Map<string, GameClock>
+  roundWeeks: number[]
+  earlier: Map<number, number>
+  factorOf: (id: string) => number
+}
+
+const isSet = (starters: string[] | null | undefined) => !!starters?.some((id) => id && id !== '0')
+
+/**
+ * The lineup each team has set this week: its matchup row's. Sleeper's roster can still have last
+ * week's, so it only stands in while the row has none.
+ */
+export function withLineups(teams: Team[], rows: MatchupRow[] | null | undefined): Team[] {
+  if (!rows?.length) return teams
+  const byId = new Map(rows.map((r) => [r.roster_id, r.starters]))
+  return teams.map((t) => {
+    const starters = byId.get(t.rosterId)
+    return isSet(starters) ? { ...t, starters: starters! } : t
+  })
+}
+
+/** One team's week, and its total had it set its best lineup. */
+export function sideFor(team: Team, ctx: WeekCtx): { side: Side; best: LiveTotal } {
+  const { league, players, week, board, games } = ctx
+  const { scorer } = board
+  const slots = starterSlots(league.roster_positions)
+  const posOf = (id: string) => players.get(id)?.pos ?? '?'
+  const positionsOf = (id: string) => players.get(id)?.positions ?? []
+  const bestBall = league.settings.best_ball === 1
+  const later = ctx.roundWeeks.filter((w) => w > week)
+
+  const row = ctx.rows.find((r) => r.roster_id === team.rosterId)
+  const [asSet] = withLineups([team], ctx.rows)
+  // A best lineup can use a player who only has to be moved off IR. In best ball he scores nothing until he is.
+  const roster = bestBall ? team.active : readyRoster(team, week, scorer.points, players, league.settings)
+  const best = lineupAt(roster, week, {
+    slots, points: scorer.points, positionsOf, lock: weekLock(scorer, asSet, bestBall),
+  })
+  const bestIds = best.slots.map((s) => s.playerId)
+  const set = bestBall ? bestIds : (asSet.starters ?? [])
+  const lineOf = (id: string) =>
+    liveLine(
+      id,
+      row?.players_points?.[id] ?? 0,
+      // The whole game's projection; on the field, he's playing, whatever his tag said.
+      scorer.live(id)?.proj ?? scorer.proj(id, week),
+      players.get(id)?.team,
+      games,
+      board.projections.get(id)?.[week] === null,
+      ctx.factorOf(id),
+      posOf(id),
+    )
+  const starters = slots.map((slot, i) => {
+    const id = set[i]
+    return { slot, line: id && id !== '0' ? lineOf(id) : null }
+  })
+  const sidelined = new Set([...team.reserve, ...team.taxi, ...set])
+  const bench = (row?.players ?? []).filter((id) => !sidelined.has(id)).map(lineOf)
+  bench.sort((a, b) => b.actual - a.actual || b.proj - a.proj)
+  // A two-week round: the earlier week's points and the later week's projection count too.
+  const extra = roundExtra(ctx.earlier.get(team.rosterId) ?? 0, later, slots, roster, scorer.points, positionsOf, posOf)
+  const totalOf = (lines: (LiveLine | null)[]) => withRound(liveTotal(lines.filter((l) => l !== null), posOf), extra)
+  const total = totalOf(starters.map((s) => s.line))
+  if (bestBall) {
+    // Sleeper's score is the best lineup so far, and anyone still to play can break into it.
+    total.actual = (row?.points ?? 0) + (extra?.banked ?? 0)
+    total.yetToPlay += bench.filter((l) => l.remaining > 0 && l.proj > 0).length
+  }
+  return { side: { team, starters, bench, extra, total }, best: bestBall ? total : totalOf(bestIds.map((id) => (id ? lineOf(id) : null))) }
+}
+
+/** Everyone in these lineups has played: their scores are in. */
+export const allPlayed = (sides: Side[]) =>
+  sides.every((s) => s.total.yetToPlay === 0 && s.total.variance <= 1e-9) &&
+  sides.some((x) => x.starters.some((s) => s.line?.game && s.line.game.state !== 'pre'))
+
+/**
+ * This week's game between two teams, the one answer My team and Matchup both show. The
+ * lineups are the ones set in Sleeper, the points so far Sleeper's own. In best ball nobody
+ * sets one: it's the best lineup on pace, which ends up the best one after the fact.
+ */
+export function gameFor(pair: [Team, Team], ctx: WeekCtx): WeekGame {
+  const [a, b] = pair.map((t) => sideFor(t, ctx))
+  return {
+    sides: [a.side, b.side],
+    win: liveWinChance(a.side.total, b.side.total),
+    bestWin: liveWinChance(a.best, b.best),
+    over: allPlayed([a.side, b.side]),
+  }
+}
+
+/** A win chance in words: never 0% or 100% while there's football left to play. */
+export const winLabel = (x: number, over = false) => (!over && x >= 0.995 ? '>99%' : !over && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
+
+/** "53% if both set their best", when that isn't what the lineups as set already say. */
+export const bestNote = (g: WeekGame) =>
+  g.over || winLabel(g.bestWin) === winLabel(g.win) ? null : `${winLabel(g.bestWin)} if both set their best`
+
+/** The end of a game: each side's last player still to finish (null: nobody), and the first side's lead. */
+export interface LastPlayers {
+  left: [string | null, string | null]
+  lead: number
+}
+
+/** Set once at most one player is left on either side, so the game comes down to him. Not in best ball, nor with a week of the round to come. */
+export function lastPlayers(g: WeekGame, bestBall: boolean): LastPlayers | null {
+  if (bestBall || g.over || g.sides.some((s) => s.extra?.projected)) return null
+  const left = g.sides.map((s) => s.starters.flatMap(({ line: l }) => (l && l.remaining > 0 && l.proj > 0 ? [l.id] : [])))
+  if (left.some((ids) => ids.length > 1) || !left.flat().length) return null
+  return { left: [left[0][0] ?? null, left[1][0] ?? null], lead: Math.round((g.sides[0].total.actual - g.sides[1].total.actual) * 100) / 100 }
 }

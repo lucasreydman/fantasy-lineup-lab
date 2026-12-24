@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { aliveTeams, describeStatus, inPlayoffs, playoffSeeds, roundOfWeek, seasonStatus, standingOrder, stillAlive, survivalWeights, type Brackets } from './bracket'
+import { aliveTeams, describeStatus, inPlayoffs, matchName, playoffSeeds, roundOfWeek, seasonStatus, standingOrder, stillAlive, survivalWeights, titleGames, type Brackets } from './bracket'
 import { inGameFactor, liveLine, liveTotal, liveWinChance, roundExtra, withRound } from './liveMatchup'
-import { mergePower, powerRankings, projectLiveBracket, type PowerInput } from './power'
+import { powerRankings, projectLiveBracket, type PowerInput } from './power'
 import type { BracketMatch, Team } from './types'
 
 // A real 10-team, 6-seed league in Week 15 (Sleeper's own JSON): rosters 6 and 1 have byes.
@@ -32,6 +32,18 @@ const week16: Brackets = {
 }
 
 describe('seasonStatus', () => {
+  it("doesn't call the season over with a game for a place still to come", () => {
+    // Beaten in round one, off in Week 16, playing for fifth in Week 17.
+    const late = { ...week16, winners: week16.winners.map((m) => (m.p === 5 ? { ...m, r: 3 } : m)) }
+    const out = seasonStatus(10, late, settings, 16)
+    expect(out).toMatchObject({ kind: 'eliminated', next: '5th place game in Week 17', nextWeek: 17 })
+    expect(describeStatus(out, () => '').detail).toBe('Out in the quarterfinal. Next: 5th place game in Week 17.')
+    // Lost the consolation opener, with nothing left.
+    const done = seasonStatus(4, week16, settings, 16)
+    expect(done).toEqual({ kind: 'missed' })
+    expect(describeStatus(done, () => '').detail).toBe('Season over')
+  })
+
   it('reads the playoff round off the week', () => {
     expect(roundOfWeek(settings, 14)).toBe(0)
     expect(roundOfWeek(settings, 15)).toBe(1)
@@ -83,6 +95,43 @@ describe('still alive filter', () => {
   })
 })
 
+describe('a 7-team bracket, where two beaten teams meet on the way to fifth place', () => {
+  // As Sleeper sends it in the semifinal week of a league that reseeds: the semifinals have lost their feeding links.
+  const semis: BracketMatch[] = [
+    { m: 1, r: 1, w: 8, l: 3, t1: 3, t2: 8 },
+    { m: 2, r: 1, w: 1, l: 7, t1: 7, t2: 1 },
+    { m: 3, r: 1, w: 5, l: 4, t1: 5, t2: 4 },
+    { m: 4, r: 2, w: null, l: null, t1: 9, t2: 1 },
+    { m: 5, r: 2, w: null, l: null, t1: 5, t2: 8 },
+    { m: 6, r: 2, w: null, l: null, t1: 3, t2: 4 },
+    { m: 7, p: 1, r: 3, w: null, l: null, t1: null, t2: null, t1_from: { w: 4 }, t2_from: { w: 5 } },
+    { m: 8, p: 3, r: 3, w: null, l: null, t1: null, t2: null, t1_from: { l: 4 }, t2_from: { l: 5 } },
+    { m: 9, p: 5, r: 3, w: null, l: null, t1: 7, t2: null, t2_from: { w: 6 } },
+  ]
+  const s7 = { ...settings, playoff_teams: 7 }
+  const b: Brackets = { winners: semis, losers: [] }
+  const path = (list: BracketMatch[]) => titleGames(list).map((m) => m.m)
+
+  it('leaves that game off the title path, before and after the teams are known', () => {
+    expect(path(semis)).toEqual([1, 2, 3, 4, 5, 7])
+    // The final week: every link gone, only who has lost tells.
+    expect(path(semis.map((m) => ({ ...m, t1_from: null, t2_from: null })))).toEqual([1, 2, 3, 4, 5, 7])
+    // Week one of the playoffs: nobody has lost yet, only the links tell.
+    const drawn = semis.map((m) => (m.r === 1 ? { ...m, w: null, l: null } : { ...m, t1: null, t2: null }))
+    expect(path(drawn.map((m) => (m.m === 6 ? { ...m, t1_from: { l: 1 }, t2_from: { l: 3 } } : m)))).toEqual([1, 2, 3, 4, 5, 7])
+    expect(path(winners)).toEqual([1, 2, 3, 4, 6])
+  })
+
+  it('calls its teams eliminated and gives their later weeks no weight', () => {
+    const out = seasonStatus(3, b, s7, 16)
+    expect(out).toMatchObject({ kind: 'game', title: false, label: '5th place semifinal', opponent: 4 })
+    expect(stillAlive(3, out, b)).toBe(false)
+    expect(Object.fromEntries(survivalWeights({ weeks: [16, 17], settings: s7, currentWeek: 16, status: out, currentWin: 0.5, futureWin: () => 0.5 }))).toEqual({ 16: 1, 17: 0 })
+    expect(seasonStatus(9, b, s7, 16)).toMatchObject({ title: true, label: 'Semifinal', opponent: 1 })
+    expect(matchName(semis[8], semis)).toBe('5th place game')
+  })
+})
+
 describe('playoff seeds and what each week is worth', () => {
   it("reads the seeds off Sleeper's bracket: byes on top, then the standings", () => {
     // Records, then points for: 6 (23-5), 1 and 7 (21-7, 1 more points), 10, 3, 5 ...
@@ -122,6 +171,17 @@ describe('live scoring', () => {
     expect(inGameFactor([n('Doubtful to return (hamstring)', 2_000)], kickoff)).toBe(0.2)
     // Old news (before kickoff) isn't about this game.
     expect(inGameFactor([n('Ruled out for Week 14', 500)], kickoff)).toBe(1)
+    // Back in: the older report no longer counts. Not back yet, or hurt again: it does.
+    const doubt = n('Kelce questionable to return with knee injury', 2_000)
+    expect(inGameFactor([n("Kelce (knee) has returned to Sunday's game", 3_000), doubt], kickoff)).toBe(1)
+    expect(inGameFactor([n('Kelce, questionable to return earlier, is back in the game', 3_000)], kickoff)).toBe(1)
+    expect(inGameFactor([n('Kelce has not returned to the game', 3_000), doubt], kickoff)).toBe(0.5)
+    expect(inGameFactor([n("Kelce hasn't returned to the game", 3_000), doubt], kickoff)).toBe(0.5)
+    expect(inGameFactor([n('Kelce ruled out after he returned to the game', 4_000), doubt], kickoff)).toBe(0)
+    // Kickoff unknown: today's news counts, last week's doesn't.
+    const now = 10 * 86_400_000
+    expect(inGameFactor([n('Ruled out for Week 14', now - 7 * 86_400_000)], 0, now)).toBe(1)
+    expect(inGameFactor([n('Ruled out for the rest of the game', now - 3600_000)], 0, now)).toBe(0)
     const games = new Map([['CIN', { state: 'in' as const, remaining: 0.5, label: 'Q2', kickoff }]])
     const hurt = liveLine('chase', 6, 20, 'CIN', games, false, 0)
     expect(hurt.live).toBe(6)
@@ -144,6 +204,9 @@ describe('live scoring', () => {
       ['BUF', { state: 'in' as const, remaining: 0.5, label: 'Q2', kickoff: 0 }],
       ['DAL', { state: 'pre' as const, remaining: 1, label: 'Sun', kickoff: 0 }],
     ])
+    // A defense has its shutout points at kickoff: on pace for its projection, not the two added up.
+    const def = (left: number) => liveLine('KC', 10, 7, 'KC', new Map([['KC', { state: 'in' as const, remaining: left, label: '', kickoff: 0 }]]), false, 1, 'DEF')
+    expect([1, 0.5, 0].map((left) => def(left).live)).toEqual([7, 8.5, 10])
     const done = liveLine('a', 21, 15, 'KC', games, false)
     const half = liveLine('b', 8, 16, 'BUF', games, false)
     const pre = liveLine('c', 0, 12, 'DAL', games, false)
@@ -209,7 +272,7 @@ describe('power rankings in the playoffs', () => {
   })
 
   it('projects every later game: favourites advance, each meeting judged on the seasons it happened', () => {
-    const r = mergePower([powerRankings(input), powerRankings({ ...input, seed: 9 })])
+    const r = powerRankings({ ...input, sims: 6000 })
     const { games, champion } = projectLiveBracket(r.live!.games)
     const of = (m: number) => games.find((g) => g.m === m)!
     // Quarterfinals: 10 (20 a week) beats 3; 7 (17) beats 5 (15). Byes 6 (16) and 1 (11) wait.
@@ -224,6 +287,16 @@ describe('power rankings in the playoffs', () => {
     // The champion's title odds agree with being the favourite.
     const best = [...r.teams].sort((a, b) => b.titlePct! - a.titlePct!)[0]
     expect(best.rosterId).toBe(10)
+  })
+
+  it('decides a round already scored on its points while Sleeper has yet to post the result', () => {
+    // Week 15 is in: 3 beat 10 and 5 beat 7, against the projections.
+    const r = powerRankings({ ...input, weeks: [16, 17], roundBanked: { 3: 120, 10: 90, 5: 101, 7: 100 } })
+    const won = (m: number) => r.live!.games.find((g) => g.m === m)!.t1WinPct
+    expect([won(1), won(2)].every((x) => x === 0 || x === 1)).toBe(true)
+    const of = (id: number) => r.teams.find((t) => t.rosterId === id)!
+    expect([3, 5].map((id) => of(id).advance![0])).toEqual([1, 1])
+    expect([10, 7].map((id) => of(id).titlePct)).toEqual([0, 0])
   })
 
   it('keeps results that are in and counts points already scored this week', () => {

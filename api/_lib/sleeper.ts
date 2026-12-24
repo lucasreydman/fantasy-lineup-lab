@@ -2,18 +2,27 @@
 // tables built from weekly actuals.
 
 import { DVP_POSITIONS, type DvpAgg } from '../../shared/market.js'
-import { getJson } from './cache.js'
+import { cached, getJson } from './cache.js'
 
 interface NflState { week: number; leg: number; season: string; season_type: string; previous_season: string }
-interface SchedGame { week: number; status: string; home: string; away: string }
+interface SchedGame { week: number; status: string; date?: string; home: string; away: string }
 
-export const nflState = () => getJson<NflState>('https://api.sleeper.app/v1/state/nfl')
+const MIN = 60_000
+const DAY = 24 * 60 * MIN
+/** Everything else waits on these two, so they get less time than a feed does. */
+const quick = () => ({ signal: AbortSignal.timeout(4_000) })
+
+export const nflState = () => getJson<NflState>('https://api.sleeper.app/v1/state/nfl', quick())
 
 export interface WeekCtx {
   season: string
   week: number
   /** `home|away` for every game of that week */
   pairs: Set<string>
+  /** The season is on: every week has games, so a scoreboard without any is a fault. */
+  inSeason: boolean
+  /** A game still to come kicks off within two days: by then every source has something up. */
+  soon: boolean
 }
 
 /**
@@ -22,11 +31,12 @@ export interface WeekCtx {
  */
 export async function weekCtx(): Promise<WeekCtx> {
   const state = await nflState()
-  const schedule = await getJson<SchedGame[] | null>(`https://api.sleeper.app/schedule/nfl/regular/${state.season}`)
+  const schedule = await getJson<SchedGame[] | null>(`https://api.sleeper.app/schedule/nfl/regular/${state.season}`, quick())
     .then((s) => s ?? [])
     .catch(() => [] as SchedGame[])
+  const inSeason = state.season_type === 'regular' || state.season_type === 'post'
   let week = 1
-  if (state.season_type === 'regular' || state.season_type === 'post') {
+  if (inSeason) {
     let done = 0
     for (let w = 1; w <= 18; w++) {
       const games = schedule.filter((g) => g.week === w)
@@ -35,9 +45,14 @@ export async function weekCtx(): Promise<WeekCtx> {
     }
     week = Math.min(18, Math.max(state.week || 1, done + 1))
   }
-  const pairs = new Set(schedule.filter((g) => g.week === week).map((g) => `${g.home}|${g.away}`))
-  return { season: state.season, week, pairs }
+  const slate = schedule.filter((g) => g.week === week)
+  const pairs = new Set(slate.map((g) => `${g.home}|${g.away}`))
+  const soon = inSeason && slate.some((g) => g.status === 'pre_game' && Date.parse(g.date ?? '') - Date.now() < 2 * DAY)
+  return { season: state.season, week, pairs, inSeason, soon }
 }
+
+/** The same, shared by every function on this instance. */
+export const currentWeek = () => cached('week-ctx', 5 * MIN, 60 * MIN, weekCtx)
 
 export function completedWeeks(state: NflState): number {
   if (state.season_type === 'regular') return Math.max(0, Math.min(state.week, state.leg) - 1)
@@ -64,7 +79,13 @@ export async function buildDvp(season: string, through: number): Promise<DvpAgg>
   for (let i = 0; i < weeks.length; i += 4) {
     const chunk = await Promise.all(
       weeks.slice(i, i + 4).map((w) =>
-        getJson<StatEntry[] | null>(`https://api.sleeper.com/stats/nfl/${season}/${w}?season_type=regular&${pos}`).then((d) => d ?? []),
+        getJson<StatEntry[] | null>(`https://api.sleeper.com/stats/nfl/${season}/${w}?season_type=regular&${pos}`, {
+          signal: AbortSignal.timeout(12_000),
+        }).then((d) => {
+          // These weeks are over. Adding up without one would keep a short table for a day or more.
+          if (!d?.length) throw new Error(`Sleeper stats: ${season} week ${w} came back empty`)
+          return d
+        }),
       ),
     )
     for (const entries of chunk) {

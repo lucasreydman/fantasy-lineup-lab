@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { useDialog } from '../lib/dialog'
 import { LogoMark } from './LogoMark'
 
 interface InstallPromptEvent extends Event {
@@ -133,15 +134,13 @@ const STEPS: Record<Platform, { label: string; steps: ReactNode[] }> = {
 export function InstallSheet({ onClose }: { onClose: () => void }) {
   const install = useInstall()
   const [tab, setTab] = useState<Platform>(install.platform)
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const dialog = useDialog(onClose)
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-center sm:p-4"
+      ref={dialog}
+      tabIndex={-1}
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 outline-none backdrop-blur-sm sm:items-center sm:p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -181,6 +180,7 @@ export function InstallSheet({ onClose }: { onClose: () => void }) {
               key={p}
               type="button"
               onClick={() => setTab(p)}
+              aria-pressed={tab === p}
               className={`flex-1 rounded-full px-2 py-1.5 text-[12px] font-semibold transition ${
                 tab === p ? 'bg-panel-3 text-ink' : 'text-muted hover:text-ink'
               }`}

@@ -1,7 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { BLEND_LABEL, type BlendPart, type BlendResult } from '../lib/blend'
+import { useDialog } from '../lib/dialog'
 import { newsVsTag, type Flag, type FlagLevel } from '../lib/flags'
+import { opening } from '../lib/labWords'
 import { gameLabel } from '../lib/live'
 import type { PlayerLive } from '../lib/scoring'
 import { getPlayerNews } from '../lib/sleeper'
@@ -9,7 +11,7 @@ import type { NewsItem, Player } from '../lib/types'
 import type { RowAction } from './RowActions'
 import { fmt, InjuryTag, PlayerAvatar, PosText, signed, Spinner } from './ui'
 
-export const FLAG_STYLE: Record<FlagLevel, string> = {
+const FLAG_STYLE: Record<FlagLevel, string> = {
   danger: 'bg-down/12 text-down ring-down/30',
   warn: 'bg-warn/12 text-warn ring-warn/30',
   info: 'bg-panel-3 text-muted ring-line',
@@ -63,15 +65,20 @@ interface Props {
   /** Where his game stands, when `week` is the week in progress. */
   live?: PlayerLive | null
   actions?: RowAction[]
+  /** Opens the trade lab with him coming to you: another team's player, while trades are open. */
+  tradeLink?: string
+  /** A line on where he stands with your team. */
+  note?: ReactNode
   onClose: () => void
 }
 
 /** A player's card: what's wrong (if anything), this week's projection, the latest news, and what you can do. */
-export function PlayerSheet({ id, player, flags, week, opponent, points, blend, live, actions = [], onClose }: Props) {
+export function PlayerSheet({ id, player, flags, week, opponent, points, blend, live, actions = [], tradeLink, note, onClose }: Props) {
   const playing = live && live.state !== 'pre' ? live : null
   const [news, setNews] = useState<NewsItem[] | null>(null)
   const [newsError, setNewsError] = useState(false)
   const [open, setOpen] = useState<number | null>(null)
+  const dialog = useDialog(onClose)
 
   useEffect(() => {
     let live = true
@@ -79,13 +86,10 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
       (n) => live && setNews(n),
       () => live && setNewsError(true),
     )
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
     return () => {
       live = false
-      window.removeEventListener('keydown', onKey)
     }
-  }, [id, onClose])
+  }, [id])
 
   const name = player ? `${player.first} ${player.last}`.trim() : `Player ${id}`
   const pos = player?.pos ?? ''
@@ -95,7 +99,9 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
   // bubbles through portals, so a tap here must never reach the row underneath.
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-[2px] sm:items-center sm:p-4"
+      ref={dialog}
+      tabIndex={-1}
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 outline-none backdrop-blur-[2px] sm:items-center sm:p-4"
       onClick={(e) => {
         e.stopPropagation()
         onClose()
@@ -139,7 +145,8 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
+        <div tabIndex={0} className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4 focus-visible:-outline-offset-2">
+          {note && <div className="rounded-2xl bg-panel-2 px-3.5 py-2.5 text-[13px] leading-6">{note}</div>}
           {flags.length > 0 && (
             <Block title="Status">
               <div className="space-y-2">
@@ -172,7 +179,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
                 <span className="text-muted">Sleeper</span>
                 <span className="tabular text-right">{fmt(blend.sleeper)}</span>
                 {parts.map(([k, v]) => (
-                  <Row key={k} label={BLEND_LABEL[k]} value={signed(v)} tone={v > 0 ? 'text-up' : 'text-down'} />
+                  <Row key={k} label={k === 'health' && v > 0 ? 'Hurt teammate' : BLEND_LABEL[k]} value={signed(v)} tone={v > 0 ? 'text-up' : 'text-down'} />
                 ))}
                 <span className="border-t border-line pt-1 font-semibold">Lineup Lab</span>
                 <span className="tabular border-t border-line pt-1 text-right font-semibold">{fmt(blend.points)}</span>
@@ -191,7 +198,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
                     {n.source} · {timeAgo(n.published)}
                   </div>
                   <h3 className="text-[14px] leading-snug font-semibold">{n.title}</h3>
-                  {n.description && n.description !== n.title && <Clamp text={n.description} />}
+                  {n.description && n.description !== n.title && <Blurb text={n.description} />}
                   {n.analysis && (
                     <>
                       {open === i ? (
@@ -213,6 +220,14 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
             </div>
           </Block>
         </div>
+
+        {tradeLink && (
+          <div className="shrink-0 border-t border-line px-5 pt-3 pb-4">
+            <a href={tradeLink} className={`block rounded-2xl px-4 py-3 text-center text-[14px] font-semibold transition active:scale-[0.98] ${ACTION_TONE.teal}`}>
+              Build a trade
+            </a>
+          </div>
+        )}
 
         {actions.length > 0 && (
           <div className="flex shrink-0 flex-col gap-2 border-t border-line px-5 pt-3 pb-4 sm:flex-row sm:flex-wrap">
@@ -263,14 +278,14 @@ function Row({ label, value, tone }: { label: string; value: string; tone: strin
   )
 }
 
-/** Long blurbs fold to four lines with a "Read more". */
-function Clamp({ text }: { text: string }) {
+/** Long blurbs open on their first sentences, with a "Read more". */
+function Blurb({ text }: { text: string }) {
   const [more, setMore] = useState(false)
-  const long = text.length > 260
+  const start = opening(text)
   return (
     <div>
-      <p className={`text-[13px] leading-relaxed text-muted ${long && !more ? 'line-clamp-4' : ''}`}>{text}</p>
-      {long && (
+      <p className="text-[13px] leading-relaxed text-muted">{more ? text : start}</p>
+      {start !== text && (
         <button type="button" onClick={() => setMore((m) => !m)} className="text-[12px] font-semibold text-muted hover:text-ink">
           {more ? 'Show less' : 'Read more'}
         </button>

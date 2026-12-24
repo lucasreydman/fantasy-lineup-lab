@@ -1,0 +1,257 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { trimPlayers } from '../../shared/players'
+import { carryPairs, pairRows } from './sleeper'
+import type { League, MatchupRow, Player } from './types'
+import { restOfWeek } from './week.fixture'
+
+/** Sleeper, faked: `reply` decides what each URL answers. A fresh copy of the module per test, so nothing is remembered between them. */
+let asked: string[] = []
+let reply: (url: string) => unknown = () => []
+const down = (status: number) => new Response('{}', { status })
+
+beforeEach(() => {
+  asked = []
+  reply = () => []
+  vi.resetModules()
+  vi.stubGlobal('fetch', async (url: string) => {
+    asked.push(url)
+    const r = reply(url)
+    return r instanceof Response ? r : new Response(JSON.stringify(r))
+  })
+})
+afterEach(() => vi.unstubAllGlobals())
+
+describe('when Sleeper is down', () => {
+  const HOUR = 3_600_000
+  /** The device's trimmed player list, saved this long ago. */
+  const saved = (age: number) => {
+    const store = new Map([['sleeper:players:v3', JSON.stringify({ t: Date.now() - age, v: [['old', 'Old', 'Copy', 'WR', 'WR', 'BUF']] })]])
+    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) })
+  }
+  const FRESH = { new: { first_name: 'New', last_name: 'Copy', position: 'WR', fantasy_positions: ['WR'], team: 'KC' } }
+
+  it('opens on an expired player list only when a new one cannot be had', async () => {
+    const { getPlayers } = await import('./sleeper')
+    saved(30 * HOUR)
+    reply = () => down(503)
+    expect([...(await getPlayers()).keys()]).toEqual(['old'])
+    reply = () => FRESH
+    expect([...(await getPlayers()).keys()]).toEqual(['new'])
+    // The new list was kept: no third download.
+    await getPlayers()
+    expect(asked.filter((u) => u.endsWith('/v1/players/nfl'))).toHaveLength(2)
+  })
+
+  it('offers a list from the last two weeks to open on while the new one comes', async () => {
+    const { olderPlayers } = await import('./sleeper')
+    const offered = (age: number) => (saved(age), olderPlayers()?.get('old')?.team ?? null)
+    expect([offered(3 * 24 * HOUR), offered(13 * 24 * HOUR)]).toEqual(['BUF', 'BUF'])
+    // Today's needs no stand-in; past two weeks it's too old to be one.
+    expect([offered(2 * HOUR), offered(15 * 24 * HOUR)]).toEqual([null, null])
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined })
+    expect(olderPlayers()).toBeNull()
+    expect(asked).toEqual([])
+  })
+
+  describe('our own copy of the player list', () => {
+    const slim = (updatedAt: number) => ({ updatedAt, players: trimPlayers(FRESH) })
+    const ours = (answer: () => unknown) => (reply = (url) => (url === '/api/players' ? answer() : { ...FRESH, sleeper: FRESH.new }))
+
+    it('is enough, and counts as old as it is', async () => {
+      const { getPlayers, olderPlayers } = await import('./sleeper')
+      saved(30 * HOUR)
+      ours(() => slim(Date.now() - 23 * HOUR))
+      expect([...(await getPlayers()).values()]).toMatchObject([{ id: 'new', team: 'KC', positions: ['WR'] }])
+      expect(asked).toEqual(['/api/players'])
+      expect(olderPlayers()).toBeNull()
+      vi.useFakeTimers({ now: Date.now() + 2 * HOUR })
+      expect(olderPlayers()?.has('new')).toBe(true)
+      vi.useRealTimers()
+    })
+
+    it.each([
+      ['an error', () => down(500)],
+      ['a web page', () => new Response('<!doctype html>')],
+      ['nothing in it', () => ({ updatedAt: Date.now(), players: [] })],
+      ['another shape', () => ({ error: 'x' })],
+    ])('gives way to Sleeper on %s', async (_, answer) => {
+      const { getPlayers } = await import('./sleeper')
+      saved(30 * HOUR)
+      ours(answer)
+      expect([...(await getPlayers()).keys()]).toEqual(['new', 'sleeper'])
+    })
+
+    it('is never a short list or an error dressed as one', async () => {
+      const all = Object.fromEntries(Array.from({ length: 1200 }, (_, i) => [`p${i}`, FRESH.new]))
+      const { GET } = await import('../../api/players')
+      vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      for (const answer of [() => down(503), () => FRESH]) {
+        reply = answer
+        expect((await GET()).status).toBe(502)
+      }
+      reply = () => ({ ...all, coach: { first_name: 'A', last_name: 'Guard', position: 'G', fantasy_positions: null } })
+      const res = await GET()
+      expect([res.status, (await res.json()).players.length]).toEqual([200, 1200])
+      vi.restoreAllMocks()
+    })
+  })
+
+  it("puts this week's team and tag over an old list, and drops what went with the old tag", async () => {
+    const { withLiveInjuries } = await import('./sleeper')
+    const was = { id: 'back', pos: 'RB', team: 'NYJ', injury: 'IR', status: 'Inactive', practice: 'DNP' } as unknown as Player
+    reply = () => [...restOfWeek, { player_id: 'back', stats: {}, opponent: 'BUF', player: { team: 'KC', injury_status: null } }]
+    const now = (await withLiveInjuries(new Map([['back', was]]), '2026', 16)).get('back')
+    expect(now).toMatchObject({ team: 'KC', injury: null, status: null, practice: null })
+  })
+
+  it('says so when there is no player list at all', async () => {
+    const { getPlayers } = await import('./sleeper')
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined })
+    reply = () => down(503)
+    await expect(getPlayers()).rejects.toThrow('503')
+  })
+
+  describe('for projections', () => {
+    beforeEach(() => void vi.useFakeTimers())
+    afterEach(() => void vi.useRealTimers())
+    const ids = Array.from({ length: 60 }, (_, i) => `p${i}`)
+    const line = { 16: { stats: { rec: 5 }, opponent: 'BUF' } }
+
+    it('leaves a player it could not load out, and asks again next time', async () => {
+      const { getProjectionsFor } = await import('./sleeper')
+      reply = (url) => (url.includes('/p7?') ? down(429) : line)
+      const first = getProjectionsFor(ids, '2026')
+      await vi.runAllTimersAsync()
+      expect((await first).size).toBe(59)
+      expect((await first).has('p7')).toBe(false)
+      reply = () => line
+      expect((await getProjectionsFor(['p7'], '2026')).get('p7')?.[16]?.stats).toEqual({ rec: 5 })
+    })
+
+    it('gives up on the rest once it is plainly an outage', async () => {
+      const { getProjectionsFor } = await import('./sleeper')
+      reply = () => down(429)
+      const got = getProjectionsFor(ids, '2026')
+      await vi.runAllTimersAsync()
+      expect((await got).size).toBe(0)
+      expect(new Set(asked).size).toBeLessThan(15)
+    })
+
+    it('does not take an outage for an empty waiver wire', async () => {
+      const { freeAgentShortlist } = await import('./waivers')
+      reply = () => down(429)
+      await expect(freeAgentShortlist('2026', 16, new Set(), new Map(), ['WR'], {})).rejects.toThrow('429')
+    })
+  })
+})
+
+describe('a projection feed with no projections in it', () => {
+  const load = async (rows: unknown, season = '2026') => {
+    const { getWeekProjections } = await import('./sleeper')
+    reply = () => rows
+    return getWeekProjections(season, [16])
+  }
+
+  it('is an error, and is asked for again', async () => {
+    const { NoProjections } = await import('./sleeper')
+    await expect(load(restOfWeek.map((r) => ({ ...r, opponent: null, stats: {} })))).rejects.toBeInstanceOf(NoProjections)
+    expect((await load(restOfWeek)).size).toBe(160)
+    expect(asked).toHaveLength(2)
+  })
+
+  it('does not stop a season from before the archive, whose trades are still graded', async () => {
+    expect((await load([], '2017')).size).toBe(0)
+  })
+
+  it("leaves a defenders' feed and the per-player one alone", async () => {
+    const { getWeekProjections, getPlayerProjections } = await import('./sleeper')
+    reply = (url) => (url.includes('/player/') ? {} : url.includes('position[]=LB') ? [] : restOfWeek)
+    expect((await getWeekProjections('2026', [16], true)).size).toBe(160)
+    expect(await getPlayerProjections('p1', '2026')).toEqual({})
+  })
+})
+
+describe('the league a finished one was renewed as', () => {
+  const old = { league_id: 'old', season: '2026' }
+
+  it("is the one in next season's list that came from it", async () => {
+    const { getRenewal } = await import('./sleeper')
+    reply = () => [{ league_id: 'other', previous_league_id: 'x' }, { league_id: 'new', previous_league_id: 'old' }]
+    expect((await getRenewal(old, 'u1'))?.league_id).toBe('new')
+    expect(asked).toEqual([expect.stringContaining('/user/u1/leagues/nfl/2027')])
+  })
+
+  it("is nothing when it hasn't been renewed or can't be looked up", async () => {
+    const { getRenewal } = await import('./sleeper')
+    reply = () => [{ league_id: 'other', previous_league_id: null }]
+    expect(await getRenewal(old, 'u1')).toBeNull()
+    reply = () => null
+    expect(await getRenewal(old, 'u1')).toBeNull()
+    reply = () => down(500)
+    expect(await getRenewal(old, 'u1')).toBeNull()
+  })
+})
+
+describe('finished weeks', () => {
+  it('are marked to be kept, all but the latest, which can still be corrected', async () => {
+    const { getWeekStats, getTeamWeeks, getWeekProjections } = await import('./sleeper')
+    await Promise.all([getWeekStats('2026', [1, 2, 3]), getTeamWeeks('2026', [1, 2, 3])])
+    expect(asked.map((u) => u.endsWith('&final=1'))).toEqual([true, true, false])
+    asked = []
+    reply = () => restOfWeek
+    await getWeekProjections('2026', [1, 2])
+    expect(asked.some((u) => u.includes('final'))).toBe(false)
+  })
+
+  it('are asked for once between the head start and the tab that needs them', async () => {
+    const { getWeekProjections, getWeekStats, preloadAdvice } = await import('./sleeper')
+    reply = (url) => (url.includes('/projections/') ? restOfWeek : down(500))
+    // A week of stats that can't be had is the tab's to report, not a crash.
+    await preloadAdvice({ season: '2026', settings: { playoff_week_start: 15, playoff_teams: 6 }, roster_positions: ['QB'] } as unknown as League, 16)
+    expect(asked.map((u) => u.match(/(projections|stats)\/nfl\/2026\/(\d+)/)!.slice(1).join(' '))).toEqual(
+      expect.arrayContaining(['projections 16', 'projections 17', 'stats 1', 'stats 15']),
+    )
+    expect(asked).toHaveLength(17)
+    await getWeekProjections('2026', [16, 17])
+    expect(asked).toHaveLength(17)
+    await expect(getWeekStats('2026', [15])).rejects.toThrow('500')
+  })
+})
+
+describe('defenders', () => {
+  const row = (player_id: string, stats: Record<string, number>) => ({ player_id, stats, opponent: 'BUF', team: 'NYJ' })
+  const league = (...roster_positions: string[]) => ({ roster_positions })
+
+  beforeEach(() => {
+    reply = (url) => (url.includes('position[]=LB') ? [row('backer', { idp_tkl: 7 })] : [row('back', { rush_yd: 80 }), ...restOfWeek])
+  })
+
+  it('are only wanted by a league that starts them', async () => {
+    const { startsDefenders } = await import('./sleeper')
+    expect(startsDefenders(league('QB', 'FLEX', 'K', 'DEF', 'BN'))).toBe(false)
+    expect(startsDefenders(league('QB', 'FLEX', 'IDP_FLEX', 'BN'))).toBe(true)
+    expect(startsDefenders(league('QB', 'DB', 'BN'))).toBe(true)
+  })
+
+  it('come with the projections and the live stat lines when asked for, and cost no request when not', async () => {
+    const { getWeekProjections, fetchWeekStats } = await import('./sleeper')
+    const offense = await getWeekProjections('2026', [16])
+    expect([offense.has('back'), offense.has('backer')]).toEqual([true, false])
+    expect(asked).toHaveLength(1)
+    const both = await getWeekProjections('2026', [16], true)
+    expect(both.get('backer')?.[16]?.stats).toEqual({ idp_tkl: 7 })
+    expect(both.get('back')?.[16]?.stats).toEqual({ rush_yd: 80 })
+    // The offense's copy is reused.
+    expect(asked).toHaveLength(2)
+    expect((await fetchWeekStats('2026', 16, true)).map((r) => r.player_id).filter((id) => !id.startsWith('rest'))).toEqual(['back', 'backer'])
+  })
+})
+
+describe('a two-week round', () => {
+  it('carries a two-week round into its second week, where Sleeper lists no pairings', () => {
+    const rows = (ids: (number | null)[]) => ids.map((matchup_id, i) => ({ roster_id: i + 1, matchup_id }) as MatchupRow)
+    expect(pairRows(carryPairs(rows([null, null, null]), rows([1, null, 1])))).toEqual([[1, 3]])
+    expect(pairRows(carryPairs(rows([2, 2, null]), rows([1, null, 1])))).toEqual([[1, 2]])
+    expect(pairRows(carryPairs(rows([null, null])))).toEqual([])
+  })
+})

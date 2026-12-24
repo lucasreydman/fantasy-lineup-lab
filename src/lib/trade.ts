@@ -1,7 +1,7 @@
 import { lineupAt, type Lineup, type WeekLock } from './lineup'
 import type { PointsFn } from './scoring'
 import type { Team } from './types'
-import { rankPickups, type Pickup } from './waivers'
+import { rankPickups, swapKept, type Pickup } from './waivers'
 
 export interface EvalContext {
   slots: string[]
@@ -9,6 +9,8 @@ export interface EvalContext {
   weeks: number[]
   points: PointsFn
   positionsOf: (id: string) => string[]
+  /** Not on an NFL team: he can't play, so he's the first cut. */
+  noTeam?: (id: string) => boolean
   /** The week in progress for this team: players whose games have kicked off are locked. */
   lock?: WeekLock | null
 }
@@ -19,7 +21,7 @@ export interface WeekResult {
   after: Lineup
 }
 
-/** An IR player coming back: activated the first week he's projected to play, cutting the cheapest player if the roster is full. */
+/** An IR player coming back: activated the first week he may play and is worth more than the cheapest cut (nobody, if there's room). */
 export interface Return {
   id: string
   week: number
@@ -59,6 +61,8 @@ export interface TeamEnv {
   /** Free agents this team can claim; null while the wire is still loading. */
   pool: string[] | null
   posOf: (id: string) => string
+  /** Players carry over to next season (keeper, dynasty). */
+  keepers?: boolean
 }
 
 export interface TeamEval {
@@ -83,12 +87,16 @@ export interface TeamEval {
   returns: Return[]
   /** IR returns the team would make without the trade (the baseline). */
   returnsBefore: Return[]
+  /** What the roster needs with or without this plan: healthy players off IR, stashes and cuts to be legal. */
+  anyway: { activations: string[]; toIr: string[]; drops: string[] }
   /** Best pickups for the spots the trade opened, before any were filled. */
   options: Pickup[]
   /** Spots the automation couldn't fill yet (wire loading, or nobody worth adding). */
   openSpots: number
   scanning: boolean
   weeks: WeekResult[]
+  /** Automatic moves already counted in the "before" lineups: this team would make them without the trade. */
+  beforeMoves: { adds: string[]; activations: string[]; toIr: string[]; drops: string[] }
   beforeTotal: number
   afterTotal: number
   delta: number
@@ -124,7 +132,7 @@ function rawTotal(id: string, ctx: EvalContext): number {
 /**
  * Pick `count` players to take off the active roster: repeatedly the one whose loss
  * hurts the optimal lineups least over the context's weeks, tie-breaking on lowest
- * raw projection.
+ * raw projection. A player with no NFL team goes before any of them.
  */
 export function chooseDrops(
   roster: string[],
@@ -142,8 +150,9 @@ export function chooseDrops(
   for (let k = 0; k < count; k++) {
     const base = value(current, drops)
     let best: { id: string; loss: number; raw: number } | null = null
-    for (const id of current) {
-      if (protectedIds.has(id) || !allowed(id)) continue
+    const can = current.filter((id) => !protectedIds.has(id) && allowed(id))
+    const jobless = stash ? [] : can.filter((id) => ctx.noTeam?.(id))
+    for (const id of jobless.length ? jobless : can) {
       const loss = base - value(current.filter((x) => x !== id), [...drops, id])
       const raw = rawTotal(id, ctx)
       if (!best || loss < best.loss - 1e-6 || (Math.abs(loss - best.loss) <= 1e-6 && raw < best.raw)) {
@@ -158,7 +167,7 @@ export function chooseDrops(
 }
 
 /**
- * When an IR player can play again: the first week he's projected to score, never the
+ * Whether an IR player may play in a week: he's projected to score, and it isn't the
  * current week while he's still IR-eligible (he can't be activated yet). A player
  * sitting on IR without an IR-eligible tag is healthy and comes off this week.
  */
@@ -168,9 +177,10 @@ function backWhen(env: TeamEnv) {
 }
 
 /**
- * Schedule every IR return over the rest of the season, earliest first: activate the
- * player the first week he's back and, if the roster is full, cut whoever costs the
- * lineups least from that week on. Players the user kept on IR stay there.
+ * Schedule IR returns over the rest of the season, week by week. With room he's simply
+ * activated. On a full roster he goes in the pool of possible cuts with everyone else:
+ * if he's the cheapest from that week on, counted at his odds of playing, he stays on IR
+ * and is looked at again the next week. Players the user kept on IR stay there.
  */
 function scheduleReturns(
   active: string[],
@@ -180,19 +190,23 @@ function scheduleReturns(
   env: TeamEnv,
 ): Return[] {
   const back = backWhen(env)
-  const due = reserve
-    .map((id) => ({ id, week: env.decide.weeks.find((w) => back(id, w)) }))
-    .filter((r): r is { id: string; week: number } => r.week !== undefined)
-    .sort((a, b) => a.week - b.week)
   const out: Return[] = []
   let current = [...active]
-  for (const { id, week } of due) {
-    const withHim = [...current, id]
+  for (const week of env.decide.weeks) {
     const from = { ...env.decide, weeks: env.decide.weeks.filter((w) => w >= week) }
-    const drop =
-      withHim.length > limit ? chooseDrops(withHim, 1, new Set([...protectedIds, id, ...due.map((d) => d.id)]), from)[0] ?? null : null
-    current = withHim.filter((x) => x !== drop)
-    out.push({ id, week, drop })
+    for (const id of reserve) {
+      if (current.includes(id) || out.some((r) => r.id === id) || !back(id, week)) continue
+      const withHim = [...current, id]
+      let drop: string | null = null
+      if (withHim.length > limit) {
+        drop = chooseDrops(withHim, 1, new Set([...protectedIds, ...out.map((r) => r.id)]), from)[0] ?? id
+        // Worth it in the end, but not this week: the cut can wait until he's likelier to play.
+        const now = { ...env.decide, weeks: [week] }
+        if (drop === id || chooseDrops(withHim, 1, new Set(), now, (x) => x === id || x === drop)[0] === id) continue
+      }
+      current = withHim.filter((x) => x !== drop)
+      out.push({ id, week, drop })
+    }
   }
   return out
 }
@@ -216,10 +230,10 @@ interface Settled {
 /**
  * Apply a trade plus the user's moves, then make the roster legal the smart way,
  * judged over the rest of the season:
+ *   healthy on IR   -> activate him now, which also frees his IR slot
  *   over the limit  -> stash IR-eligible players first (free), then cut the cheapest
- *   healthy on IR   -> activate him now, cutting the cheapest if there's no room
  *   under the limit -> fill each open spot with the best pickup
- *   back later      -> activate each IR player the week he returns, cutting the cheapest then
+ *   back later      -> activate each IR player once he's worth more than the cheapest cut then
  */
 function settle(team: Team, plan: TeamPlan, env: TeamEnv): Settled {
   const { view, decide } = env
@@ -229,6 +243,11 @@ function settle(team: Team, plan: TeamPlan, env: TeamEnv): Settled {
   // Deduped: a player can only be on the roster once, whatever the plan says.
   const traded = [...new Set([...team.active.filter((id) => !out.has(id)), ...plan.incoming, ...plan.adds, ...plan.activations])]
 
+  // Healthy players sitting on IR come off it now (Sleeper won't allow moves until they do),
+  // before anything else, so the slot they leave can take someone who's out.
+  let autoActivations = reserve.filter((id) => !env.irEligible(id) && !plan.declined.includes(id) && back(id, decide.weeks[0]))
+  reserve = reserve.filter((id) => !autoActivations.includes(id))
+
   const irRoom = Math.max(0, env.irSlots - reserve.length)
   const stashed = plan.toIr.filter((id) => traded.includes(id)).slice(0, irRoom)
   let active = traded.filter((id) => !stashed.includes(id))
@@ -236,7 +255,7 @@ function settle(team: Team, plan: TeamPlan, env: TeamEnv): Settled {
   const limit = view.limit
 
   const drops = plan.drops.filter((id) => active.includes(id))
-  active = active.filter((id) => !drops.includes(id))
+  active = [...active.filter((id) => !drops.includes(id)), ...autoActivations]
 
   // Over the limit: IR first, it costs nothing to stash a player who can't play anyway,
   // and he still counts from the week he's back.
@@ -251,25 +270,11 @@ function settle(team: Team, plan: TeamPlan, env: TeamEnv): Settled {
   active = active.filter((id) => !autoIr.includes(id))
   over -= autoIr.length
 
-  const userChose = new Set([...plan.incoming, ...plan.adds, ...plan.activations, ...plan.keeps])
-  const autoDrops = over > 0 ? chooseDrops(active, over, userChose, decide) : []
+  // A player who only comes off IR because he has to can be the cut himself: then he's dropped, not activated.
+  const staying = new Set([...plan.incoming, ...plan.adds, ...plan.activations, ...plan.keeps])
+  const autoDrops = over > 0 ? chooseDrops(active, over, staying, decide) : []
   active = active.filter((id) => !autoDrops.includes(id))
-
-  // Healthy players sitting on IR come off it now (Sleeper won't allow moves until they do).
-  const autoActivations: string[] = []
-  for (const id of reserve) {
-    if (env.irEligible(id) || plan.declined.includes(id) || !back(id, decide.weeks[0])) continue
-    autoActivations.push(id)
-    active = [...active, id]
-    if (active.length > limit) {
-      const cut = chooseDrops(active, 1, new Set([...userChose, ...autoActivations]), decide)[0]
-      if (cut) {
-        autoDrops.push(cut)
-        active = active.filter((x) => x !== cut)
-      }
-    }
-  }
-  reserve = reserve.filter((id) => !autoActivations.includes(id))
+  autoActivations = autoActivations.filter((id) => !autoDrops.includes(id))
 
   // Under the limit: fill each spot with the best ROS add, re-ranking after each pick
   // so the second pickup accounts for the first (no two backup TEs).
@@ -295,7 +300,7 @@ function settle(team: Team, plan: TeamPlan, env: TeamEnv): Settled {
   const returns = scheduleReturns(
     active,
     ir.filter((id) => !plan.declined.includes(id)),
-    new Set([...userChose, ...autoActivations]),
+    staying,
     limit,
     env,
   )
@@ -304,7 +309,7 @@ function settle(team: Team, plan: TeamPlan, env: TeamEnv): Settled {
 
 /**
  * Before vs after the trade, both played out the same way: IR players come back the week
- * they're projected to play, so a return you'd get anyway isn't credited to the trade,
+ * they're back, so a return you'd get anyway isn't credited to the trade,
  * and trading away a player on IR costs every week he'd have started.
  */
 export function evaluateTeam(team: Team, plan: TeamPlan, env: TeamEnv): TeamEval {
@@ -340,10 +345,12 @@ export function evaluateTeam(team: Team, plan: TeamPlan, env: TeamEnv): TeamEval
     autoActivations: after.autoActivations,
     returns: after.returns,
     returnsBefore: base.returns,
+    anyway: { activations: base.autoActivations, toIr: base.autoIr, drops: base.autoDrops },
     options: after.options,
     openSpots: after.open,
     scanning: after.scanning,
     weeks,
+    beforeMoves: { adds: base.autoAdds, activations: base.autoActivations, toIr: base.autoIr, drops: base.autoDrops },
     beforeTotal,
     afterTotal,
     delta: round(afterTotal - beforeTotal),
@@ -370,10 +377,10 @@ export function moveTags(result: WeekResult, incoming: string[]): Map<string, Mo
 }
 
 export interface PlannedPickup extends Pickup {
-  /** Lineup points the move adds over the horizon, the whole roster played out. */
+  /** Lineup points the move adds over the horizon, the whole roster played out (kicker and defense swaps shrunk: `swapKept`). */
   net: number
-  /** Who's cut to make room, if anyone. */
-  drop: string | null
+  /** Everyone cut for him, beyond the cuts the roster needs anyway (`ev.anyway`). */
+  drops: string[]
   /** Bench players moved into an open IR slot to make room instead. */
   toIr: string[]
   /** IR-slot returns this move changes (who gets cut when they're back). */
@@ -385,21 +392,36 @@ export interface PlannedPickup extends Pickup {
 /**
  * Free agents as real moves on a whole roster: each shortlisted pickup is played out with
  * the same engine as a trade, so an IR-eligible bench player goes into an open IR slot
- * before anyone is cut, and players in the IR slot come back the week they're projected
- * to play (with the cheapest cut then). Kept only if the roster comes out ahead.
+ * before anyone is cut, and players in the IR slot come back once they're
+ * worth the cheapest cut then. Moves the roster needs anyway come first and are the same
+ * for every pickup. At a full position (one kicker, one defense) he replaces someone there,
+ * who goes to an open IR slot if he can. Where players carry over, a QB or TE isn't swapped
+ * out for what's left of one season. Kept only if the roster comes out ahead.
  */
 export function planPickups(team: Team, candidates: string[], env: TeamEnv, limit = 5): PlannedPickup[] {
   const ctx = env.decide
   const baseline = evaluateTeam(team, emptyPlan(), { ...env, pool: [] })
   const same = (a: Return, b: Return) => a.id === b.id && a.week === b.week && a.drop === b.drop
-  return rankPickups(team.active, candidates, ctx, env.posOf, limit + 5)
+  const { anyway, rosterAfter: roster } = baseline
+  const canSwap = (pos: string) => !env.keepers || pos === 'K' || pos === 'DEF'
+  const irOpen = baseline.irAfter.length < env.irSlots
+  return rankPickups(roster, candidates, ctx, env.posOf, limit + 5, canSwap)
     .map((pick) => {
-      const ev = evaluateTeam(team, { ...emptyPlan(), adds: [pick.id] }, { ...env, pool: [] })
+      const pos = env.posOf(pick.id)
+      const hurt = pick.swap && irOpen ? roster.find((id) => env.posOf(id) === pos && env.irEligible(id)) : undefined
+      const plan: TeamPlan = {
+        ...emptyPlan(),
+        adds: [pick.id],
+        toIr: hurt ? [...anyway.toIr, hurt] : anyway.toIr,
+        drops: pick.swap && !hurt ? [...anyway.drops, pick.swap] : anyway.drops,
+      }
+      const ev = evaluateTeam(team, plan, { ...env, pool: [] })
+      const net = ev.weeks.reduce((s, w) => s + (w.after.total - w.before.total) * swapKept(ctx, pos, pick.id, pick.swap, w.week), 0)
       return {
         ...pick,
-        net: Math.max(0, ev.afterTotal - baseline.afterTotal),
-        drop: ev.drops[0] ?? null,
-        toIr: [...ev.stashed, ...ev.autoIr],
+        net: Math.max(0, Math.round(net * 100) / 100),
+        drops: ev.drops.filter((id) => !anyway.drops.includes(id)),
+        toIr: [...ev.stashed, ...ev.autoIr].filter((id) => !anyway.toIr.includes(id)),
         returns: ev.returns.filter((r) => !baseline.returns.some((b) => same(b, r))),
         ev,
       }
@@ -417,5 +439,12 @@ export interface SharedPickups {
   weeks: number[]
   weights: Record<number, number>
   weighted: boolean
-  list: { id: string; net: number; drop: string | null; toIr: string[] }[]
+  /** The moves to make first, whichever pickup he picks. */
+  anyway: TeamEval['anyway'] | null
+  /** What to know before acting on the drops. */
+  note: string
+  /** Out of the title race where players carry over: the game left, and the cuts that would lose someone for good for it. */
+  forGood: { game: string; ids: string[] } | null
+  /** `wait`: hurt players ahead of the one he'd drop, whose status is worth knowing before the cut. `late`: it comes after the deadline. */
+  list: { id: string; net: number; drops: string[]; toIr: string[]; wait: string[]; late: boolean }[]
 }

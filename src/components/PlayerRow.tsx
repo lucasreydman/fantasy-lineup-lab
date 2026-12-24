@@ -43,6 +43,17 @@ export function shortName(p: Player | undefined, id: string) {
   return `${p.first.slice(0, 1)}. ${p.last}`
 }
 
+/** Another player named in a row's note: small headshot, then the name. */
+export function Named({ id, players }: { id: string; players: Map<string, Player> }) {
+  const p = players.get(id)
+  return (
+    <span className="inline-flex items-center gap-1 align-middle">
+      <PlayerAvatar id={id} pos={p?.pos ?? '?'} size={16} />
+      {shortName(p, id)}
+    </span>
+  )
+}
+
 /**
  * The points column. With Lineup Lab projections on, it's a button: tap (or click)
  * for the breakdown from Sleeper's number through each adjustment.
@@ -111,7 +122,6 @@ interface Props {
   horizonPoints?: number
   opponent: string
   tag?: RowTag | null
-  replaces?: { name: string; points: number } | null
   /** What a drag carries; defaults to the player id. */
   dragData?: string
   draggable?: boolean
@@ -128,7 +138,7 @@ interface Props {
 }
 
 export function PlayerRow({
-  id, player, slot, points, horizonPoints, opponent, tag, replaces, dragData, draggable = true, dimmed, blend, note, actions,
+  id, player, slot, points, horizonPoints, opponent, tag, dragData, draggable = true, dimmed, blend, note, actions,
   flags = [], week = 0, live,
 }: Props) {
   // Kicked off: the number is points on the board (plus the rest of his projection mid-game), and he's locked.
@@ -150,9 +160,9 @@ export function PlayerRow({
   }
   const openCard = (e: React.MouseEvent | React.KeyboardEvent) => {
     e.stopPropagation()
+    e.preventDefault() // Space would scroll the page
     setSheet(true)
   }
-  const aside = note ?? (replaces ? `replaces ${replaces.name} (${fmt(replaces.points)})` : null)
   const freshNews = flags.some((f) => f.label.startsWith('News in'))
   // A serious problem the injury tag doesn't already say (released, a zero season...).
   const hidden = !tagOf(player) && flags.some((f) => f.level === 'danger')
@@ -162,22 +172,22 @@ export function PlayerRow({
       onClick={onRowTap}
       className={`group pop-in drag-row flex items-center gap-2 border-b border-line/60 py-2 pr-3 pl-1.5 transition-colors last:border-b-0 sm:gap-3 ${
         draggable ? 'cursor-grab active:cursor-grabbing' : ''
-      } ${dimmed ? 'opacity-45' : ''} max-sm:active:bg-panel-2`}
+      } max-sm:active:bg-panel-2`}
     >
       <Grip visible={draggable} />
       <SlotBadge slot={slot} />
-      <span className="sm:cursor-pointer" onClick={openCard} aria-hidden>
+      <span className={`sm:cursor-pointer ${dimmed ? 'opacity-45' : ''}`} onClick={openCard} aria-hidden>
         <PlayerAvatar id={id} pos={pos} />
       </span>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
+        <div className={`flex items-center gap-2 ${tag ? 'flex-wrap gap-y-0.5' : ''}`}>
           <span
             role="button"
             tabIndex={0}
             onClick={openCard}
-            onKeyDown={(e) => e.key === 'Enter' && openCard(e)}
+            onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && openCard(e)}
             title="Player news and details"
-            className={`break-words text-[14px] font-medium decoration-faint underline-offset-2 sm:cursor-pointer sm:hover:underline ${tag === 'traded' ? 'line-through decoration-muted' : ''}`}
+            className={`break-words text-[14px] font-medium decoration-faint underline-offset-2 sm:cursor-pointer sm:hover:underline ${dimmed ? 'text-faint' : ''} ${tag === 'traded' ? 'line-through decoration-muted' : ''}`}
           >
             {name}
           </span>
@@ -207,14 +217,14 @@ export function PlayerRow({
             <span className={`ml-1.5 ${live.state === 'live' ? 'font-semibold text-up' : 'text-faint'}`}>· {gameLabel(live.game)}</span>
           )}
           {live && !playing && <PracticeNote player={player} />}
-          {aside && <span className="ml-2 text-faint max-sm:hidden">{aside}</span>}
+          {note && <span className="ml-2 text-faint max-sm:hidden">{note}</span>}
         </div>
-        {/* Phones: its own line, so the name it's about isn't truncated away. */}
-        {aside && <div className="break-words text-[11px] text-faint sm:hidden">{aside}</div>}
+        {/* Phones: its own line, so it doesn't crowd the name it's about. */}
+        {note && <div className="break-words text-[11px] text-faint sm:hidden">{note}</div>}
       </div>
       <RowActionsInline actions={acts} onMore={() => setSheet(true)} />
       <PointsCell blend={playing ? null : (blend ?? null)}>
-        <div className="tabular text-[14.5px] font-semibold" style={{ color: playing ? 'var(--color-ink)' : tierColor(pos, points, bye) }}>
+        <div className="tabular text-[14.5px] font-semibold" style={{ color: dimmed ? 'var(--color-faint)' : playing ? 'var(--color-ink)' : tierColor(pos, points, bye) }}>
           {fmt(points)}
         </div>
         {playing ? (

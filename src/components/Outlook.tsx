@@ -1,6 +1,6 @@
-import { roundName } from '../lib/bracket'
-import { projectedBracket, projectLiveBracket, type BracketGame, type PowerResult, type ProjectedLiveGame, type TeamPower } from '../lib/power'
-import type { Team } from '../lib/types'
+import { roundName, standingOrder } from '../lib/bracket'
+import { finalPlaces, projectedBracket, projectLiveBracket, type BracketGame, type PowerResult, type ProjectedLiveGame, type TeamPower } from '../lib/power'
+import type { BracketMatch, Team } from '../lib/types'
 import { fmt1, TeamAvatar } from './ui'
 
 const pct = (x: number) => (x >= 0.995 ? '>99%' : x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
@@ -337,6 +337,73 @@ function LiveBracket({ result, teams, meRosterId }: { result: PowerResult; teams
           here count every way it can go, so a team can be the projected champion with well under even odds.
         </p>
       </section>
+    </div>
+  )
+}
+
+/** The season once it's over: who won, and where everyone finished. */
+export function FinishedSeason({ winners, teams, meRosterId, places = finalPlaces(winners) }: {
+  winners: BracketMatch[]
+  teams: Team[]
+  meRosterId: number
+  /** For a league that settles them without a bracket. */
+  places?: Map<number, number> | null
+}) {
+  const inPlayoffs = new Set(winners.flatMap((m) => [m.t1, m.t2]))
+  const order = standingOrder(teams)
+  const byId = new Map(teams.map((t) => [t.rosterId, t]))
+  // Places the playoffs settled, then the rest of the field, then everyone else, each by record.
+  const last = teams.length + 1
+  const sorted = places
+    ? [...order].sort((a, b) => (places.get(a) ?? last) - (places.get(b) ?? last) || Number(inPlayoffs.has(b)) - Number(inPlayoffs.has(a)))
+    : order
+  const champion = places && places.get(sorted[1]) !== 1 ? byId.get(sorted[0]) : undefined
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-xl font-bold tracking-tight">Season over</h2>
+        <p className="mt-0.5 text-[12.5px] text-muted">
+          {!winners.length ? 'Final standings.' : places ? 'Final places from the playoffs.' : "Sleeper hasn't posted the final yet. These are the regular-season standings."}
+        </p>
+      </div>
+      {champion && (
+        <div className="flex items-center gap-3 rounded-2xl bg-warn/[0.08] px-4 py-4 ring-1 ring-warn/40">
+          <TeamAvatar url={champion.avatarUrl} name={champion.name} size={44} />
+          <div className="min-w-0">
+            <div className="text-[12px] font-bold text-warn">Champion</div>
+            <div className="break-words text-[17px] font-bold">{champion.name}</div>
+          </div>
+        </div>
+      )}
+      <ol className="overflow-hidden rounded-2xl bg-panel ring-1 ring-line">
+        {sorted.map((id, i) => {
+          const team = byId.get(id)!
+          const me = id === meRosterId
+          const { wins, losses, ties, pf } = team.record
+          return (
+            <li key={id} className={`flex items-center gap-3 border-b border-line/50 px-3 py-2.5 last:border-b-0 sm:px-4 ${me ? 'bg-teal/[0.06]' : ''}`}>
+              <span className="tabular w-6 shrink-0 text-[15px] font-bold">{places ? (places.get(id) ?? <span className="text-faint">–</span>) : i + 1}</span>
+              <TeamAvatar url={team.avatarUrl} name={team.name} size={32} />
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5">
+                  <span className="min-w-0 break-words text-[14px] font-semibold">{team.name}</span>
+                  {me && <span className="shrink-0 rounded bg-teal/20 px-1.5 text-[10px] font-bold text-teal">YOU</span>}
+                </span>
+                {winners.length > 0 && !inPlayoffs.has(id) && <span className="block text-[11.5px] text-muted">Missed the playoffs</span>}
+              </span>
+              <span className="tabular shrink-0 text-right">
+                {wins + losses + ties > 0 && (
+                  <span className="block text-[13px] font-semibold">
+                    {wins}-{losses}
+                    {ties ? `-${ties}` : ''}
+                  </span>
+                )}
+                <span className="block text-[11.5px] text-muted">{Math.round(pf).toLocaleString()} pts</span>
+              </span>
+            </li>
+          )
+        })}
+      </ol>
     </div>
   )
 }

@@ -1,21 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { injuryStart, outlook } from '../lib/availability'
 import { buildBlendCtx } from '../lib/blend'
-import { playoffSeeds, roundOfWeek, standingOrder } from '../lib/bracket'
+import { playoffSeeds, roundOfWeek, standingOrder, type Brackets } from '../lib/bracket'
 import { lineupAt, starterSlots } from '../lib/lineup'
 import type { LiveWeek } from '../lib/live'
 import { loadBlendFeeds } from '../lib/market'
 import {
-  hashSeed, mergePower, playoffRounds, powerRankings, replacementLevels, scoreSd, toTables,
+  finalPlaces, fromTables, hashSeed, playoffRounds, powerRankings, replacementLevels, scoreSd, toTables,
   type PowerInput, type PowerResult, type TeamPower,
 } from '../lib/power'
 import type { PowerJob } from '../lib/power.worker'
 import { makeScorer, weekLock, withLive } from '../lib/scoring'
-import { playoffWeeks } from '../lib/season'
+import { isChopped, playoffWeeks, roundRobin } from '../lib/season'
 import { getAbsences, missedOf } from '../lib/useProjections'
-import { getBrackets, getMatchupRows, getPairings, getWeekProjections } from '../lib/sleeper'
-import type { League, Player, Team } from '../lib/types'
-import { Outlook } from './Outlook'
+import { getBrackets, getMatchupRows, getPairings, getWeekProjections, startsDefenders } from '../lib/sleeper'
+import type { BracketMatch, League, Player, Team } from '../lib/types'
+import { FinishedSeason, Outlook } from './Outlook'
 import { shortName } from './PlayerRow'
 import { fmt1, PlayerAvatar, PosText, signed, Spinner, TeamAvatar } from './ui'
 
@@ -25,21 +25,54 @@ interface Props {
   players: Map<string, Player>
   currentWeek: number
   meRosterId: number
+  /** On screen: nothing is fetched or simulated while it isn't. */
+  active: boolean
   /** The week in progress: game states and stat lines so far. */
   live?: LiveWeek | null
   /** Changes when the slow feeds (projections, lines) should be fetched again. */
   refresh?: number
 }
 
-/** Shown at once, then sharpened in the background to this many simulated seasons. */
-const FIRST_SIMS = 2000
-const TARGET_SIMS = 100_000
-const BATCH = 14_000
+/**
+ * Seasons to simulate: enough that sampling moves a 25% chance by under half a point
+ * (one standard error; measured), well inside what the projections themselves can tell.
+ */
+const SIMS = 10_000
+/** A slow phone, or best ball early in the season, settles for the seasons it gets through in this long. */
+const BUDGET_MS = 8000
+/** Without a worker the page has to wait for the run, so it's a short one. */
+const FALLBACK_SIMS = 2000
+
+/** One run on a worker (passed to `hold` so it can be stopped), or on the page where workers fail. */
+function simulate(job: PowerJob, hold: (w: Worker) => void): Promise<PowerResult> {
+  return new Promise((resolve, reject) => {
+    const here = () => {
+      try {
+        resolve(powerRankings(fromTables(job.tables, FALLBACK_SIMS, job.seed)))
+      } catch (e) {
+        reject(e)
+      }
+    }
+    try {
+      const worker = new Worker(new URL('../lib/power.worker.ts', import.meta.url), { type: 'module' })
+      hold(worker)
+      worker.onmessage = (e: MessageEvent<PowerResult>) => {
+        worker.terminate()
+        resolve(e.data)
+      }
+      worker.onerror = () => {
+        worker.terminate()
+        here()
+      }
+      worker.postMessage(job)
+    } catch {
+      here()
+    }
+  })
+}
 
 interface Loaded {
   result: PowerResult
-  /** More seasons are still being simulated in the background. */
-  refining: boolean
   /** Sportsbook lines, ESPN and matchup data made it into this week's numbers. */
   lab: boolean
 }
@@ -47,18 +80,6 @@ interface Loaded {
 const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
 const pct = (x: number) => (x >= 0.995 ? '>99%' : x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`
-
-/** Leagues Sleeper has no pairings for (the demo): everyone plays everyone in turn. */
-function roundRobin(ids: number[], round: number): [number, number][] {
-  const list = ids.length % 2 ? [...ids, -1] : [...ids]
-  const n = list.length
-  const rest = list.slice(1)
-  const turn = round % (n - 1)
-  const rotated = [list[0], ...rest.slice(turn), ...rest.slice(0, turn)]
-  const out: [number, number][] = []
-  for (let i = 0; i < n / 2; i++) if (rotated[i] !== -1 && rotated[n - 1 - i] !== -1) out.push([rotated[i], rotated[n - 1 - i]])
-  return out
-}
 
 const TIER_COLOR: Record<TeamPower['tier'], string> = {
   Favorite: 'var(--color-up)',
@@ -68,7 +89,7 @@ const TIER_COLOR: Record<TeamPower['tier'], string> = {
   Eliminated: 'var(--color-faint)',
 }
 
-export function Rankings({ league, teams, players, currentWeek, meRosterId, live: liveWeek, refresh = 0 }: Props) {
+export function Rankings({ league, teams, players, currentWeek, meRosterId, active, live: liveWeek, refresh = 0 }: Props) {
   // The seasons are simulated again when a game goes final (and on the slow beat), not on
   // every tick of a game in progress; each run reads the scores as they stand right then.
   const liveRef = useRef(liveWeek)
@@ -78,13 +99,19 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
   const finals = liveWeek?.finals ?? 0
   const haveLive = !!liveWeek
   const shown = useRef(false)
+  /** What the result on screen was simulated from: the same inputs again aren't run again. */
+  const ranOn = useRef('')
   const [data, setData] = useState<Loaded | null>(null)
+  /** The winners bracket, once the season is over and there's nothing left to simulate. */
+  const [over, setOver] = useState<BracketMatch[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [open, setOpen] = useState<number | null>(meRosterId)
   const [tab, setTab] = useState<'power' | 'outlook'>('power')
 
   const playoffs = useMemo(() => playoffWeeks(league.settings), [league.settings])
+  // No games, no playoffs: only strength to rank.
+  const chopped = isChopped(league)
   // Sleeper posts a week's results (records, points for) a little before it moves on to the
   // next week. Once it has, the week is in the standings already and isn't played again here.
   const scored = Number(league.settings.last_scored_leg) || 0
@@ -92,31 +119,43 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
   const weeks = useMemo(() => range(firstWeek, Math.max(firstWeek, playoffs.end)), [firstWeek, playoffs.end])
 
   useEffect(() => {
+    if (!active) return
     let live = true
     let worker: Worker | null = null
-    const regular = weeks.filter((w) => w < playoffs.start)
+    const regular = chopped ? [] : weeks.filter((w) => w < playoffs.start)
     const round = roundOfWeek(league.settings, currentWeek)
-    Promise.all([
-      getWeekProjections(league.season, weeks),
-      // The books only price this week; without them the rankings still run on Sleeper's numbers.
-      loadBlendFeeds()
-        .then(([market, dvp]) => buildBlendCtx(market, dvp, players))
-        .catch(() => null),
-      Promise.all(regular.map((w) => getPairings(league.league_id, w).catch(() => [] as [number, number][]))),
-      // Let the spinner paint before the simulation takes the thread.
-      new Promise((r) => setTimeout(r, 30)),
-      // Once the playoffs start, the real bracket (optional).
-      round > 0 ? getBrackets(league.league_id).catch(() => null) : Promise.resolve(null),
-      // The earlier week of a two-week round already under way: its points stand.
-      Promise.all(
-        (round > 0 ? (playoffRounds(league.settings)[round - 1] ?? []) : [])
-          .filter((w) => w < currentWeek)
-          .map((w) => getMatchupRows(league.league_id, w).catch(() => [])),
-      ),
-      // How long anyone hurt has been out.
-      getAbsences(league.season, currentWeek).catch(() => null),
-    ])
-      .then(([projections, ctx, pairings, , brackets, prior, absences]) => {
+    const load = (brackets: Brackets | null) =>
+      Promise.all([
+        getWeekProjections(league.season, weeks, startsDefenders(league)),
+        // The books only price this week; without them the rankings still run on Sleeper's numbers.
+        loadBlendFeeds()
+          .then(([market, dvp]) => buildBlendCtx(market, dvp, players))
+          .catch(() => null),
+        Promise.all(regular.map((w) => getPairings(league.league_id, w).catch(() => [] as [number, number][]))),
+        brackets,
+        // The round's weeks already scored: their points stand.
+        Promise.all(
+          (round > 0 ? (playoffRounds(league.settings)[round - 1] ?? []) : [])
+            .filter((w) => w < firstWeek)
+            .map((w) => getMatchupRows(league.league_id, w).catch(() => [])),
+        ),
+        // How long anyone hurt has been out.
+        getAbsences(league.season, currentWeek).catch(() => null),
+      ])
+    // Once the playoffs start, the real bracket (optional).
+    const started = round > 0 || league.status === 'complete'
+    ;(started ? getBrackets(league.league_id).catch(() => null) : Promise.resolve(null))
+      .then((brackets) => {
+        const winners = brackets?.winners ?? []
+        // Decided, or played and waiting on Sleeper to post it: there's no season left to play.
+        const finished = winners.length > 0 && (firstWeek > playoffs.end || finalPlaces(winners) !== null)
+        // A bracket that didn't load says nothing new.
+        if (live && brackets) setOver(finished ? winners : null)
+        return finished ? null : load(brackets)
+      })
+      .then(async (loaded) => {
+        if (!loaded) return
+        const [projections, ctx, pairings, brackets, prior, absences] = loaded
         const earlier: Record<number, number> = {}
         for (const wk of prior) for (const r of wk) earlier[r.roster_id] = (earlier[r.roster_id] ?? 0) + (r.points ?? 0)
         if (!live) return
@@ -174,8 +213,8 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
             played: kickedOff(id) && (liveStats?.get(id)?.gp ?? 0) > 0,
           })
           if (!start) continue
-          const ahead = outlook(start, posOf(id), weeks.length - 1)
-          injured[id] = { first: start.first, missed: start.missed, ir: start.ir, kept: [1, ...ahead.map((a) => a.kept)] }
+          const ahead = outlook(start, posOf(id), weeks[weeks.length - 1] - currentWeek)
+          injured[id] = { first: start.first, missed: start.missed, ir: start.ir, ahead }
         }
         const input: PowerInput = {
           teams,
@@ -186,7 +225,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
           positionsOf,
           replacement: replacementLevels(weeks, freeAgents, available, posOf),
           schedule,
-          playoffStart: playoffs.start,
+          playoffStart: chopped ? 0 : playoffs.start,
           playoffTeams: Number(league.settings.playoff_teams) || 6,
           playoffRounds: playoffRounds(league.settings),
           medianGame: league.settings.league_average_match === 1,
@@ -201,30 +240,16 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
               ? { week: currentWeek, banked: {}, open: {}, started: [], fixed }
               : { week: currentWeek, banked, open: openSlots, inPlay, started: teams.flatMap((t) => [...t.active, ...t.reserve]).filter(kickedOff) },
           injured,
-          sims: FIRST_SIMS,
-          seed: hashSeed(league.league_id),
+          scored: firstWeek > currentWeek,
         }
-        const first = powerRankings(input)
-        const runs = [first]
-        const batches: number[] = []
-        for (let left = TARGET_SIMS - FIRST_SIMS; left > 0; left -= BATCH) batches.push(Math.min(BATCH, left))
-        // The rest run on a worker so the page stays live; without one, the first answer stands.
-        try {
-          worker = new Worker(new URL('../lib/power.worker.ts', import.meta.url), { type: 'module' })
-          worker.onmessage = (e: MessageEvent<PowerResult>) => {
-            if (!live) return
-            runs.push(e.data)
-            const done = runs.length > batches.length
-            setData({ result: mergePower(runs), lab: !!ctx, refining: !done })
-            if (done) worker?.terminate()
-          }
-          worker.onerror = () => live && setData((d) => (d ? { ...d, refining: false } : d))
-          worker.postMessage({ tables: toTables(input), batches, seed: input.seed! } satisfies PowerJob)
-        } catch {
-          worker = null
-        }
+        const tables = toTables(input)
+        const key = JSON.stringify([!!ctx, tables])
+        if (key === ranOn.current) return
+        const result = await simulate({ tables, sims: SIMS, seed: hashSeed(league.league_id), budget: BUDGET_MS }, (w) => (worker = w))
+        if (!live) return
+        ranOn.current = key
         shown.current = true
-        setData({ result: first, lab: !!ctx, refining: !!worker })
+        setData({ result, lab: !!ctx })
       })
       // A re-run that fails leaves the rankings on screen alone.
       .catch((e: Error) => live && !shown.current && setError(e.message || 'Could not load projections'))
@@ -232,8 +257,9 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
       live = false
       worker?.terminate()
     }
-  }, [league, teams, players, weeks, currentWeek, playoffs.start, attempt, finals, haveLive, refresh])
+  }, [league, teams, players, weeks, firstWeek, currentWeek, chopped, playoffs.start, playoffs.end, attempt, finals, haveLive, refresh, active])
 
+  if (over) return <FinishedSeason winners={over} teams={teams} meRosterId={meRosterId} />
   if (error)
     return (
       <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-line">
@@ -265,10 +291,13 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
   const mine = result.teams.find((t) => t.rosterId === meRosterId)
   const hasOdds = result.teams[0]?.playoffPct != null
   const inPlayoffs = !!result.live
-  const grid = `grid items-center gap-x-3 grid-cols-[1.75rem_minmax(0,1fr)_4.5rem_3.25rem] ${
-    hasOdds
-      ? 'md:grid-cols-[2rem_minmax(0,1fr)_9rem_minmax(0,11rem)_4rem_4rem_5.5rem]'
-      : 'md:grid-cols-[2rem_minmax(0,1fr)_9rem_minmax(0,11rem)]'
+  // A phone has room for one chance: making the playoffs, then winning the title once they're on.
+  const grid = `grid items-center gap-x-3 ${
+    inPlayoffs
+      ? 'grid-cols-[1.75rem_minmax(0,1fr)_3.5rem_2.5rem] md:grid-cols-[2rem_minmax(0,1fr)_9rem_minmax(0,11rem)_4rem_5.5rem]'
+      : hasOdds
+        ? 'grid-cols-[1.75rem_minmax(0,1fr)_4.5rem_3.25rem] md:grid-cols-[2rem_minmax(0,1fr)_9rem_minmax(0,11rem)_4rem_4rem_5.5rem]'
+        : 'grid-cols-[1.75rem_minmax(0,1fr)_4.5rem_3.25rem] md:grid-cols-[2rem_minmax(0,1fr)_9rem_minmax(0,11rem)]'
   }`
 
   return (
@@ -278,9 +307,12 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
           <h2 className="text-xl font-bold tracking-tight">Power rankings</h2>
           <p className="mt-0.5 text-[12.5px] text-muted">
             Rest of season, Weeks {weeks[0]}
-            {weeks.length > 1 && `–${weeks[weeks.length - 1]}`} · {result.sims.toLocaleString()} simulated seasons
-            {data.refining && <span className="text-teal"> (sharpening to {TARGET_SIMS.toLocaleString()}…)</span>} ·{' '}
+            {weeks.length > 1 && `–${weeks[weeks.length - 1]}`} · {result.sims.toLocaleString()} simulated seasons ·{' '}
             {data.lab ? 'Lineup Lab projections' : "Sleeper projections (market data didn't load)"}
+            {league.settings.best_ball === 1
+              ? '. Whoever scores most counts each week, so points run higher than on My team.'
+              : '. Injuries are played out too, so points run a little lower than on My team.'}
+            {inPlayoffs && ' Win chances here are simulated, so they can differ from Matchup’s.'}
           </p>
         </div>
         {mine && (
@@ -308,7 +340,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
         )}
       </div>
 
-      <div className="flex max-w-full overflow-x-auto rounded-full bg-panel-2 p-1 ring-1 ring-line sm:inline-flex" role="tablist">
+      <div className={`max-w-full overflow-x-auto rounded-full bg-panel-2 p-1 ring-1 ring-line ${chopped ? 'hidden' : 'flex sm:inline-flex'}`} role="tablist">
         {(
           [
             ['power', 'Power rankings'],
@@ -340,8 +372,8 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
           <span className="hidden md:block">Position ranks</span>
           {hasOdds && (
             <>
-              <span className="text-right">{inPlayoffs ? 'Status' : 'Playoffs'}</span>
-              <span className="hidden text-right md:block">Title</span>
+              {!inPlayoffs && <span className="text-right">Playoffs</span>}
+              <span className={`text-right ${inPlayoffs ? '' : 'hidden md:block'}`}>Title</span>
               <span className="hidden text-right md:block" title={inPlayoffs ? 'Chance of winning this round (a bye counts as through)' : undefined}>
                 {inPlayoffs ? 'This round' : 'Proj. record'}
               </span>
@@ -368,13 +400,13 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
                 <span className="flex min-w-0 items-center gap-2.5">
                   <TeamAvatar url={team.avatarUrl} name={team.name} size={32} />
                   <span className="min-w-0">
-                    <span className="flex items-center gap-1.5">
-                      <span className="break-words text-[14px] font-semibold">{team.name}</span>
+                    <span className={`flex items-center gap-x-1.5 ${inPlayoffs ? 'flex-wrap' : ''}`}>
+                      <span className={`break-words text-[14px] font-semibold ${inPlayoffs ? 'min-w-0' : ''}`}>{team.name}</span>
                       {isMe && <span className="shrink-0 rounded bg-teal/20 px-1.5 text-[10px] font-bold text-teal">YOU</span>}
                     </span>
                     <span className="block break-words text-[11.5px] text-muted">
-                      {team.record.wins}-{team.record.losses}
-                      {team.record.ties ? `-${team.record.ties}` : ''} · <span style={{ color: TIER_COLOR[t.tier] }}>{t.tier}</span>
+                      {!chopped && `${team.record.wins}-${team.record.losses}${team.record.ties ? `-${team.record.ties}` : ''} · `}
+                      <span style={{ color: TIER_COLOR[t.tier] }}>{inPlayoffs && !t.playoffPct ? 'Missed playoffs' : t.tier}</span>
                     </span>
                   </span>
                 </span>
@@ -391,14 +423,8 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
                 </span>
                 {hasOdds ? (
                   <>
-                    {inPlayoffs ? (
-                      <span className={`text-right text-[12.5px] font-semibold ${t.alive ? 'text-up' : 'text-faint'}`}>
-                        {t.alive ? 'Alive' : t.playoffPct ? 'Out' : 'Missed'}
-                      </span>
-                    ) : (
-                      <span className="tabular text-right text-[13.5px] font-semibold">{pct(t.playoffPct ?? 0)}</span>
-                    )}
-                    <span className={`tabular hidden text-right text-[13.5px] font-semibold md:block ${inPlayoffs && !t.alive ? 'text-faint' : ''}`}>
+                    {!inPlayoffs && <span className="tabular text-right text-[13.5px] font-semibold">{pct(t.playoffPct ?? 0)}</span>}
+                    <span className={`tabular text-right text-[13.5px] font-semibold ${!inPlayoffs ? 'hidden md:block' : t.alive ? '' : 'text-faint'}`}>
                       {inPlayoffs && !t.alive ? '–' : pct(t.titlePct ?? 0)}
                     </span>
                     <span className="tabular hidden text-right text-[13px] text-muted md:block">
@@ -431,13 +457,13 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
             Title odds play out the rest of Sleeper's bracket, with results so far standing and this week's points already
             on the board counted. Eliminated teams are out of the title race, whatever their strength.
           </>
-        ) : (
+        ) : chopped ? null : (
           <>
             Playoff and title odds add the record so far, the remaining schedule
             {league.settings.league_average_match === 1 ? ', the weekly median game' : ''} and the bracket.
           </>
         )}{' '}
-        Calibrated on Sleeper projections against results for 2025 and 2026.
+        It always runs on Lineup Lab projections when they load, whichever projections you've picked on the other tabs.
       </p>
     </div>
   )
@@ -464,7 +490,7 @@ function TeamDetail({ t, result, players }: { t: TeamPower; result: PowerResult;
   return (
     <div className="pop-in grid gap-5 border-t border-line/60 bg-panel-2/50 px-4 py-4 md:grid-cols-3">
       <div>
-        <div className="mb-2 text-[10.5px] font-semibold uppercase tracking-wider text-muted">Best players, pts / game</div>
+        <div className="mb-2 text-[10.5px] font-semibold uppercase tracking-wider text-muted">Best players, expected pts / game</div>
         <ul className="space-y-1.5">
           {t.core.map((c) => {
             const p = players.get(c.id)

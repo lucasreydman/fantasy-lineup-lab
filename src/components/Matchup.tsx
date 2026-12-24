@@ -1,15 +1,17 @@
 import { useCallback, useMemo, useState } from 'react'
-import { describeStatus, matchName, playoffSeeds, roundOfWeek, seasonStatus, sidesOf, standingOrder, titleRounds, TONE_CLASS, type SeasonStatus } from '../lib/bracket'
-import { starterSlots } from '../lib/lineup'
-import { liveLine, liveTotal, liveWinChance, roundExtra, withRound, type LiveLine, type LiveTotal, type RoundExtra } from '../lib/liveMatchup'
+import { describeStatus, matchName, playoffSeeds, roundOfWeek, seasonStatus, sidesOf, standingOrder, TONE_CLASS, type SeasonStatus } from '../lib/bracket'
+import { chopFor, chopLabel, chopTone, type Chop } from '../lib/chopped'
+import { bestNote, gameFor, lastPlayers, winLabel, type LastPlayers, type LiveLine, type Side } from '../lib/liveMatchup'
 import { playoffRounds } from '../lib/power'
 import type { ProjectionMode } from '../lib/scoring'
+import { isChopped } from '../lib/season'
 import { pairRows } from '../lib/sleeper'
 import type { League, MatchupRow, Player, Team } from '../lib/types'
 import { useLeagueBoard } from '../lib/useProjections'
 import { useLiveWeek } from '../lib/useLiveWeek'
 import type { LiveWeek } from '../lib/live'
 import { BoardSheet } from './BoardSheet'
+import { BEST_BALL_LOW } from './MyTeam'
 import { shortName } from './PlayerRow'
 import { ProjectionToggle } from './ProjectionToggle'
 import { fmt1, InjuryTag, PlayerAvatar, PosText, PracticeNote, SlotBadge, Spinner, TeamAvatar } from './ui'
@@ -22,6 +24,8 @@ interface Props {
   meRosterId: number
   mode: ProjectionMode
   onMode: (m: ProjectionMode) => void
+  /** The season is finished: the final week as it was played, with nothing projected. */
+  over?: boolean
   /** The tab is on screen: only then does it keep refreshing during games. */
   active: boolean
   /** The app's live week: game clocks, kept current. */
@@ -30,26 +34,14 @@ interface Props {
   refresh?: number
 }
 
+const isTitle = (label: string) => label !== 'Consolation' && !label.includes('place')
 const pairKey = (p: [number, number]) => [...p].sort((a, b) => a - b).join('-')
 
-interface Side {
-  team: Team
-  row: MatchupRow | undefined
-  starters: { slot: string; line: LiveLine | null }[]
-  bench: LiveLine[]
-  /** This week alone. */
-  week: LiveTotal
-  /** The matchup: this week, plus the other week of a two-week round. */
-  total: LiveTotal
-  extra: RoundExtra | undefined
-}
-
 /** You against this week's opponent, live: points so far, what's left, a projected final and a win chance. */
-export function Matchup({ league, teams, players, currentWeek, meRosterId, mode, onMode, active, live: appLive, refresh }: Props) {
+export function Matchup({ league, teams, players, currentWeek, over: seasonOver = false, meRosterId, mode, onMode, active, live: appLive, refresh }: Props) {
   const round = roundOfWeek(league.settings, currentWeek)
   const lastRoundWeek = Math.max(currentWeek, ...(round > 0 ? (playoffRounds(league.settings)[round - 1] ?? []) : []))
-  // Each player's whole-game projection (`scorer.proj`); points so far come from Sleeper's own scoring in the matchup rows.
-  const { board, error, retry } = useLeagueBoard(league, players, currentWeek, lastRoundWeek, mode, null, refresh)
+  const { board, error, retry } = useLeagueBoard(league, players, currentWeek, lastRoundWeek, mode, appLive, refresh)
   const [pick, setPick] = useState<string | null>(null)
   const [showBench, setShowBench] = useState(false)
   const [card, setCard] = useState<string | null>(null)
@@ -64,9 +56,10 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
     },
     [pick, meRosterId],
   )
-  const live = useLiveWeek(league, currentWeek, active, focusOf, teamOf, appLive)
-  const { rows, games, brackets, updated, anyLive } = live
-  const loadError = live.error
+  const live = useLiveWeek(league, currentWeek, active && !seasonOver, focusOf, teamOf, appLive)
+  const { rows, brackets, updated, anyLive } = live
+  // Rows already in hand outlive a failed refresh.
+  const loadError = rows ? null : live.error
 
   const byId = useMemo(() => new Map(teams.map((t) => [t.rosterId, t])), [teams])
   const seeds = useMemo(() => (brackets ? playoffSeeds(brackets.winners, standingOrder(teams)) : null), [brackets, teams])
@@ -81,11 +74,10 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
   const labelOf = useCallback(
     (p: [number, number]) => {
       if (!brackets || round === 0) return `Week ${currentWeek}`
-      const total = titleRounds(brackets.winners)
       for (const [list, kind] of [[brackets.winners, 'winners'], [brackets.losers, 'losers']] as const) {
         const byM = new Map(list.map((m) => [m.m, m]))
         const m = list.find((x) => x.r === round && pairKey(sidesOf(x, byM) as [number, number]) === pairKey(p))
-        if (m) return matchName(m, total, kind)
+        if (m) return matchName(m, brackets.winners, kind)
       }
       return `Week ${currentWeek}`
     },
@@ -96,7 +88,7 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
   const pairings = useMemo(() => {
     const rank = (p: [number, number]) => {
       const label = labelOf(p)
-      return p.includes(meRosterId) ? 0 : label === 'Consolation' ? 3 : label.includes('place') ? 2 : 1
+      return p.includes(meRosterId) ? 0 : label === 'Consolation' ? 3 : !isTitle(label) ? 2 : 1
     }
     return [...rawPairings].sort((a, b) => rank(a) - rank(b))
   }, [rawPairings, labelOf, meRosterId])
@@ -115,47 +107,27 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
       const hit = sides && pairings.find((p) => pairKey(p) === pairKey(sides as [number, number]))
       if (hit) return hit
     }
-    const title = brackets && pairings.find((p) => labelOf(p) !== 'Consolation' && !labelOf(p).includes('place'))
+    const title = brackets && pairings.find((p) => isTitle(labelOf(p)))
     return title || pairings[0]
   }, [pairings, pick, meRosterId, status, brackets, labelOf])
 
-  const stats = appLive && appLive.week === currentWeek && appLive.season === league.season ? appLive.stats : null
-  const sides = useMemo((): [Side, Side] | null => {
+  const game = useMemo(() => {
     if (!board || !rows || !selected) return null
-    const slots = starterSlots(league.roster_positions)
-    const posOf = (id: string) => players.get(id)?.pos ?? '?'
-    const positionsOf = (id: string) => players.get(id)?.positions ?? []
-    const later = live.roundWeeks.filter((w) => w > currentWeek)
-    const onField = (id: string) => (stats?.get(id)?.gp ?? 0) > 0
-    const lineOf = (row: MatchupRow, id: string) =>
-      liveLine(
-        id,
-        row.players_points?.[id] ?? 0,
-        // On the field, he's playing, whatever his tag said.
-        (onField(id) ? board.scorer.ifPlays : board.scorer.points)(id, currentWeek),
-        players.get(id)?.team,
-        games,
-        board.projections.get(id)?.[currentWeek] === null,
-        live.factorOf(id),
-      )
-    const build = (rosterId: number): Side => {
-      const team = byId.get(rosterId)!
-      const row = rows.find((r) => r.roster_id === rosterId)
-      const starterIds = row?.starters ?? []
-      const starters = slots.map((slot, i) => {
-        const id = starterIds[i]
-        return { slot, line: row && id && id !== '0' ? lineOf(row, id) : null }
-      })
-      const sidelined = new Set([...team.reserve, ...team.taxi, ...starterIds])
-      const bench = row ? (row.players ?? []).filter((id) => !sidelined.has(id)).map((id) => lineOf(row, id)) : []
-      bench.sort((a, b) => b.actual - a.actual || b.proj - a.proj)
-      const week = liveTotal(starters.flatMap((s) => (s.line ? [s.line] : [])), posOf)
-      // A two-week round: the earlier week's points and the later week's projection count too.
-      const extra = roundExtra(live.earlier.get(rosterId) ?? 0, later, slots, team.active, board.scorer.points, positionsOf, posOf)
-      return { team, row, starters, bench, week, total: withRound(week, extra), extra }
-    }
-    return [build(selected[0]), build(selected[1])]
-  }, [board, rows, selected, league.roster_positions, byId, players, games, currentWeek, live, stats])
+    const pair = selected.map((id) => byId.get(id)!) as [Team, Team]
+    const ctx = { ...live, league, players, week: currentWeek, board, rows }
+    if (!seasonOver) return gameFor(pair, ctx)
+    // Played: the rosters as they were that week, and what each player scored for a projection.
+    const scores = new Map(rows.flatMap((r) => Object.entries(r.players_points ?? {})))
+    const points = (id: string) => scores.get(id) ?? 0
+    const asPlayed = (t: Team) => ({ ...t, active: rows.find((r) => r.roster_id === t.rosterId)?.players ?? [], reserve: [], taxi: [] })
+    return gameFor([asPlayed(pair[0]), asPlayed(pair[1])], { ...ctx, board: { ...board, scorer: { ...board.scorer, points, proj: points } } })
+  }, [board, rows, selected, byId, players, league, currentWeek, live, seasonOver])
+  const sides = game?.sides
+  const chopped = isChopped(league) && !seasonOver
+  const chop = useMemo(
+    () => (chopped && board && rows ? chopFor(teams, { ...live, league, players, week: currentWeek, board, rows }) : null),
+    [chopped, board, rows, teams, live, league, players, currentWeek],
+  )
 
   if (error || loadError)
     return (
@@ -182,32 +154,33 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
 
   const myStatus = status ? describeStatus(status, nameOf, brackets ?? undefined) : null
   const playing = !!pairings.find((p) => p.includes(meRosterId))
-  const win = sides ? liveWinChance(sides[0].total, sides[1].total) : 0.5
-  // Both lineups have finished: the result is in.
-  const decided = !!sides && sides[0].total.yetToPlay === 0 && sides[1].total.yetToPlay === 0
+  const win = game?.win ?? 0.5
+  const over = !!game?.over
+  const best = game && bestNote(game)
+  const last = game && lastPlayers(game, league.settings.best_ball === 1)
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold tracking-tight">
-            Week {currentWeek} matchup
-            {myStatus && status?.kind !== 'regular' && (
+            Week {currentWeek} {seasonOver ? 'results' : chop ? 'survival' : 'matchup'}
+            {!seasonOver && myStatus && status?.kind !== 'regular' && (
               <span className={`ml-2 align-middle rounded-full px-2.5 py-0.5 text-[11px] font-bold ${TONE_CLASS[myStatus.tone]}`}>{myStatus.pill}</span>
             )}
           </h2>
-          <p className="mt-0.5 text-[12.5px] text-muted">
+          {!seasonOver && <p className="mt-0.5 text-[12.5px] text-muted">
             Live from Sleeper{updated && ` · updated ${new Date(updated).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`}
-            {anyLive && active && ' · refreshes every minute while games are on'}
-            <button type="button" onClick={live.refresh} className="ml-2 font-semibold text-teal hover:underline">
+            {live.error ? <span className="text-down"> · couldn't refresh</span> : anyLive && active && ' · refreshes every minute while games are on'}
+            <button type="button" onClick={live.refresh} className="relative ml-2 font-semibold text-teal after:absolute after:-inset-3 after:content-[''] hover:underline">
               Refresh
             </button>
-          </p>
+          </p>}
         </div>
-        <ProjectionToggle mode={mode} onChange={onMode} blend={board.blend} />
+        {!seasonOver && <ProjectionToggle mode={mode} onChange={onMode} blend={board.blend} />}
       </div>
 
-      {status && status.kind !== 'regular' && !playing && myStatus && (
+      {!seasonOver && status && status.kind !== 'regular' && !playing && myStatus && (
         <div className={`rounded-2xl px-4 py-3 text-[13px] ring-1 ${status.kind === 'bye' ? 'bg-teal/[0.07] ring-teal/30' : 'bg-panel ring-line'}`}>
           <div className="font-semibold">
             {status.kind === 'bye'
@@ -230,18 +203,20 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
         </div>
       )}
 
-      {pairings.length === 0 ? (
+      {chop ? (
+        <ChopList chop={chop} me={meRosterId} />
+      ) : pairings.length === 0 ? (
         <div className="rounded-2xl bg-panel px-5 py-10 text-center text-[13px] text-muted ring-1 ring-line">
-          {league.league_id === 'demo' ? 'The demo league has no Sleeper matchups.' : `No games on the schedule in Week ${currentWeek}.`}
+          {isChopped(league) ? 'A chopped league has no head-to-head games: the lowest score each week is out.' : `No games on the schedule in Week ${currentWeek}.`}
         </div>
       ) : (
         <>
           {/* Padding inside the scroller, so the rings on the cards aren't clipped by it. */}
-          <div className="-mx-1 flex snap-x gap-2 overflow-x-auto px-1 py-1" role="tablist" aria-label="Games this week">
+          <div className="-mx-1 flex snap-x scroll-px-1 gap-2 overflow-x-auto px-1 py-1" role="tablist" aria-label="Games this week">
             {pairings.map((p) => {
               const on = !!selected && pairKey(p) === pairKey(selected)
               const mine = p.includes(meRosterId)
-              const pts = (id: number) => rows.find((r) => r.roster_id === id)?.points ?? 0
+              const pts = (id: number) => (rows.find((r) => r.roster_id === id)?.points ?? 0) + (live.earlier.get(id) ?? 0)
               const lead = pts(p[0]) === pts(p[1]) ? null : pts(p[0]) > pts(p[1]) ? p[0] : p[1]
               return (
                 <button
@@ -282,34 +257,37 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
                   {labelOf(selected!)}
                   {labelOf(selected!) !== `Week ${currentWeek}` && ` · Week ${currentWeek}`}
                 </div>
-                <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 px-4 py-4">
-                  <Score side={sides[0]} me={sides[0].team.rosterId === meRosterId} seed={seeds?.get(sides[0].team.rosterId) ?? null} />
-                  <span className="text-[12px] font-semibold text-faint">vs</span>
-                  <Score side={sides[1]} me={sides[1].team.rosterId === meRosterId} seed={seeds?.get(sides[1].team.rosterId) ?? null} right />
+                <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-3 px-4 py-4">
+                  <Score side={sides[0]} me={sides[0].team.rosterId === meRosterId} seed={seeds?.get(sides[0].team.rosterId) ?? null} played={seasonOver} />
+                  <span className="self-center text-[12px] font-semibold text-faint">vs</span>
+                  <Score side={sides[1]} me={sides[1].team.rosterId === meRosterId} seed={seeds?.get(sides[1].team.rosterId) ?? null} played={seasonOver} right />
                 </div>
-                <div className="px-4 pb-4">
+                {!seasonOver && <div className="px-4 pb-4">
                   <div className="flex h-2 overflow-hidden rounded-full bg-panel-3">
                     <span className="h-full bg-teal transition-all" style={{ width: `${win * 100}%` }} />
                     <span className="h-full flex-1 bg-te/70" />
                   </div>
                   <div className="mt-1.5 flex justify-between text-[11.5px]">
-                    <span className="tabular font-semibold text-teal">{pctLabel(win, decided)} to win</span>
-                    <span className="tabular font-semibold text-te">{pctLabel(1 - win, decided)}</span>
+                    <span className="tabular font-semibold text-teal">{winLabel(win, over)} to win</span>
+                    <span className="tabular font-semibold text-te">{winLabel(1 - win, over)}</span>
                   </div>
-                </div>
+                  {last && <LastWord last={last} sides={game.sides} me={meRosterId} players={players} />}
+                  {best && <p className="tabular mt-1 text-[11.5px] text-muted">With lineups as set. {best}.</p>}
+                  {league.settings.best_ball === 1 && !over && <p className="mt-1 text-[11.5px] text-muted">{BEST_BALL_LOW}</p>}
+                </div>}
               </section>
 
               <section className="overflow-hidden rounded-2xl bg-panel ring-1 ring-line">
                 <header className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-line px-3 py-2 text-[10.5px] font-semibold uppercase tracking-wider text-muted sm:px-4">
                   <span>Starters</span>
                   <span className="w-9 sm:w-11" />
-                  <span className="text-right">pts · proj</span>
+                  <span className="text-right">{seasonOver ? 'pts' : 'pts · proj'}</span>
                 </header>
                 {sides[0].starters.map((s, i) => (
-                  <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-line/60 px-3 py-2 last:border-b-0 sm:px-4">
-                    <PlayerCell line={s.line} players={players} onOpen={setCard} />
+                  <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-line/60 px-3 py-1.5 last:border-b-0 sm:px-4 sm:py-2">
+                    <PlayerCell line={s.line} players={players} onOpen={seasonOver ? undefined : setCard} />
                     <SlotBadge slot={s.slot} />
-                    <PlayerCell line={sides[1].starters[i]?.line ?? null} players={players} onOpen={setCard} right />
+                    <PlayerCell line={sides[1].starters[i]?.line ?? null} players={players} onOpen={seasonOver ? undefined : setCard} right />
                   </div>
                 ))}
               </section>
@@ -328,18 +306,21 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
                 </button>
                 {showBench &&
                   Array.from({ length: Math.max(sides[0].bench.length, sides[1].bench.length) }, (_, i) => (
-                    <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-t border-line/60 px-3 py-2 sm:px-4">
-                      <PlayerCell line={sides[0].bench[i] ?? null} players={players} onOpen={setCard} empty="" />
+                    <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-t border-line/60 px-3 py-1.5 sm:px-4 sm:py-2">
+                      <PlayerCell line={sides[0].bench[i] ?? null} players={players} onOpen={seasonOver ? undefined : setCard} empty="" />
                       <SlotBadge slot="BN" />
-                      <PlayerCell line={sides[1].bench[i] ?? null} players={players} onOpen={setCard} right empty="" />
+                      <PlayerCell line={sides[1].bench[i] ?? null} players={players} onOpen={seasonOver ? undefined : setCard} right empty="" />
                     </div>
                   ))}
               </section>
 
-              <p className="text-[11.5px] leading-relaxed text-faint">
+              {!seasonOver && <p className="text-[11.5px] leading-relaxed text-faint">
                 Points are Sleeper's live scoring. The projected final is each starter's points so far plus his projection for the part of
-                his game still to play; the win chance comes from how far those projections typically miss. Lineups are the ones set in Sleeper.
-              </p>
+                his game still to play; the win chance comes from how far those projections typically miss.{' '}
+                {league.settings.best_ball === 1
+                  ? 'Best ball: each lineup is the best one on pace, and the score is the best one so far.'
+                  : 'Lineups are the ones set in Sleeper.'}
+              </p>}
             </>
           )}
         </>
@@ -350,11 +331,81 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
   )
 }
 
-/** Never 0% or 100% while there's football left to play. */
-const pctLabel = (x: number, decided = false) =>
-  decided ? `${Math.round(x * 100)}%` : x >= 0.995 ? '>99%' : x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`
+/** A chopped league's week: every team still in, the likeliest to go first. */
+function ChopList({ chop, me }: { chop: Chop; me: number }) {
+  const scored = chop.over || chop.teams.some((x) => x.side.total.actual)
+  return (
+    <>
+      <section className="overflow-hidden rounded-2xl bg-panel ring-1 ring-line">
+        <header className="flex justify-between gap-3 border-b border-line px-4 py-2 text-[10.5px] font-semibold uppercase tracking-wider text-muted">
+          <span>The lowest score is out</span>
+          {!chop.over && <span className="text-right">Chance of being lowest</span>}
+        </header>
+        {chop.teams.map(({ side: { team, total }, chance }) => (
+          <div
+            key={team.rosterId}
+            className={`flex items-center gap-3 border-b border-line/60 px-4 py-2.5 last:border-b-0 ${team.rosterId === me ? 'bg-teal/[0.07]' : ''}`}
+          >
+            <TeamAvatar url={team.avatarUrl} name={team.name} size={32} />
+            <div className="min-w-0 flex-1">
+              <div className={`break-words text-[14px] font-semibold ${team.rosterId === me ? 'text-teal' : ''}`}>{team.name}</div>
+              <div className="tabular text-[12px] text-muted">
+                {scored && <span className="font-semibold text-ink">{fmt1(total.actual)}</span>}
+                {chop.over ? ' final' : `${scored ? ' so far · ' : ''}${fmt1(total.live)} projected · ${total.yetToPlay ? `${total.yetToPlay} left` : 'all done'}`}
+              </div>
+            </div>
+            <span className={`tabular shrink-0 text-[20px] font-bold ${chopTone(chance, chop.teams.length)}`}>
+              {chopLabel(chance, chop.over, chop.teams.length)}
+            </span>
+          </div>
+        ))}
+      </section>
+      {!chop.over && (
+        <p className="text-[11.5px] leading-relaxed text-faint">
+          Estimated from each team's points so far, its projection for what's left, and how far those projections typically miss. Lineups are
+          the ones set in Sleeper. A tie for lowest splits the chance. Players hurt mid-game still count in full.
+        </p>
+      )}
+    </>
+  )
+}
 
-function Score({ side, me, right, seed }: { side: Side; me: boolean; right?: boolean; seed: number | null }) {
+/** What the last player or two still have to do. */
+function LastWord({ last, sides, me, players }: { last: LastPlayers; sides: [Side, Side]; me: number; players: Map<string, Player> }) {
+  const { left, lead } = last
+  const whoOf = (i: 0 | 1) => (sides[i].team.rosterId === me ? 'you' : sides[i].team.name)
+  const man = (i: 0 | 1) => (
+    <span className="font-semibold text-ink">
+      <span className="mr-1 inline-block align-middle">
+        <PlayerAvatar id={left[i]!} pos={players.get(left[i]!)?.pos ?? '?'} size={20} />
+      </span>
+      {shortName(players.get(left[i]!), left[i]!)}
+    </span>
+  )
+  const ahead = lead >= 0 ? 0 : 1
+  const by = Number(Math.abs(lead).toFixed(2))
+  const score = !by ? 'All square' : whoOf(ahead) === 'you' ? `You lead by ${by}` : `${whoOf(ahead)} leads by ${by}`
+  const only = left[0] ? 0 : 1
+  return (
+    <div className="tabular mt-2 text-[12.5px] leading-relaxed text-muted">
+      {left[0] && left[1] ? (
+        <>
+          {score}, with {man(0)} left for {whoOf(0)} and {man(1)} for {whoOf(1)}.
+        </>
+      ) : by && only !== ahead ? (
+        <>
+          {man(only)} has to score more than {by} from here to win it for {whoOf(only)}.
+        </>
+      ) : (
+        <>
+          {score}, with only {man(only)} left to play, for {whoOf(only)}.
+        </>
+      )}
+    </div>
+  )
+}
+
+function Score({ side, me, right, seed, played }: { side: Side; me: boolean; right?: boolean; seed: number | null; played: boolean }) {
   const { team, total, extra } = side
   return (
     <div className={`flex min-w-0 flex-col gap-2 ${right ? 'items-end text-right' : 'items-start'}`}>
@@ -371,12 +422,16 @@ function Score({ side, me, right, seed }: { side: Side; me: boolean; right?: boo
       </div>
       <div className="tabular text-[34px] leading-none font-bold tracking-tight">{fmt1(total.actual)}</div>
       <div className="text-[11.5px] text-muted">
-        Proj <span className="tabular font-semibold text-ink">{fmt1(total.live)}</span>
-        <span className="text-faint"> · {total.yetToPlay ? `${total.yetToPlay} left to play` : 'all done'}</span>
+        {played ? 'Final' : (
+          <>
+            Proj <span className="tabular font-semibold text-ink">{fmt1(total.live)}</span>
+            <span className="text-faint"> · {total.yetToPlay ? `${total.yetToPlay} left to play` : 'all done'}</span>
+          </>
+        )}
       </div>
       {extra && (
         <div className="text-[11px] text-faint">
-          Two-week round: {extra.banked ? `${fmt1(extra.banked)} from last week` : ''}
+          Two-week round: {extra.banked ? `${fmt1(extra.banked)} from ${played ? 'the first' : 'last'} week` : ''}
           {extra.banked && extra.projected ? ' · ' : ''}
           {extra.projected ? `${fmt1(extra.projected)} projected next week` : ''}
         </div>
@@ -390,7 +445,8 @@ function PlayerCell({
 }: {
   line: LiveLine | null
   players: Map<string, Player>
-  onOpen: (id: string) => void
+  /** Left out once the season is over: the card is about games to come. */
+  onOpen?: (id: string) => void
   right?: boolean
   empty?: string
 }) {
@@ -404,25 +460,30 @@ function PlayerCell({
   return (
     <button
       type="button"
-      onClick={() => onOpen(line.id)}
-      className={`flex min-w-0 items-center gap-2 rounded-lg text-left transition hover:bg-panel-2 ${right ? 'flex-row-reverse text-right' : ''}`}
+      disabled={!onOpen}
+      onClick={() => onOpen?.(line.id)}
+      className={`flex min-w-0 items-center gap-2 rounded-lg text-left transition enabled:hover:bg-panel-2 ${right ? 'flex-row-reverse text-right' : ''}`}
     >
-      <span className="hidden sm:block">
+      <span className="max-sm:hidden">
         <PlayerAvatar id={line.id} pos={pos} size={30} />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block break-words text-[12.5px] font-semibold sm:text-[13px]">
           {shortName(p, line.id)}
-          <InjuryTag player={p} />
+          {onOpen && <InjuryTag player={p} />}
         </span>
         <span className="block break-words text-[10.5px] text-muted sm:text-[11px]">
-          <PosText pos={pos} /> {p?.team ?? ''} <span className={statusTone}>{status && `· ${status}`}</span>
-          {!line.bye && (!g || g.state === 'pre') && <PracticeNote player={p} />}
+          <PosText pos={pos} /> {onOpen && <>{p?.team ?? ''} <span className={statusTone}>{status && `· ${status}`}</span></>}
+          {onOpen && !line.bye && (!g || g.state === 'pre') && <PracticeNote player={p} />}
         </span>
       </span>
       <span className={`shrink-0 ${right ? 'text-left' : 'text-right'}`}>
-        <span className={`tabular block text-[14px] font-bold ${g?.state === 'pre' && !line.actual ? 'text-faint' : ''}`}>{fmt1(line.actual)}</span>
-        <span className="tabular block text-[10.5px] text-muted">{line.bye ? 'bye' : fmt1(line.live)}</span>
+        {/* Phones: over his points, so the name keeps the width. */}
+        <span className={`mb-0.5 flex sm:hidden ${right ? '' : 'justify-end'}`}>
+          <PlayerAvatar id={line.id} pos={pos} size={26} />
+        </span>
+        <span className={`tabular block text-[14px] font-bold max-sm:leading-tight ${g?.state === 'pre' && !line.actual ? 'text-faint' : ''}`}>{fmt1(line.actual)}</span>
+        {onOpen && <span className="tabular block text-[10.5px] text-muted max-sm:leading-tight">{line.bye ? 'bye' : fmt1(line.live)}</span>}
       </span>
     </button>
   )

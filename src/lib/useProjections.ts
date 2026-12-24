@@ -4,7 +4,7 @@ import { loadBlendFeeds } from './market'
 import { missedGames, withAvailability } from './availability'
 import type { LiveWeek } from './live'
 import { makeScorer, scoreStats, withLive, type ProjectionMode, type Scorer } from './scoring'
-import { getTeamWeeks, getWeekProjections, getWeekStats } from './sleeper'
+import { getTeamWeeks, getWeekProjections, getWeekStats, startsDefenders } from './sleeper'
 import type { League, Player, PlayerProjections } from './types'
 
 export interface BlendState {
@@ -75,7 +75,7 @@ export interface LeagueBoard {
   projections: Map<string, PlayerProjections>
   scorer: Scorer
   /** What each player has averaged in the games he's played this season (league scoring, finished games of the current week included), and the last week he played. */
-  actual: Map<string, { avg: number; games: number; last: number }>
+  actual: (id: string) => { avg: number; games: number; last: number } | null
   blend: BlendState
   /** Lineup Lab numbers are in use (asked for, and the market data arrived). */
   lab: boolean
@@ -102,27 +102,29 @@ export function useLeagueBoard(
   const [attempt, setAttempt] = useState(0)
   const blend = useBlend(mode, players, refresh)
   const loaded = useRef(false)
+  const defenders = startsDefenders(league)
 
   useEffect(() => {
     let on = true
-    getWeekProjections(league.season, range(from, to)).then(
+    getWeekProjections(league.season, range(from, to), defenders).then(
       (p) => {
         if (!on) return
         loaded.current = true
+        setError(null)
         setProjections(p)
       },
       // A background refresh that fails leaves the copy on screen alone.
       (e: Error) => on && !loaded.current && setError(e.message || 'Could not load projections'),
     )
     // Season averages are a nice-to-have: the page works without them.
-    getWeekStats(league.season, range(1, from - 1)).then(
+    getWeekStats(league.season, range(1, from - 1), defenders).then(
       (s) => on && setStats(s),
       () => on && setStats((have) => have ?? new Map()),
     )
     return () => {
       on = false
     }
-  }, [league.season, from, to, attempt, refresh])
+  }, [league.season, from, to, attempt, refresh, defenders])
 
   const lab = mode === 'lab' && !!blend.ctx
   // The projection model is rebuilt only when its inputs change; the live week is a thin layer on top.
@@ -132,28 +134,32 @@ export function useLeagueBoard(
   )
   const liveNow = live && live.week === from && live.season === league.season ? live : null
   // How long anyone hurt has been out (games, not weeks: byes don't count).
-  const absences = useAbsences(league.season, from)
+  const absences = useAbsences(league.season, from, refresh)
   const scorer = useMemo(
     () => (base ? availabilityOn(withLive(base, liveNow, players, league.scoring_settings), players, from, absences, liveNow) : null),
     [base, liveNow, players, league.scoring_settings, from, absences],
   )
   // Finished games of the current week join the season numbers the moment they're final.
   const finals = liveNow?.finals ?? 0
+  const ready = !!scorer
+  // Worked out for a player when he's asked for: scoring everyone's whole season at once freezes a phone.
   const actual = useMemo(() => {
-    const out = new Map<string, { avg: number; games: number; last: number }>()
-    const lines = new Map<string, { total: number; games: number; last: number }>()
-    const add = (id: string, week: number, line: Record<string, number>) => {
-      const cur = lines.get(id) ?? { total: 0, games: 0, last: 0 }
-      lines.set(id, { total: cur.total + scoreStats(line, league.scoring_settings), games: cur.games + 1, last: Math.max(cur.last, week) })
+    const cache = new Map<string, ReturnType<LeagueBoard['actual']>>()
+    return (id: string) => {
+      let hit = cache.get(id)
+      if (hit === undefined) {
+        const lines = Object.entries(stats?.get(id) ?? {}).map(([week, line]) => ({ week: Number(week), line }))
+        const now = liveNow?.stats.get(id)
+        if (now && (now.gp ?? 0) > 0 && scorer?.live(id)?.state === 'final') lines.push({ week: liveNow!.week, line: now })
+        const total = lines.reduce((sum, x) => sum + scoreStats(x.line, league.scoring_settings), 0)
+        hit = lines.length ? { avg: total / lines.length, games: lines.length, last: Math.max(...lines.map((x) => x.week)) } : null
+        cache.set(id, hit)
+      }
+      return hit
     }
-    for (const [id, byWeek] of stats ?? []) for (const [week, line] of Object.entries(byWeek)) add(id, Number(week), line)
-    if (liveNow && scorer)
-      for (const [id, line] of liveNow.stats) if ((line.gp ?? 0) > 0 && scorer.live(id)?.state === 'final') add(id, liveNow.week, line)
-    for (const [id, x] of lines) out.set(id, { avg: x.total / x.games, games: x.games, last: x.last })
-    return out
-    // Recomputed when a game goes final, not on every tick of a game in progress.
+    // Started over when a game goes final, not on every tick of a game in progress.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stats, league.scoring_settings, finals])
+  }, [stats, league.scoring_settings, finals, ready])
 
   // Hold the page until Lineup Lab's numbers are in (or have failed), so it doesn't
   // render Sleeper's ranks and then reshuffle a second later.
@@ -213,18 +219,23 @@ export function availabilityOn(
   })
 }
 
-/** How long anyone hurt has been out, for the weeks before `week` (null until loaded). */
-export function useAbsences(season: string, week: number): Absences | null {
-  const [out, setOut] = useState<Absences | null>(null)
+/**
+ * How long anyone hurt has been out, for the weeks before `week`. Null until loaded, and when it
+ * can't be: not knowing isn't the same as nobody having played. A new `refresh` tries again.
+ */
+export function useAbsences(season: string, week: number, refresh = 0): Absences | null {
+  const [out, setOut] = useState<{ season: string; week: number; absences: Absences } | null>(null)
+  const have = out?.season === season && out.week === week
   useEffect(() => {
+    if (have) return
     let on = true
     getAbsences(season, week).then(
-      (a) => on && setOut(a),
-      () => on && setOut({ last: new Map(), teamWeeks: new Map() }),
+      (absences) => on && setOut({ season, week, absences }),
+      () => undefined,
     )
     return () => {
       on = false
     }
-  }, [season, week])
-  return out
+  }, [season, week, refresh, have])
+  return have ? out.absences : null
 }

@@ -1,16 +1,20 @@
-import { Fragment, useCallback, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, startTransition, useCallback, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { tagOf } from '../lib/flags'
 import { starterSlots } from '../lib/lineup'
-import { edgeReliability, rankPlayers, type PlayerRank, type PlayerRankings, type PositionMath } from '../lib/playerRanks'
+import {
+  chanceToPlay, edgeReliability, liveReliability, rankPlayers, returnOdds, type PlayerRank, type PlayerRankings, type PositionMath, type ReturnOdds,
+} from '../lib/playerRanks'
 import { gameLabel, type LiveWeek } from '../lib/live'
 import type { ProjectionMode } from '../lib/scoring'
-import { playoffWeeks } from '../lib/season'
+import { playoffWeeks, tradesOpen } from '../lib/season'
 import type { League, Player, Team } from '../lib/types'
-import { useLeagueBoard } from '../lib/useProjections'
+import { useLeagueBoard, type LeagueBoard } from '../lib/useProjections'
 import type { SharedPickups } from '../lib/trade'
 import { BoardSheet, opponentOf } from './BoardSheet'
 import { shortName } from './PlayerRow'
 import { ProjectionToggle } from './ProjectionToggle'
-import { fmt1, GradeChip, GradeStack, InjuryTag, PlayerAvatar, posColor, PosText, PracticeNote, signed, Spinner, TeamAvatar } from './ui'
+import { LostForGood, Who } from './MyTeam'
+import { fmt1, gainOf, GradeChip, GradeStack, InjuryTag, PlayerAvatar, posColor, PosText, PracticeNote, signed, Spinner, TeamAvatar } from './ui'
 
 interface Props {
   league: League
@@ -26,6 +30,8 @@ interface Props {
   refresh?: number
   /** Your pickups as My team worked them out (null while it's still working). */
   pickups?: SharedPickups | null
+  /** No rosters yet: rank the players, suggest no pickups. */
+  undrafted?: boolean
 }
 
 type Window = 'ros' | 'game' | 'week'
@@ -48,12 +54,52 @@ function gradeBands(m: PositionMath, teams: number) {
   return out
 }
 
-export function Players({ league, teams, players, currentWeek, meRosterId, mode, onMode, live, refresh, pickups: shared = null }: Props) {
+const pct = (x: number) => (x >= 1 ? '100%' : x >= 0.995 ? '>99%' : x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
+
+const Ranking = () => (
+  <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-line">
+    <Spinner label="Ranking every player…" />
+  </div>
+)
+
+/** The tab answers the tap first, then builds the board in the background: together they'd freeze a phone. */
+export function Players(props: Props) {
+  const open = useDeferredValue(true, false)
+  return open ? <PlayerBoard {...props} /> : <Ranking />
+}
+
+/** The board once every projection in it has been scored, a slice at a time: the scorer keeps them, so ranking is quick. */
+function useScored(board: LeagueBoard | null, weeks: number[]) {
+  const [done, setDone] = useState<Pick<LeagueBoard, 'scorer' | 'projections'> | null>(null)
+  const { scorer, projections } = board ?? {}
+  useEffect(() => {
+    if (!scorer || !projections) return
+    const ids = [...projections.keys()]
+    let i = 0
+    let timer = 0
+    const slice = () => {
+      const stop = performance.now() + 30
+      while (i < ids.length && performance.now() < stop) {
+        for (const w of weeks) scorer.proj(ids[i], w)
+        i++
+      }
+      if (i < ids.length) timer = window.setTimeout(slice)
+      else startTransition(() => setDone({ scorer, projections }))
+    }
+    slice()
+    return () => window.clearTimeout(timer)
+  }, [scorer, projections, weeks])
+  return done
+}
+
+function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, onMode, live, refresh, undrafted = false, pickups: shared = null }: Props) {
   const [win, setWin] = useState<Window>('ros')
   const [pos, setPos] = useState('ALL')
   const [owned, setOwned] = useState<Owned>('all')
   const [layout, setLayout] = useState<Layout>('list')
   const [query, setQuery] = useState('')
+  const [help, setHelp] = useState(false)
+  const [allPickups, setAllPickups] = useState(false)
   const [card, setCard] = useState<string | null>(null)
   const closeCard = useCallback(() => setCard(null), [])
 
@@ -63,6 +109,8 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
   // still to be played, over every game from this week on.
   const rankWeeks = rosWeeks
   const { board, error, retry } = useLeagueBoard(league, players, currentWeek, lastWeek, mode, live, refresh)
+  // Ranked in the background, a step behind the feeds, for the same reason.
+  const { scorer, projections } = useScored(board, rankWeeks) ?? {}
 
   const ownerOf = useMemo(() => {
     const m = new Map<string, Team>()
@@ -71,28 +119,35 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
   }, [teams])
 
   const rankings: PlayerRankings | null = useMemo(() => {
-    if (!board) return null
+    if (!scorer || !projections) return null
     // "This week" is a live board: scores so far, on pace, then final. Rest of season and per
     // game rate what's still to be played, over the same games for everyone.
-    const proj = board.scorer.proj
-    const points = win === 'week' ? board.scorer.points : proj
+    const { proj, left } = scorer
+    const points = win === 'week' ? scorer.points : proj
     return rankPlayers({
       teams: teams.length,
       slots: starterSlots(league.roster_positions),
       weeks: win === 'week' ? [currentWeek] : rankWeeks,
       // Anyone on an NFL team, plus anyone a manager is holding.
-      ids: [...board.projections.keys()].filter((id) => players.get(id)?.team || ownerOf.has(id)),
+      ids: [...projections.keys()].filter((id) => players.get(id)?.team || ownerOf.has(id)),
       points,
       posOf: (id) => players.get(id)?.pos ?? '?',
       basis: win === 'game' ? 'game' : 'total',
-      reliability: edgeReliability(currentWeek),
-      left: win === 'week' ? undefined : board.scorer.left,
+      ...(win === 'week'
+        ? {
+            reliability: liveReliability(currentWeek, left),
+            // Someone projected to score who came away with nothing stays on the board.
+            scored: (id) => {
+              const lv = scorer.live(id)
+              return !!lv && lv.state !== 'pre' && lv.proj > 0
+            },
+          }
+        : { reliability: edgeReliability(currentWeek), left, plays: chanceToPlay(scorer, currentWeek) }),
     })
-  }, [board, teams.length, league.roster_positions, win, currentWeek, rankWeeks, players, ownerOf])
+  }, [scorer, projections, teams.length, league.roster_positions, win, currentWeek, rankWeeks, players, ownerOf])
 
-  const myTeam = teams.find((t) => t.rosterId === meRosterId)
+  const myTeam = undrafted ? undefined : teams.find((t) => t.rosterId === meRosterId)
   const pickups = shared?.rosterId === meRosterId ? shared.list : null
-  const pct = (x: number) => (x >= 1 ? '100%' : x >= 0.995 ? '>99%' : x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
 
   if (error)
     return (
@@ -103,12 +158,7 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
         </button>
       </div>
     )
-  if (!board || !rankings)
-    return (
-      <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-line">
-        <Spinner label="Ranking every player…" />
-      </div>
-    )
+  if (!board || !rankings) return <Ranking />
 
   const all = pos === 'ALL'
   const q = query.trim().toLowerCase()
@@ -132,71 +182,100 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
         : rankWeeks.length > 1
           ? `over Weeks ${rankWeeks[0]}–${rankWeeks[rankWeeks.length - 1]}`
           : `in Week ${rankWeeks[0]}`
+  /** A warning for each of `drops` that would lose someone for good for one game that isn't for the title. */
+  const lost = (drops: string[]) =>
+    shared?.forGood &&
+    drops.filter((id) => shared.forGood!.ids.includes(id)).map((id) => (
+      <LostForGood key={id} game={shared.forGood!.game}>
+        {drops.length > 1 ? <Who id={id} players={players} tone="text-warn" /> : undefined}
+      </LostForGood>
+    ))
   const math = new Map(rankings.positions.map((m) => [m.pos, m]))
-  // A player with nothing projected this week who isn't on bye is out: the week his projection resumes, if it does.
-  const backWeek = (id: string) => {
+  /** On a free agent's card: what adding him does for you, and who makes way. */
+  const standing = (id: string) => {
+    if (!myTeam || !pickups || shared?.weeks.length === 0 || ownerOf.has(id)) return undefined
+    const pick = pickups?.find((x) => x.id === id)
+    if (!pick) return 'Free agent, and not among the pickups that help you most.'
+    const list = (ids: string[]) => ids.map((x) => <Who key={x} id={x} players={players} />)
+    return (
+      <>
+        Free agent · <span className="font-semibold text-up">{gainOf(pick.net)} pts</span> for you
+        {pick.drops.length > 0 ? <> if you drop {list(pick.drops)}</> : pick.toIr.length > 0 ? <> if you move {list(pick.toIr)} to IR</> : ', in an open roster spot'}
+        {lost(pick.drops)}
+        {pick.wait.length > 0 && <span className="block text-warn">{pick.late ? 'No news in time on' : 'Hold the drop for news on'} {list(pick.wait)}</span>}
+      </>
+    )
+  }
+  const tradeLink = (id: string) => {
+    const owner = ownerOf.get(id)
+    if (!owner || !myTeam || owner.rosterId === meRosterId || !tradesOpen(league, currentWeek)) return undefined
+    return `?${new URLSearchParams({ league: league.league_id, view: 'trade', me: String(meRosterId), vs: String(owner.rosterId), recv: id, proj: mode })}`
+  }
+  // A player ruled out this week: the week he's likely to be back, or his odds of making the last one.
+  const backOf = (id: string) => {
+    const tag = tagOf(players.get(id))
+    if (!tag || !['Out', 'Doubtful', 'IR', 'PUP', 'Sus', 'NA', 'DNR'].includes(tag)) return null
     if (board.scorer.proj(id, currentWeek) > 0 || opponentOf(board.projections.get(id), currentWeek) === 'BYE') return null
-    return rosWeeks.find((w) => board.scorer.proj(id, w) > 0) ?? null
+    return returnOdds(board.scorer, id, rosWeeks, tag !== 'Sus')
   }
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-        <div>
+        <div className="flex items-center gap-2">
           <h2 className="text-xl font-bold tracking-tight">Player rankings</h2>
-          <p className="mt-0.5 max-w-2xl text-[12.5px] text-muted">
-            Ranked on points over replacement in a {teams.length}-team league with your lineup slots and scoring, not raw
-            points. That's what makes a top back worth more than a quarterback who outscores him.
-          </p>
+          <button
+            type="button"
+            onClick={() => setHelp(!help)}
+            aria-expanded={help}
+            className="rounded-full px-3 py-1 text-[12px] font-semibold text-muted ring-1 ring-line hover:text-ink"
+          >
+            What's Value?
+          </button>
         </div>
         <ProjectionToggle mode={mode} onChange={onMode} blend={board.blend} />
       </div>
 
-      <div className="grid grid-cols-2 items-stretch gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-        {rankings.positions.map((m) => {
-          const on = pos === m.pos
-          return (
-            <button
-              key={m.pos}
-              type="button"
-              onClick={() => setPos(on ? 'ALL' : m.pos)}
-              aria-pressed={on}
-              className="flex flex-col rounded-2xl bg-panel px-3.5 py-3 text-left ring-1 ring-line transition hover:bg-panel-2"
-              style={on ? { boxShadow: `0 0 0 2px ${posColor(m.pos)}` } : undefined}
-            >
-              <div className="flex w-full items-baseline justify-between gap-2">
-                <span className="text-[15px]"><PosText pos={m.pos} /></span>
-                <span className="tabular text-[11.5px] text-muted">
-                  <span className="text-[14px] font-bold text-ink">{m.starters}</span> start
-                </span>
-              </div>
-              <div className="mt-1.5 w-full space-y-0.5 text-[11px] text-muted">
-                {gradeBands(m, teams.length).map((b) => (
-                  <div key={b.label} className="tabular flex justify-between">
-                    <span className="font-semibold text-ink/85">{b.label}</span>
-                    <span>{b.from === b.to ? b.from : `${b.from}–${b.to}`}</span>
-                  </div>
-                ))}
-              </div>
-              <div className="tabular mt-auto w-full pt-2 text-[11px] text-faint">
-                Replacement <span className="font-semibold text-muted">{fmt1(m.replacement)}</span> pts
-              </div>
-            </button>
-          )
-        })}
-      </div>
+      {help && <Help rankings={rankings} unit={unit} />}
 
       {myTeam && (
         <section className="overflow-hidden rounded-2xl bg-panel ring-1 ring-line">
           <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-line px-4 py-2.5">
-            <h3 className="text-[12px] font-semibold uppercase tracking-wider text-muted">Suggested pickups for {myTeam.name}</h3>
+            <h3 className="text-[12px] font-semibold uppercase tracking-wider text-muted">Suggested pickups</h3>
+            {pickups && pickups.length > 2 && (
+              <button
+                type="button"
+                onClick={() => setAllPickups(!allPickups)}
+                aria-expanded={allPickups}
+                className="text-[12px] font-semibold text-teal sm:hidden"
+              >
+                {allPickups ? 'Show 2' : `Show all ${pickups.length}`}
+              </button>
+            )}
             {shared && shared.weeks.length > 0 && (
               <span className="text-[11.5px] text-faint">
-                Lineup points added over {shared.weeks.length > 1 ? `Weeks ${shared.weeks[0]}–${shared.weeks[shared.weeks.length - 1]}` : `Week ${shared.weeks[0]}`}
-                {shared.weighted && `, each counted at your chance of still playing (${shared.weeks.map((w) => `W${w} ${pct(shared.weights[w] ?? 0)}`).join(', ')})`}
+                Points added over {shared.weeks.length > 1 ? `Weeks ${shared.weeks[0]}–${shared.weeks[shared.weeks.length - 1]}` : `Week ${shared.weeks[0]}`}
+                {shared.weeks.some((w) => (shared.weights[w] ?? 0) < 1) && `, by your chance of still playing (${shared.weeks.map((w) => `W${w} ${pct(shared.weights[w] ?? 0)}`).join(', ')})`}
               </span>
             )}
           </header>
+          {shared?.note && <p className="border-b border-line/60 px-4 py-2 text-[11.5px] text-warn">{shared.note}</p>}
+          {shared?.anyway && shared.anyway.activations.length + shared.anyway.toIr.length + shared.anyway.drops.length > 0 && (
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line/60 px-4 py-2 text-[11.5px] text-muted">
+              <span className="font-semibold text-ink">First, with or without a pickup:</span>
+              {[
+                ...shared.anyway.activations.map((id) => ({ id, does: 'Activate', tone: 'text-ink' })),
+                ...shared.anyway.toIr.map((id) => ({ id, does: 'Move to IR', tone: 'text-ink' })),
+                ...shared.anyway.drops.map((id) => ({ id, does: 'Drop', tone: 'text-down' })),
+              ].map((m) => (
+                <span key={m.id} className="flex items-center gap-1">
+                  {m.does} <PlayerAvatar id={m.id} pos={players.get(m.id)?.pos ?? '?'} size={16} />
+                  <span className={`font-semibold ${m.tone}`}>{shortName(players.get(m.id), m.id)}</span>
+                </span>
+              ))}
+              {lost(shared.anyway.drops)}
+            </p>
+          )}
           {pickups === null ? (
             <p className="px-4 py-4 text-[12.5px] text-muted">Working out your pickups…</p>
           ) : shared && shared.weeks.length === 0 ? (
@@ -205,15 +284,16 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
             <p className="px-4 py-4 text-[12.5px] text-muted">No add (or add and drop) would improve your roster right now. My team has the details.</p>
           ) : (
             <div className="grid sm:grid-cols-2 lg:grid-cols-5">
-              {pickups.map((pick) => {
+              {pickups.map((pick, i) => {
                 const p = players.get(pick.id)
                 const r = rankings.byId.get(pick.id)
+                const others = pick.drops.length ? pick.drops : pick.toIr.slice(0, 1)
                 return (
                   <button
                     key={pick.id}
                     type="button"
                     onClick={() => setCard(pick.id)}
-                    className="flex min-w-0 items-start gap-2.5 border-b border-line/60 px-4 py-2.5 text-left transition hover:bg-panel-2 lg:border-r lg:border-b-0 lg:last:border-r-0"
+                    className={`${i > 1 && !allPickups ? 'hidden sm:flex' : 'flex'} min-w-0 items-center gap-2.5 border-b border-line/60 px-4 py-2 text-left transition hover:bg-panel-2 lg:border-r lg:border-b-0 lg:last:border-r-0`}
                   >
                     <PlayerAvatar id={pick.id} pos={p?.pos ?? '?'} size={32} />
                     <span className="min-w-0 flex-1">
@@ -221,24 +301,28 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
                         <span className="text-[13px] font-semibold">{shortName(p, pick.id)}</span>
                         {r && <GradeChip pos={r.pos} grade={r.grade} shade={r.shade} compact />}
                       </span>
-                      <span className={`block text-[11.5px] ${pick.net > 0 ? 'text-up' : 'text-muted'}`}>
-                        +{pick.net.toFixed(1)} {shared?.weighted ? 'expected pts' : 'pts'}
-                        {pick.drop ? ' after the drop' : ''}
+                      <span className="flex flex-wrap items-center gap-x-1.5 text-[11.5px] text-muted">
+                        <span className={`font-semibold ${pick.net > 0 ? 'text-up' : ''}`}>+{pick.net.toFixed(1)} pts</span>
+                        {others.length
+                          ? others.map((id) => (
+                              <span key={id} className="flex items-center gap-1">
+                                {pick.drops.length ? 'drop' : 'move'}
+                                <PlayerAvatar id={id} pos={players.get(id)?.pos ?? '?'} size={16} />
+                                <span className={`font-semibold ${pick.drops.length ? 'text-down' : 'text-ink'}`}>{shortName(players.get(id), id)}</span>
+                                {!pick.drops.length && 'to IR'}
+                              </span>
+                            ))
+                          : 'open roster spot'}
                       </span>
-                      <span className="block text-[11px] text-muted">
-                      {pick.drop ? (
-                        <>
-                          Drop <span className="font-semibold text-down">{shortName(players.get(pick.drop), pick.drop)}</span>
-                        </>
-                      ) : pick.toIr.length ? (
-                        <>
-                          Move <span className="font-semibold text-ink">{shortName(players.get(pick.toIr[0]), pick.toIr[0])}</span> (
-                          {players.get(pick.toIr[0])?.injury ?? 'out'}) to the open IR slot
-                        </>
-                      ) : (
-                        'Open roster spot'
+                      {lost(pick.drops)}
+                      {pick.wait.length > 0 && (
+                        <span className="flex flex-wrap items-center gap-x-1 text-[11.5px] text-warn">
+                          {pick.late ? 'No news in time on' : 'Hold the drop for news on'}
+                          {pick.wait.map((id) => (
+                            <Who key={id} id={id} players={players} tone="text-warn" />
+                          ))}
+                        </span>
                       )}
-                    </span>
                     </span>
                   </button>
                 )
@@ -303,7 +387,7 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
           ownerOf={ownerOf}
           meRosterId={meRosterId}
           perGame={win === 'game'}
-          backWeek={backWeek}
+          backOf={backOf}
           onOpen={setCard}
         />
       ) : (
@@ -318,29 +402,58 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
           ownerOf={ownerOf}
           meRosterId={meRosterId}
           currentWeek={currentWeek}
-          backWeek={backWeek}
+          backOf={backOf}
           onOpen={setCard}
         />
       )}
 
-      <p className="text-[11.5px] leading-relaxed text-faint">
-        Value is projected points above replacement {unit}. Replacement is the best player at the position who doesn't start
-        anywhere: each week every team's slots are filled league-wide, best projections first, with flex spots going to the
-        best players left, and the next man up sets the bar. A bye costs nothing extra, since you'd start a replacement
-        that week. Each edge is then discounted by how much of it has held up in two seasons of results: this week nearly all
-        of it at every position but kicker; in later weeks a running back keeps 70%, a receiver 79%, a tight end 96%, a
-        quarterback 48%, a kicker 23% and a defense 14%. A player who will have missed three or more games counts for 75% of his
-        projection in his first four games back, which is what players returning from a long absence have produced; the Proj and Total columns still show the full
-        projection. {league.name} starts {rankings.positions.map((m) => `${m.starters} ${m.pos}`).join(', ')} in a typical
-        week; more teams would start more and lower every bar. Grades are bands of {teams.length}, one per team: a WR1 is a
-        top-{teams.length} receiver, a WR2 is in the next {teams.length}, and high-end, mid and low-end are the thirds of each band. Tiers are natural breaks in value, so players in
-        one tier are close to interchangeable.
-      </p>
-
       {card && (
-        <BoardSheet id={card} board={board} players={players} currentWeek={currentWeek} rosWeeks={rosWeeks} onClose={closeCard} />
+        <BoardSheet id={card} board={board} players={players} currentWeek={currentWeek} rosWeeks={rosWeeks} tradeLink={tradeLink(card)} note={standing(card)} onClose={closeCard} />
       )}
     </div>
+  )
+}
+
+/** What's behind "What's Value?": the idea, each position's starters and replacement, and what the numbers mean. */
+function Help({ rankings, unit }: { rankings: PlayerRankings; unit: string }) {
+  const { teams, positions } = rankings
+  return (
+    <section className="space-y-3 rounded-2xl bg-panel p-4 text-[12.5px] leading-relaxed text-muted ring-1 ring-line">
+      <p>
+        Value is projected points above replacement {unit}, with your league's lineup slots and scoring. That's what makes a top
+        back worth more than a quarterback who outscores him. Replacement is the best player at the position who doesn't start
+        for any of the {teams} teams. A bye costs nothing extra.
+      </p>
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+        {positions.map((m) => (
+          <div key={m.pos} className="tabular rounded-xl bg-panel-2 px-3 py-2.5 text-[11px]">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-[14px]"><PosText pos={m.pos} /></span>
+              <span><span className="font-bold text-ink">{m.starters}</span> start</span>
+            </div>
+            {gradeBands(m, teams).map((b) => (
+              <div key={b.label} className="flex justify-between">
+                <span className="font-semibold text-ink/85">{b.label}</span>
+                <span>{b.from === b.to ? b.from : `${b.from}–${b.to}`}</span>
+              </div>
+            ))}
+            <div className="pt-1">Replacement <span className="font-semibold text-ink/85">{fmt1(m.replacement)}</span> pts</div>
+          </div>
+        ))}
+      </div>
+      <p>
+        Each edge is cut by how much of it has held up in two seasons of results. This week that's nearly all of it, except at
+        kicker. In later weeks a tight end keeps 96%, a receiver 79%, a running back 70%, a quarterback 48%, a kicker 23% and a
+        defense 14%. Points already scored count in full.
+      </p>
+      <p>
+        A hurt player's later weeks count at his chance of playing them. Points per game are for the games he plays.
+      </p>
+      <p>
+        Grades are bands of {teams}, one per team: a WR1 is a top-{teams} receiver, a WR2 is in the next {teams}. High-end, mid
+        and low-end are the thirds of a band. Players in one tier are close to interchangeable.
+      </p>
+    </section>
   )
 }
 
@@ -374,25 +487,33 @@ function Owner({ team, me }: { team: Team | undefined; me: boolean }) {
   )
 }
 
+/** On its own so a long list's averages are worked out a row at a time. */
+function Season({ board, id }: { board: LeagueBoard; id: string }) {
+  const season = board.actual(id)
+  return season ? fmt1(season.avg) : '–'
+}
+
 const GRID =
   'grid items-center gap-x-3 grid-cols-[1.5rem_minmax(0,1fr)_5rem_3.25rem] lg:grid-cols-[2rem_minmax(0,1.5fr)_6.75rem_4.5rem_minmax(0,1fr)_3.5rem_3.5rem_3.5rem_8.5rem]'
 
 function RankList({
-  rows, all, top, win, math, board, players, ownerOf, meRosterId, currentWeek, backWeek, onOpen,
+  rows, all, top, win, math, board, players, ownerOf, meRosterId, currentWeek, backOf, onOpen,
 }: {
   rows: PlayerRank[]
   all: boolean
   top: number
   win: Window
   math: Map<string, PositionMath>
-  board: NonNullable<ReturnType<typeof useLeagueBoard>['board']>
+  board: LeagueBoard
   players: Map<string, Player>
   ownerOf: Map<string, Team>
   meRosterId: number
   currentWeek: number
-  backWeek: (id: string) => number | null
+  backOf: (id: string) => ReturnOdds | null
   onOpen: (id: string) => void
 }) {
+  // The first screenful shows at once; the rest is drawn in the background, so opening the tab doesn't freeze a phone.
+  const whole = useDeferredValue(true, false)
   const tierOf = (r: PlayerRank) => (all ? r.tier : r.posTier)
   const counts = new Map<number | null, number>()
   for (const r of rows) counts.set(tierOf(r), (counts.get(tierOf(r)) ?? 0) + 1)
@@ -408,11 +529,11 @@ function RankList({
         <span className="hidden lg:block" title="Exact rank at his position">Pos rank</span>
         <span className="hidden lg:block">Manager</span>
         <span className="hidden text-right lg:block" title="Projected points per game played">Proj / g</span>
-        <span className="hidden text-right lg:block" title="Projected points over the window">{win === 'week' ? 'Proj' : 'Total'}</span>
+        <span className="hidden text-right lg:block" title="Projected points over the window, and the games he's expected to play">{win === 'week' ? 'Proj' : 'Total'}</span>
         <span className="hidden text-right lg:block" title="Points per game so far this season">Season</span>
         <span className="text-right" title="Projected points over replacement">Value</span>
       </div>
-      {rows.map((r, i) => {
+      {(whole ? rows : rows.slice(0, 20)).map((r, i) => {
         const p = players.get(r.id)
         const team = ownerOf.get(r.id)
         const me = team?.rosterId === meRosterId
@@ -440,8 +561,7 @@ function RankList({
           )
         }
         const opp = opponentOf(board.projections.get(r.id), currentWeek)
-        const season = board.actual.get(r.id)
-        const back = backWeek(r.id)
+        const back = backOf(r.id)
         const lv = board.scorer.live(r.id)
         return (
           <Fragment key={r.id}>
@@ -470,7 +590,12 @@ function RankList({
                       </span>
                     )}
                     {(!lv || lv.state === 'pre') && <PracticeNote player={p} />}
-                    {back &&<span className="font-semibold text-warn"> · out, projected back Wk {back}</span>}
+                    {back && (
+                      <span className={`font-semibold ${back.likely ? 'text-warn' : 'text-down'}`}>
+                        {' '}
+                        · out, {back.likely ? `projected back Wk ${back.week}` : `${pct(back.plays)} to be back by Wk ${back.week}`}
+                      </span>
+                    )}
                     <span className="lg:hidden">
                       {' '}
                       · {team ? (me ? <span className="text-teal">You</span> : team.name) : <span className="text-up">Free agent</span>}
@@ -490,7 +615,7 @@ function RankList({
                 {fmt1(r.total)}
                 {win !== 'week' && <span className="text-[10.5px] text-faint"> /{r.games}</span>}
               </span>
-              <span className="tabular hidden text-right text-[13px] text-muted lg:block">{season ? fmt1(season.avg) : '–'}</span>
+              <span className="tabular hidden text-right text-[13px] text-muted lg:block"><Season board={board} id={r.id} /></span>
               <span className="flex items-center justify-end gap-2">
                 <span className="hidden h-1.5 flex-1 overflow-hidden rounded-full bg-panel-3 lg:block">
                   <span
@@ -500,6 +625,9 @@ function RankList({
                 </span>
                 <span className={`tabular w-11 text-right text-[13.5px] font-semibold ${r.value < 0 ? 'text-muted' : ''}`}>
                   {signed(r.value, 1)}
+                  <span className="block text-[10.5px] font-normal whitespace-nowrap text-muted lg:hidden">
+                    {win === 'week' ? `${fmt1(r.total)} pts` : `${fmt1(r.ppg)} / g`}
+                  </span>
                 </span>
               </span>
             </button>
@@ -511,7 +639,7 @@ function RankList({
 }
 
 function TierBoard({
-  rows, positions, teams, players, ownerOf, meRosterId, perGame, backWeek, onOpen,
+  rows, positions, teams, players, ownerOf, meRosterId, perGame, backOf, onOpen,
 }: {
   rows: PlayerRank[]
   positions: PositionMath[]
@@ -520,9 +648,14 @@ function TierBoard({
   ownerOf: Map<string, Team>
   meRosterId: number
   perGame: boolean
-  backWeek: (id: string) => number | null
+  backOf: (id: string) => ReturnOdds | null
   onOpen: (id: string) => void
 }) {
+  const likelyBack = (id: string) => {
+    const back = backOf(id)
+    return back?.likely ? back.week : null
+  }
+  const backs = rows.flatMap((r) => likelyBack(r.id) ?? [])
   return (
     <div className="space-y-2.5">
       <div className={`grid items-start gap-3 ${positions.length > 1 ? 'sm:grid-cols-2 xl:grid-cols-4' : 'max-w-md'}`}>
@@ -558,13 +691,14 @@ function TierBoard({
                               title={team ? team.name : 'Free agent'}
                             >
                               <span className="tabular w-5 shrink-0 text-right text-[11px] text-faint">{r.posRank}</span>
+                              <PlayerAvatar id={r.id} pos={r.pos} size={22} />
                               <span className={`min-w-0 flex-1 break-words ${me ? 'font-semibold text-teal' : ''}`}>
                                 {shortName(p, r.id)}
                                 <InjuryTag player={p} />
                               </span>
-                              {backWeek(r.id) && (
-                                <span className="shrink-0 rounded bg-warn/15 px-1 text-[9.5px] font-bold text-warn" title={`Out now; projected back Week ${backWeek(r.id)}`}>
-                                  WK {backWeek(r.id)}
+                              {likelyBack(r.id) && (
+                                <span className="shrink-0 rounded bg-warn/15 px-1 text-[9.5px] font-bold text-warn" title={`Out now; projected back Week ${likelyBack(r.id)}`}>
+                                  WK {likelyBack(r.id)}
                                 </span>
                               )}
                               {!team && <span className="shrink-0 rounded bg-up/15 px-1 text-[9.5px] font-bold text-up">FA</span>}
@@ -581,8 +715,8 @@ function TierBoard({
         })}
       </div>
       <p className="text-[11.5px] text-faint">
-        <span className="font-semibold text-teal">Teal</span> is yours, <span className="font-semibold text-up">FA</span> is on waivers,{' '}
-        <span className="font-semibold text-warn">WK 16</span> means out now and projected back that week.
+        <span className="font-semibold text-teal">Teal</span> is yours, <span className="font-semibold text-up">FA</span> is on waivers
+        {backs.length > 0 && <>, <span className="font-semibold text-warn">WK {backs[0]}</span> means out now and likely back that week</>}.
         Numbers are points over replacement{perGame ? ' a game' : ''}.
       </p>
     </div>

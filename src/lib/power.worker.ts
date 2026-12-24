@@ -1,18 +1,15 @@
-// Runs extra batches of simulated seasons off the main thread, one message back per batch.
-import { fromTables, powerRankings, type PowerResult, type PowerTables } from './power'
+// Plays the seasons out off the main thread: one job in, one result back.
+import { fromTables, powerRankings, type PowerTables } from './power'
 
 export interface PowerJob {
   tables: PowerTables
-  /** Seasons to simulate in each batch. */
-  batches: number[]
+  sims: number
   seed: number
+  /** Milliseconds to spend before settling for fewer seasons. */
+  budget: number
 }
 
 self.onmessage = (e: MessageEvent<PowerJob>) => {
-  const { tables, batches, seed } = e.data
-  batches.forEach((sims, i) => {
-    // A different seed per batch: the same one would just replay the same seasons.
-    const result: PowerResult = powerRankings(fromTables(tables, sims, (seed + 7919 * (i + 1)) >>> 0))
-    self.postMessage(result)
-  })
+  const { tables, sims, seed, budget } = e.data
+  self.postMessage(powerRankings({ ...fromTables(tables, sims, seed), budget }))
 }

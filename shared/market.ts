@@ -55,8 +55,11 @@ export interface ExtProj {
 }
 
 export interface SourceState {
+  /** False when the latest read failed or came back empty; `count` rows of an older copy may still be in use. */
   ok: boolean
   count: number
+  /** When the rows in use were read; null when there are none to use. */
+  at?: number | null
   error?: string
 }
 

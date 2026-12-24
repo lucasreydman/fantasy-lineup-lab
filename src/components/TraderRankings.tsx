@@ -1,5 +1,6 @@
 import type { TraderGrade, TraderRank } from '../lib/history'
 import type { Team } from '../lib/types'
+import { Fold } from './Fold'
 import { fmt1, signed, TeamAvatar } from './ui'
 
 const GRADE_COLOR: Record<TraderGrade, string> = {
@@ -64,21 +65,21 @@ export function TraderRankings({
 }: {
   ranks: TraderRank[]
   teams: Map<number, Team>
-  meRosterId: number
+  meRosterId: number | null
   active: number | null
   onPick: (rosterId: number | null) => void
   /** Scroll to one trade's card. */
   onJump: (tradeId: string) => void
 }) {
   const nameOf = (id: number) => teams.get(id)?.name ?? `Team ${id}`
+  const mine = ranks.find((r) => r.rosterId === meRosterId)
   return (
-    <section className="rounded-2xl bg-panel p-4 ring-1 ring-line">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 className="text-[15px] font-bold tracking-tight">Trader rankings</h3>
-        <span className="text-[11.5px] text-muted">Ranked on sharp points per deal: the deal on the day plus how it has played out, injuries taken out</span>
-      </div>
-
-      <div className={`${GRID} mt-4 hidden border-b border-line pb-2 text-[10px] font-semibold uppercase tracking-wider whitespace-nowrap text-faint lg:grid`}>
+    <Fold
+      title="Who makes the best deals?"
+      note="Points per deal, with injuries taken out: being busy or unlucky doesn't rank you"
+      answer={ranks.length > 0 && <>1. {nameOf(ranks[0].rosterId)}{mine && mine.rank > 1 && <span className="text-teal"> · You're {mine.rank} of {ranks.length}</span>}</>}
+    >
+      <div className={`${GRID} hidden border-b border-line pb-2 text-[10px] font-semibold uppercase tracking-wider whitespace-nowrap text-faint lg:grid`}>
         <span className="w-[4.25rem]">Rank</span>
         <span>Manager</span>
         <span title="Deals ahead, behind and level as things stand">Now</span>
@@ -178,12 +179,12 @@ export function TraderRankings({
       </ul>
 
       <p className="mt-3 border-t border-line pt-3 text-[11.5px] leading-relaxed text-faint">
-        Grades run on sharp points a deal: A is +15 or better, B +5 or better, C within 5 either way, D down to −15, F below
+        Points a deal are the deal on the day plus how its players have done since. A is +15 or better, B +5 or better, C within 5 either way, D down to −15, F below
         that. Per deal, so making more trades doesn't rank you higher, and with injuries taken out, so bad luck doesn't rank
         you lower. A deal is won or lost at a point for every week it covers (never under 5); a fleece is one that was lopsided
-        the day it was made and still is with the injuries taken out. Deals with draft picks in them aren't graded.
+        the day it was made and still is with injuries taken out. Deals with draft picks in them aren't graded.
         Tap a best or worst deal to see it.
       </p>
-    </section>
+    </Fold>
   )
 }

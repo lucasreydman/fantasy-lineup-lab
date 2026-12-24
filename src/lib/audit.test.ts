@@ -3,7 +3,9 @@
 
 import { describe, expect, it } from 'vitest'
 import type { MarketSnapshot, PropLine } from '../../shared/market'
-import { fallbackFaabRate, firstWeek, gradeTrade, replacementByPosition, traderBoard, traderRankings, type HistoryCtx } from './history'
+import {
+  fallbackFaabRate, firstUnplayed, firstWeek, gradeTrade, replacementByPosition, seasonStartFrom, traderBoard, traderRankings, type HistoryCtx,
+} from './history'
 import { withPreKick } from './market'
 import { rankPlayers } from './playerRanks'
 import { powerRankings, type PowerInput } from './power'
@@ -125,7 +127,22 @@ describe('verdicts only where they can be backed', () => {
     expect(e.winnerThen).toBe(1)
     expect(e.winnerNow).toBe(1)
     expect(e.sides[0].injury).toBe(48)
-    expect(e.kind).toBe('held')
+    expect(e).toMatchObject({ kind: 'held', notFleece: 'injuries' })
+  })
+
+  it("doesn't blame injuries for a lead that has simply shrunk", () => {
+    // +60 on the day over six weeks (lopsided is 24); `a` has scored 9 a week since, nobody missed a game.
+    const shrank: HistoryCtx = { ...base, currentWeek: 9, projected: (id) => (id === 'a' ? 18 : 8), actual: (id) => (id === 'a' ? 9 : 8) }
+    expect(gradeTrade(trade({}), shrank)).toMatchObject({ kind: 'held', marginThen: 60, marginNow: 6, notFleece: 'shrank' })
+    // The winner's own player missing games cut the lead: that isn't injuries making it either.
+    const hurt: HistoryCtx = { ...shrank, actual: (id, w) => (id === 'a' ? (w < 5 ? 18 : null) : 8) }
+    const e = gradeTrade(trade({}), hurt)
+    expect(e.sides[0].injury).toBe(-40)
+    expect(e).toMatchObject({ kind: 'held', marginNow: 20, notFleece: 'shrank' })
+    // And one that was never lopsided.
+    const small: HistoryCtx = { ...shrank, projected: (id) => (id === 'a' ? 10 : 8), actual: (id) => (id === 'a' ? 10 : 8) }
+    expect(gradeTrade(trade({}), small)).toMatchObject({ kind: 'held', notFleece: 'small' })
+    expect(gradeTrade(trade({}), star).notFleece).toBeNull()
   })
 
   it('judges each side of a three-team deal on its own net', () => {
@@ -144,6 +161,61 @@ describe('verdicts only where they can be backed', () => {
     const ranks = traderRankings([e])
     expect(ranks.find((r) => r.rosterId === 2)).toMatchObject({ fleeced: 0, now: { won: 1, lost: 0, even: 0 } })
     expect(ranks.find((r) => r.rosterId === 3)).toMatchObject({ fleeced: 1, now: { won: 0, lost: 1, even: 0 } })
+  })
+})
+
+describe('weeks still to come', () => {
+  // `a` is dealt at 18 (10 over replacement); Weeks 7 and 8 are left, 7 the one under way.
+  const healthy: HistoryCtx = { ...base, projected: (id) => (id === 'a' ? 18 : 8), actual: (id) => (id === 'a' ? 18 : 8) }
+  const hurt: HistoryCtx = { ...healthy, outlook: (id, w) => (id === 'a' && w === 8 ? { plays: 0.25, points: 0.25 * 18 } : { plays: 1, points: healthy.projected(id, w)! }) }
+
+  it('counts a hurt player at his chance of playing, not in full', () => {
+    expect(gradeTrade(trade({}), healthy).sides[0].gets[0]).toMatchObject({ banked: 40, ahead: 20 })
+    // 10 this week, then 10 over a streamer a quarter of the time.
+    expect(gradeTrade(trade({}), hurt).sides[0].gets[0]).toMatchObject({ banked: 40, ahead: 12.5, thenValue: 60 })
+  })
+
+  it("counts those odds once, as luck and not as a bad read, like a week he's projected to miss", () => {
+    const e = gradeTrade(trade({}), hurt)
+    expect(e.sides[0]).toMatchObject({ nowNet: 52.5, injury: -7.5 })
+    expect(traderBoard([e]).find((b) => b.rosterId === 1)).toMatchObject({ nowNet: 52.5, thenNet: 60, injury: -7.5, read: 0 })
+    // Sleeper has him at nothing in Week 8: one missed game, nothing left for the odds to take.
+    const out: HistoryCtx = { ...healthy, projected: (id, w) => (id === 'a' ? (w === 8 ? 0 : 18) : 8), outlook: (id, w) => (id === 'a' && w === 8 ? { plays: 0.25, points: 0 } : { plays: 1, points: healthy.projected(id, w)! }) }
+    expect(gradeTrade(trade({}), out).sides[0]).toMatchObject({ nowNet: 50, injury: -10 })
+  })
+
+  it("doesn't mark a buyer down for a player who got hurt after a fair deal, before or after he misses the games", () => {
+    const both = (id: string, w: number) => (id === 'a' && w > 4 ? { plays: 0.1, points: 1.8 } : { plays: 1, points: 18 })
+    const fair: HistoryCtx = { ...base, currentWeek: 5, projected: () => 18, actual: (id, w) => (id === 'a' && w > 4 ? null : 18), outlook: both }
+    for (const ctx of [fair, { ...fair, currentWeek: 7 }, { ...fair, currentWeek: 9 }]) {
+      const mine = traderRankings([gradeTrade(trade({}), ctx)]).find((r) => r.rosterId === 1)!
+      expect(mine).toMatchObject({ thenNet: 0, read: 0, grade: 'C' })
+      expect(mine.injury).toBeLessThan(-30)
+    }
+  })
+
+  it("doesn't call a healthy player's slow game, or his backup's extra work, an injury", () => {
+    const odds: HistoryCtx = { ...healthy, outlook: (id, w) => ({ plays: 1, points: id === 'b' ? 14 : w === 7 ? 9 : 18 }) }
+    expect(gradeTrade(trade({}), odds).sides[0]).toMatchObject({ nowNet: 39, injury: 0 })
+  })
+})
+
+describe('a season that is over', () => {
+  it('has no week left to project', () => {
+    expect(firstUnplayed({ season: '2025', status: 'complete' }, '2026', 1, 17)).toBe(18)
+    expect(firstUnplayed({ season: '2025', status: 'in_season' }, '2026', 1, 17)).toBe(18) // never closed out by its commissioner
+    expect(firstUnplayed({ season: '2026', status: 'complete' }, '2026', 1, 17)).toBe(18) // the NFL's own offseason
+    expect(firstUnplayed({ season: '2026', status: 'post_season' }, '2026', 16, 17)).toBe(16)
+    expect(firstUnplayed({ season: '2026', replay: 10 }, '2027', 10, 17)).toBe(10) // the demo out of season
+    // The same deal, graded on what was scored instead of on projections alone.
+    const ctx: HistoryCtx = { ...base, projected: () => 18, actual: () => 13, currentWeek: 9 }
+    expect(gradeTrade(trade({}), ctx).sides[0].gets[0]).toMatchObject({ games: 6, scored: 78, banked: 30, ahead: 0 })
+  })
+
+  it('finds its first Wednesday from the first kickoff', () => {
+    expect(seasonStartFrom([Date.parse('2025-09-07T17:00:00Z'), Date.parse('2025-09-05T00:20:00Z')])).toBe(Date.parse('2025-09-03T00:00:00Z')) // a Thursday opener
+    expect(seasonStartFrom([Date.parse('2026-09-10T00:20:00Z')])).toBe(start) // a Wednesday one
+    expect(seasonStartFrom([])).toBeNull()
   })
 })
 
@@ -251,6 +323,20 @@ describe('prices from before kickoff', () => {
     const out = withPreKick(fresh, kept, 5000)
     expect(out.games.map((g) => g.home)).toEqual(['TB', 'CLE'])
     expect(out.props.map((p) => p.name)).toEqual(['A'])
+  })
+
+  it('puts the kept line back when the game is still listed without its numbers', () => {
+    const bare = { spread: null, total: null, source: 'espn' as const }
+    const fresh = snap({ games: [{ ...game('CLE', 'LV', 1000), ...bare }, { ...game('TB', 'CAR', 9000), ...bare }] })
+    const out = withPreKick(fresh, kept, 5000)
+    expect(out.games[0]).toEqual(kept.games[0])
+    // Not kicked off yet: no price is what the books say now.
+    expect(out.games[1]).toEqual(fresh.games[1])
+    // What's kept from here still has the line, so the next look has it too.
+    expect(withPreKick(fresh, out, 6000).games[0]).toEqual(kept.games[0])
+    // A line that's really there wins.
+    const moved = snap({ games: [{ ...game('CLE', 'LV', 1000), spread: -7 }] })
+    expect(withPreKick(moved, kept, 5000).games[0].spread).toBe(-7)
   })
 
   it('starts clean in a new week', () => {

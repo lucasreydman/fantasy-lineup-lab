@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Flag } from '../lib/flags'
 import type { Player } from '../lib/types'
-import { InjuryTag, PlayerAvatar, PosText } from './ui'
+import { fmt1, InjuryTag, PlayerAvatar, PosText } from './ui'
 
 interface SideProps {
   title: string
@@ -13,13 +13,15 @@ interface SideProps {
   onRemove: (id: string) => void
   flagsFor: (id: string) => Flag[]
   onOpen: (id: string) => void
+  points: (id: string) => number | null
+  span: string
 }
 
 const DOT: Record<string, string> = { danger: 'bg-down', warn: 'bg-warn' }
 
 const POS_ORDER = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF']
 
-function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, flagsFor, onOpen }: SideProps) {
+function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, flagsFor, onOpen, points, span }: SideProps) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const ref = useRef<HTMLDivElement>(null)
@@ -29,22 +31,27 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
     const close = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false)
     }
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
     document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('keydown', onKey)
+    }
   }, [open])
 
   const options = useMemo(() => {
     const needle = q.trim().toLowerCase()
     return pool
       .filter((id) => !selected.includes(id))
-      .map((id) => ({ id, p: players.get(id) }))
+      .map((id) => ({ id, p: players.get(id), pts: points(id) }))
       .filter(({ p, id }) => !needle || `${p?.first} ${p?.last} ${p?.team} ${p?.pos}`.toLowerCase().includes(needle) || id === needle)
       .sort((a, b) => {
         const pa = POS_ORDER.indexOf(a.p?.pos ?? '')
         const pb = POS_ORDER.indexOf(b.p?.pos ?? '')
-        return (pa < 0 ? 99 : pa) - (pb < 0 ? 99 : pb) || (a.p?.last ?? '').localeCompare(b.p?.last ?? '')
+        return (pa < 0 ? 99 : pa) - (pb < 0 ? 99 : pb) || (b.pts ?? 0) - (a.pts ?? 0) || (a.p?.last ?? '').localeCompare(b.p?.last ?? '')
       })
-  }, [pool, selected, players, q])
+  }, [pool, selected, players, q, points])
 
   return (
     <div className="min-w-0 flex-1">
@@ -94,16 +101,22 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
           </button>
           {open && (
             <div className="pop-in absolute top-10 left-0 z-30 w-72 overflow-hidden rounded-xl bg-panel-2 shadow-2xl ring-1 ring-line">
-              <input
-                autoFocus
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="Search roster…"
-                className="w-full border-b border-line bg-transparent px-3 py-2.5 text-[13px] outline-none placeholder:text-faint"
-              />
+              <div className="flex items-center border-b border-line">
+                <input
+                  autoFocus
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  placeholder="Search roster…"
+                  className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-[13px] outline-none placeholder:text-faint"
+                />
+                <button type="button" onClick={() => setOpen(false)} className="px-3 py-2.5 text-[13px] font-semibold text-teal hover:underline">
+                  Done
+                </button>
+              </div>
+              <div className="px-3 pt-2 pb-1 text-right text-[11px] text-faint">Proj pts, {span}</div>
               <div className="max-h-72 overflow-y-auto">
                 {options.length === 0 && <div className="px-3 py-3 text-[12px] text-faint">No players</div>}
-                {options.map(({ id, p }) => (
+                {options.map(({ id, p, pts }) => (
                   <button
                     key={id}
                     type="button"
@@ -119,6 +132,7 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
                       <PosText pos={p?.pos ?? ''} /> <span className="text-muted">{p?.team ?? 'FA'}</span>
                       <InjuryTag player={p} />
                     </span>
+                    <span className="tabular w-10 text-right font-semibold">{pts === null ? '–' : fmt1(pts)}</span>
                   </button>
                 ))}
               </div>
@@ -145,6 +159,9 @@ interface Props {
   onReset: () => void
   flagsFor: (id: string) => Flag[]
   onOpen: (id: string) => void
+  /** Projected points over the weeks on screen (`span`), or null until they've loaded. */
+  points: (id: string) => number | null
+  span: string
 }
 
 export function TradeBar(props: Props) {
@@ -163,6 +180,8 @@ export function TradeBar(props: Props) {
           onRemove={(id) => props.onSend(id, false)}
           flagsFor={props.flagsFor}
           onOpen={props.onOpen}
+          points={props.points}
+          span={props.span}
         />
         <div className="hidden h-14 w-px bg-line md:block" />
         <TradeSide
@@ -175,6 +194,8 @@ export function TradeBar(props: Props) {
           onRemove={(id) => props.onReceive(id, false)}
           flagsFor={props.flagsFor}
           onOpen={props.onOpen}
+          points={props.points}
+          span={props.span}
         />
       </div>
       {empty && (

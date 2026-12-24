@@ -5,13 +5,13 @@
 //                  lists with no projection is a zero from them
 //   1. sportsbooks player props (Pinnacle + Underdog) anchor the stats they price
 //   2. game script implied team total and spread tilt everything the books didn't price
-//   3. matchup     defense vs. position (scored with the league's settings) on the rest
+//   3. matchup     defense vs. position on the rest (off: DVP_CAP is 0)
 //   4. health      his chance of playing, from his status and the practice reports (zero for Out / IR)
-// For later weeks the books have no prices yet, so it's Sleeper's line plus the matchup tilt.
+// For later weeks the books have no prices yet, so it's Sleeper's line.
 //
 // The method follows the War Room app's model; the code is this app's own.
 
-import type { DvpAgg, DvpSnapshot, ExtProj, GameLine, MarketSnapshot, PropLine, PropMarket } from '../../shared/market'
+import type { DvpAgg, DvpSnapshot, ExtProj, GameLine, MarketSnapshot, PropLine, PropMarket, SourceState } from '../../shared/market'
 import { playChance, sleeperPractice } from '../../shared/whoPlays'
 import { scoreStats } from './scoring'
 import type { Player, WeekProjection } from './types'
@@ -37,6 +37,8 @@ export interface BlendCtx {
   espnPosted: boolean
   dvp: DvpSnapshot | null
   dvpTables: WeakMap<Record<string, number>, Map<string, DvpTable>>
+  /** Sportsbook prices that couldn't be had: every book's, or Underdog's, which has most of them. */
+  missing: 'all' | 'most' | null
   stats: { props: number; propsMatched: number; espnMatched: number; games: number }
 }
 
@@ -113,6 +115,12 @@ export function matchRows<T extends { espnId: number; name: string; team: string
  *  and a missing line means nothing. */
 const ESPN_POSTED = 200
 
+/** A book with an older copy still in use isn't missing, and nor is one that simply has nothing up yet (`ok`). */
+export function missingBooks(sources: Partial<MarketSnapshot['sources']>): BlendCtx['missing'] {
+  const gone = (s: SourceState | undefined) => !!s && !s.ok && s.count === 0
+  return !gone(sources.underdog) ? null : gone(sources.pinnacle) ? 'all' : 'most'
+}
+
 export function buildBlendCtx(market: MarketSnapshot, dvp: DvpSnapshot | null, players: Map<string, Player>): BlendCtx {
   const { byName } = playerIndex(players)
   const byLastInitial = new Map<string, Player[]>()
@@ -168,6 +176,7 @@ export function buildBlendCtx(market: MarketSnapshot, dvp: DvpSnapshot | null, p
     espnPosted: espnLines >= ESPN_POSTED,
     dvp,
     dvpTables: new WeakMap(),
+    missing: missingBooks(market.sources),
     stats: { props: market.props.length, propsMatched, espnMatched: espnLines, games: market.games.length },
   }
 }
@@ -179,7 +188,8 @@ export function buildBlendCtx(market: MarketSnapshot, dvp: DvpSnapshot | null, p
 // games of evidence against this season's sample.
 const DVP_YOY_R: Record<string, number> = { QB: 0.24, RB: 0.2, WR: -0.09, TE: 0.25, K: 0.12 }
 const DVP_PRIOR_GAMES: Record<string, number> = { QB: 14, RB: 14, WR: 10, TE: 14, K: 14 }
-const DVP_CAP = 0.1
+// Off: replayed on 2024-2026 it never brought a projection closer to what happened. 0.1 turns it back on.
+const DVP_CAP = 0
 
 interface DvpTable {
   mult: Map<string, number>
@@ -380,6 +390,7 @@ export function blendPlayer(
     if (pos === 'WR' && 'bonus_rec_wr' in stats) stats.bonus_rec_wr = stats.rec
   }
   const propped = new Set<string>()
+  let doubt = 1
 
   if (priced) {
     // 0. consensus with ESPN
@@ -388,7 +399,12 @@ export function blendPlayer(
     // player who isn't expected to play looks like before his tag changes. (Not defenses: their
     // stats aren't among the ones read from ESPN.)
     const espnLine = !!ext && Object.keys(ext.stats).length > 0
-    if (ext && (espnLine || (wk && ctx.espnPosted && pos !== 'DEF'))) {
+    const espnZero = !!ext && !espnLine && !!wk && ctx.espnPosted && pos !== 'DEF'
+    // With a health doubt on him already, the zero is that same doubt: it caps his chance of playing
+    // below, unless a book still prices him, and leaves what he'd score if he plays alone.
+    if (espnZero && healthFactor(player) < 1) {
+      if (!ctx.propsById.has(id)) doubt = ESPN_WEIGHT
+    } else if (ext && (espnLine || espnZero)) {
       if (wk) {
         const keys = new Set([...Object.keys(ext.stats), ...Object.keys(stats).filter((k) => ESPN_KEYS.has(k))])
         for (const k of keys) stats[k] = ESPN_WEIGHT * (ext.stats[k] ?? 0) + (1 - ESPN_WEIGHT) * (stats[k] ?? 0)
@@ -496,7 +512,7 @@ export function blendPlayer(
   let ifPlays = points
   // 4. health, priced week only (later weeks: Sleeper's own line already reflects long absences)
   if (priced) {
-    const f = healthFactor(player)
+    const f = Math.min(healthFactor(player), doubt)
     if (f === 0) ifPlays = 0
     if (f < 1) {
       contrib.health = r2(points * f - points)

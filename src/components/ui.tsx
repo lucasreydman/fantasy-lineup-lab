@@ -39,8 +39,12 @@ export function tierColor(pos: string, pts: number, bye = false): string {
   return 'var(--color-te)'
 }
 export const fmt1 = (n: number) => n.toFixed(1)
+/** Rounded to the hundredth first, so the same change reads the same however it was added up. */
 export const signed = (n: number, digits = 2) =>
-  `${n > 0.004 ? '+' : n < -0.004 ? '−' : '±'}${Math.abs(n).toFixed(digits)}`
+  `${n > 0.004 ? '+' : n < -0.004 ? '−' : '±'}${(Math.round(Math.abs(n) * 100) / 100).toFixed(digits)}`
+/** Points a move adds; a sliver still shows as one. */
+export const gainOf = (x: number) => (x > 0 && x < 0.05 ? '+<0.1' : signed(x, 1))
+export const kickLabel = (ms: number) => new Date(ms).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
 
 const BENCHISH = new Set(['BN', 'IR', 'TAXI', 'DROP', 'OUT', 'FA'])
 
@@ -55,7 +59,7 @@ export function SlotBadge({ slot }: { slot: string }) {
         ? `linear-gradient(135deg, ${positions
             .map((p, i) => `color-mix(in srgb, ${posColor(p)} 32%, transparent) ${(i / positions.length) * 100}% ${((i + 1) / positions.length) * 100}%`)
             .join(', ')})`
-        : `color-mix(in srgb, ${posColor(positions[0] ?? slot)} 20%, transparent)`
+        : `color-mix(in srgb, ${posColor(positions[0] ?? slot)} 16%, transparent)`
   const color =
     BENCHISH.has(slot) ? 'var(--color-muted)' : positions.length > 1 ? 'var(--color-ink)' : posColor(positions[0] ?? slot)
   return (
@@ -80,13 +84,14 @@ export function PlayerAvatar({ id, pos, size = 36 }: { id: string; pos: string; 
   const [failed, setFailed] = useState(false)
   const isDef = pos === 'DEF'
   return (
-    <div
-      className="relative shrink-0 overflow-hidden rounded-full bg-panel-3"
+    <span
+      className="relative block shrink-0 overflow-hidden rounded-full bg-panel-3"
       style={{ width: size, height: size, boxShadow: `inset 0 0 0 1.5px color-mix(in srgb, ${posColor(pos)} 55%, transparent)` }}
     >
       {!failed && (
         <img
           src={playerThumb(id, pos)}
+          crossOrigin="anonymous"
           alt=""
           loading="lazy"
           draggable={false}
@@ -94,7 +99,7 @@ export function PlayerAvatar({ id, pos, size = 36 }: { id: string; pos: string; 
           className={isDef ? 'h-full w-full object-contain p-1' : 'h-full w-full object-cover object-top'}
         />
       )}
-    </div>
+    </span>
   )
 }
 
@@ -180,7 +185,7 @@ export function GradeChip({ pos, grade, shade, compact }: { pos: string; grade: 
       style={{ color, background: `color-mix(in srgb, ${color} 13%, transparent)` }}
       title={shade ? `${shade} ${pos}${grade}` : undefined}
     >
-      {shade && !compact && <span className="font-semibold opacity-80">{shade}</span>}
+      {shade && !compact && <span className="font-semibold opacity-90">{shade}</span>}
       <span>
         {pos}
         {grade}
