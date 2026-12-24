@@ -2,6 +2,7 @@ import { useState, type CSSProperties, type FormEvent, type ReactNode } from 're
 import type { Account } from '../lib/account'
 import { plainError, readEntry } from '../lib/links'
 import { getLeague, getUser } from '../lib/sleeper'
+import { SiteCode } from './SiteCode'
 
 interface Props {
   onSignIn: (account: Account, keep: boolean) => void
@@ -9,6 +10,10 @@ interface Props {
   onLeague: (leagueId: string) => void
   onDemo: () => void
   onGuide: () => void
+  /** Back to the page about the app, on a phone. */
+  onAbout?: () => void
+  /** On a computer: how to get it on a phone. */
+  pocket: boolean
 }
 
 const WHAT: { title: string; body: string; icon: ReactNode }[] = [
@@ -21,7 +26,7 @@ const WHAT: { title: string; body: string; icon: ReactNode }[] = [
 const line = (i: number) => ({ '--i': i }) as CSSProperties
 
 /** The first page: what this is, and the one thing to type. */
-export function SignIn({ onSignIn, onLeague, onDemo, onGuide }: Props) {
+export function SignIn({ onSignIn, onLeague, onDemo, onGuide, onAbout, pocket }: Props) {
   const [entry, setEntry] = useState('')
   const [keep, setKeep] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -52,7 +57,16 @@ export function SignIn({ onSignIn, onLeague, onDemo, onGuide }: Props) {
   }
 
   return (
-    <div className="mx-auto max-w-xl pt-6 sm:pt-12">
+    <div className={pocket ? 'mx-auto grid max-w-xl gap-x-14 pt-6 sm:pt-12 lg:max-w-5xl lg:grid-cols-[minmax(0,1fr)_20rem]' : 'mx-auto max-w-xl pt-6 sm:pt-12'}>
+      <div>
+      {onAbout && (
+        <button type="button" onClick={onAbout} className="-mt-4 mb-1 flex min-h-11 items-center gap-1.5 text-[14px] font-semibold text-muted">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M7.5 2.5L4 6l3.5 3.5" />
+          </svg>
+          About the app
+        </button>
+      )}
       <h1 className="rise text-[42px] leading-[1.02] sm:text-[60px]">
         Set your <span className="text-brand">best lineup.</span>
       </h1>
@@ -128,6 +142,15 @@ export function SignIn({ onSignIn, onLeague, onDemo, onGuide }: Props) {
           How it works
         </button>
       </p>
+      </div>
+      {pocket && (
+        <aside style={line(6)} className="rise mt-10 self-start rounded-3xl bg-panel p-6 lg:mt-2">
+          <h2 className="text-[26px] leading-[1.05]">Want it in your pocket?</h2>
+          <p className="mt-2.5 mb-5 text-[14px] leading-relaxed text-muted">Point your phone's camera at this. On your phone it goes on your home screen and opens like any other app.</p>
+          <SiteCode size={176} />
+          <p className="mt-4 text-[13px] text-muted">fantasy-lineup-lab.vercel.app</p>
+        </aside>
+      )}
     </div>
   )
 }
