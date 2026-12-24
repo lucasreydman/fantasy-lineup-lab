@@ -42,6 +42,7 @@ export function readEntry(text: string): SetupEntry {
   // Sleeper's league pages (sleeper.com/leagues/<id>/...), this app's own links, or the bare number.
   const league = s.match(/\/leagues?\/(\d{6,})/)?.[1] ?? s.match(/[?&]league=(\d{6,})/)?.[1] ?? s.match(/^\d{15,}$/)?.[0]
   if (league) return { league }
+  if (/^[^@\s/]+@[^@\s]+$/.test(s)) return { problem: "That's an email address. Type your Sleeper username instead." }
   if (/[/\s]|^www\.|\.(com|app)$/i.test(s)) return { problem: "That link doesn't say which league. Paste your league page's address, or type your username." }
   return { user: s.replace(/^@/, '') }
 }
@@ -50,6 +51,8 @@ export function readEntry(text: string): SetupEntry {
 export function plainError(e: unknown): string {
   const text = e instanceof Error ? e.message : String(e)
   if (/\(404\)|not found/.test(text)) return "Sleeper doesn't have that league. Check the link or the ID."
+  const nobody = text.match(/^No Sleeper user named "(.*)"$/)?.[1]
+  if (nobody) return `Nobody on Sleeper has the username "${nobody}". Check the spelling, and that it isn't your team name.`
   const status = text.match(/request failed \((\d+)\)/)?.[1]
   if (status) return `Sleeper isn't answering right now (error ${status}).`
   // What Chrome, Firefox and Safari say when there's no connection.

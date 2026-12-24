@@ -254,7 +254,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
 
           {sides && (
             <>
-              <section className="overflow-hidden rounded-2xl bg-panel">
+              <section data-tour="matchup" className="overflow-hidden rounded-2xl bg-panel">
                 <div className="border-b border-line px-4 py-2 text-center text-[12px] font-semibold text-muted">
                   {glue(labelOf(selected!))}
                   {labelOf(selected!) !== `Week ${currentWeek}` && `, Week\u00a0${currentWeek}`}
@@ -335,7 +335,7 @@ function ChopList({ chop, me }: { chop: Chop; me: number }) {
   const scored = chop.over || chop.teams.some((x) => x.side.total.actual)
   return (
     <>
-      <section className="overflow-hidden rounded-2xl bg-panel">
+      <section data-tour="matchup" className="overflow-hidden rounded-2xl bg-panel">
         <header className="flex justify-between gap-3 border-b border-line px-4 py-2 text-[12px] font-semibold text-muted">
           <span>The lowest score is{'\u00a0'}out</span>
           {!chop.over && <span className="text-right">Chance of being{'\u00a0'}lowest</span>}

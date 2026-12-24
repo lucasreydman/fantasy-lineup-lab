@@ -332,7 +332,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
         </section>
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div data-tour="players" className="flex flex-wrap items-center gap-2">
         <Seg
           value={win}
           onChange={setWin}

@@ -1,9 +1,10 @@
-import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useState, type FormEvent } from 'react'
+import type { Account } from '../lib/account'
 import { LogoMark } from './LogoMark'
 import { Who } from './MyTeam'
 import { chopLabel, chopTone } from '../lib/chopped'
 import { inPlayoffs, myLeagueStatus, TONE_CLASS, type MyLeagueStatus } from '../lib/bracket'
-import { getBrackets, getLeague, getLeagues, getLeagueUsers, getRosters, getUser, leagueAvatar, NoProjections, scoringLabel } from '../lib/sleeper'
+import { getBrackets, getLeague, getLeagueUsers, getRosters, leagueAvatar, NoProjections, scoringLabel } from '../lib/sleeper'
 import { leagueChecker, type LeagueCheck, type LeagueChecker, type LeagueChop, type LeagueLine, type LeagueScore } from '../lib/leagueCheck'
 import { winLabel } from '../lib/liveMatchup'
 import { plainError, readEntry } from '../lib/links'
@@ -17,14 +18,19 @@ interface Props {
   state: NflState
   /** The projections your leagues open with: their lines here use the same ones. */
   mode: ProjectionMode
-  onPick: (leagueId: string, userId: string | null) => void
+  account: Account
+  /** Null while they load. */
+  leagues: League[] | null
+  error: string | null
+  onRetry: () => void
+  onPick: (leagueId: string) => void
+  onSignOut: () => void
   /** Shown when not already running as the installed app */
   onInstall?: () => void
   /** Looks up Sleeper's week again, in case it has moved on. */
   onRecheck: () => Promise<void>
 }
 
-const USER_KEY = 'sleeper:username'
 const ALIVE_KEY = 'setup:aliveOnly'
 
 /** Coming back to the picker after this long, the leagues are checked again. */
@@ -39,26 +45,11 @@ const hasStarted = (l: League, state: NflState) => STARTED.has(l.status ?? '') &
 const playing = (l: League, state: NflState) =>
   hasStarted(l, state) && state.season_type === 'regular' && l.season === state.season && !seasonOver(l, state)
 
-export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
-  /** A league was opened: one still being looked up mustn't replace it. */
-  const opened = useRef(false)
-  const pick = (leagueId: string, user: string | null) => {
-    opened.current = true
-    onPick(leagueId, user)
-  }
+/** Your leagues, each with where you stand in it and the first thing to do. */
+export function Setup({ state, account, leagues, error, onRetry, mode, onPick, onSignOut, onInstall, onRecheck }: Props) {
   const { season } = state
   const week = weekFor(state, season)
-  const [entry, setEntry] = useState(() => {
-    try {
-      return localStorage.getItem(USER_KEY) ?? ''
-    } catch {
-      return ''
-    }
-  })
-  const [leagues, setLeagues] = useState<League[] | null>(null)
-  const [userId, setUserId] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const userId = account.id
   const [statuses, setStatuses] = useState<Record<string, MyLeagueStatus | 'failed' | null>>({})
   /** The first thing to do in each league still being played; missing while it's being worked out. */
   const [lines, setLines] = useState<Record<string, LeagueLine | 'failed' | 'no projections'>>({})
@@ -77,7 +68,7 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
   // Each league's standing for this user, a few at a time, filling in as they land; then what to
   // do in the ones still alive.
   useEffect(() => {
-    if (!leagues || !userId) return
+    if (!leagues) return
     let live = true
     let checker: LeagueChecker | null = null
     const checks: (() => Promise<void>)[] = []
@@ -143,64 +134,6 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
     }
   }, [onRecheck])
 
-  const lookup = async (text: string) => {
-    if (!text.trim()) return
-    const found = readEntry(text)
-    if ('problem' in found) return setError(found.problem)
-    setBusy(true)
-    setError(null)
-    opened.current = false
-    try {
-      if ('league' in found) {
-        // Checked here, so a mistyped ID can be fixed in the box.
-        await getLeague(found.league)
-        if (!opened.current) pick(found.league, userId)
-        return
-      }
-      const name = found.user
-      const u = await getUser(name)
-      const ls = await getLeagues(u.user_id, season)
-      // Until the new season kicks off, last season's leagues that haven't been renewed yet are listed too.
-      if (state.previous_season && state.previous_season !== season && ['off', 'pre'].includes(state.season_type)) {
-        const renewed = new Set(ls.map((l) => l.previous_league_id))
-        const last = await getLeagues(u.user_id, state.previous_season).catch((e) => {
-          // This season's leagues are still worth showing without last season's.
-          if (ls.length) return []
-          throw e
-        })
-        ls.push(...last.filter((l) => !renewed.has(l.league_id)))
-      }
-      if (u.user_id !== userId) {
-        setStatuses({})
-        setLast({})
-      }
-      setUserId(u.user_id)
-      setLeagues(ls)
-      try {
-        localStorage.setItem(USER_KEY, name)
-        localStorage.setItem('sleeper:userId', u.user_id)
-      } catch {
-        /* non-essential */
-      }
-    } catch (e) {
-      setError(plainError(e))
-      if ('user' in found) setLeagues(null)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  useEffect(() => {
-    if (entry) lookup(entry)
-    // Only auto-run for the remembered username on first mount.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    lookup(entry)
-  }
-
   const pickAlive = (on: boolean) => {
     setAliveOnly(on)
     try {
@@ -236,45 +169,34 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
 
   return (
     <div className="mx-auto max-w-xl pt-6 sm:pt-14">
-      <h1 className="text-[42px] leading-[1.02] sm:text-[60px]">
-        Set your <span className="text-brand">best lineup.</span>
-      </h1>
-      <p className="mt-3 text-[15px] leading-relaxed text-muted">
-        Lineup Lab helps you decide who to start, who to pick up, and whether a trade helps, using your Sleeper league's
-        own rosters and scoring.
-      </p>
-
-      <form onSubmit={submit} className="mt-8 flex gap-2">
-        <input
-          value={entry}
-          onChange={(e) => setEntry(e.target.value)}
-          placeholder="Sleeper username"
-          aria-label="Sleeper username, league ID or league link"
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          autoComplete="username"
-          className="min-w-0 flex-1 rounded-xl bg-panel px-4 py-3 text-[15px] outline-none ring-1 ring-line placeholder:text-faint focus:ring-brand"
-        />
-        <button
-          type="submit"
-          disabled={busy || !entry.trim()}
-          className="rounded-xl bg-brand px-5 py-3 text-[15px] font-semibold text-bg transition hover:brightness-110 disabled:opacity-40"
-        >
-          Go
+      <div className="flex flex-wrap items-center gap-3">
+        <TeamAvatar key={account.avatar} url={leagueAvatar(account.avatar)} name={account.name} size={48} />
+        <div className="min-w-0 flex-1">
+          <h1 className="text-[26px] leading-tight sm:text-[32px]">Your leagues</h1>
+          <p className="break-words text-[13px] text-muted">
+            Signed in as <span className="font-semibold text-ink">{account.name}</span>
+          </p>
+        </div>
+        <button type="button" onClick={onSignOut} className="rounded-full bg-panel-3 px-4 py-2.5 text-[13px] font-semibold text-muted hover:text-ink">
+          Sign out
         </button>
-      </form>
+      </div>
 
-      <p className="mt-2 px-1 text-[12px] text-muted">Or paste a league link or ID.</p>
-
-      {error && <p role="alert" className="mt-3 text-[13px] text-down">{error}</p>}
-      {busy && (
-        <div className="mt-6">
-          <Spinner label="Looking it up…" />
+      {error && !leagues && (
+        <div role="alert" className="mt-6 rounded-xl bg-panel px-4 py-5 text-center">
+          <p className="text-[13px] text-down">{error}</p>
+          <button type="button" onClick={onRetry} className="mt-3 rounded-full bg-brand px-5 py-2.5 text-[13px] font-semibold text-bg hover:brightness-110">
+            Try again
+          </button>
+        </div>
+      )}
+      {!error && !leagues && (
+        <div className="mt-10 flex justify-center">
+          <Spinner label="Finding your leagues…" />
         </div>
       )}
 
-      {leagues && !busy && (
+      {leagues && (
         <div className="mt-6 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -301,7 +223,7 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
           </div>
           {leagues.length === 0 && (
             <p className="rounded-xl bg-panel px-4 py-4 text-[13px] text-muted ring-1 ring-transparent">
-              No NFL leagues for {season} on this account.
+              No {season} NFL leagues on this Sleeper account. If that's wrong, sign out and check the username. If you're new to Sleeper, join a league there first.
             </p>
           )}
           {filtering && checking && <Spinner label="Checking your playoff brackets…" />}
@@ -317,7 +239,7 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
             )}
             <button
               type="button"
-              onClick={() => pick(l.league_id, userId)}
+              onClick={() => onPick(l.league_id)}
               className="pop-in flex w-full items-center gap-3 rounded-xl bg-panel px-4 py-3 text-left ring-1 ring-transparent transition hover:bg-panel-2 hover:ring-brand"
             >
               <TeamAvatar url={leagueAvatar(l.avatar)} name={l.name} />
@@ -339,10 +261,12 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
         </div>
       )}
 
+      <ByLink onOpen={onPick} />
+
       <button
         type="button"
-        onClick={() => pick('demo', null)}
-        className="mt-10 w-full rounded-xl bg-panel px-4 py-3 text-[13px] font-semibold text-brand ring-1 ring-transparent transition hover:bg-panel-2"
+        onClick={() => onPick('demo')}
+        className="mt-3 w-full rounded-xl bg-panel px-4 py-3 text-[13px] font-semibold text-brand ring-1 ring-transparent transition hover:bg-panel-2"
       >
         Try a demo league →
       </button>
@@ -362,6 +286,58 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
         </button>
       )}
     </div>
+  )
+}
+
+/** A league you're not in, from its link. */
+function ByLink({ onOpen }: { onOpen: (leagueId: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  if (!open)
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="mt-8 w-full rounded-xl bg-panel px-4 py-3 text-[13px] font-semibold text-brand transition hover:bg-panel-2">
+        Open another league with a link
+      </button>
+    )
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!text.trim() || busy) return
+    const found = readEntry(text)
+    if (!('league' in found)) return setProblem("That isn't a league link. In Sleeper, copy your league's link and paste it here.")
+    setBusy(true)
+    setProblem(null)
+    try {
+      await getLeague(found.league)
+      onOpen(found.league)
+    } catch (e) {
+      setProblem(plainError(e))
+      setBusy(false)
+    }
+  }
+  return (
+    <form onSubmit={submit} className="mt-8 rounded-xl bg-panel p-4">
+      <label htmlFor="league-link" className="text-[13.5px] font-semibold">
+        League link or ID
+      </label>
+      <div className="mt-2 flex gap-2">
+        <input
+          id="league-link"
+          autoFocus
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          className="min-w-0 flex-1 rounded-xl bg-bg px-4 py-3 text-[16px] outline-none ring-1 ring-line focus:ring-2 focus:ring-brand"
+        />
+        <button type="submit" disabled={busy || !text.trim()} className="rounded-xl bg-brand px-5 py-3 text-[14px] font-semibold text-bg hover:brightness-110 disabled:opacity-40">
+          Open
+        </button>
+      </div>
+      {problem && <p role="alert" className="mt-2 text-[13px] text-down">{problem}</p>}
+    </form>
   )
 }
 

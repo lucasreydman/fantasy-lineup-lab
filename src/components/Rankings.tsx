@@ -361,7 +361,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
 
       {tab === 'outlook' && <Outlook result={result} teams={byId} meRosterId={meRosterId} />}
 
-      <div className={`overflow-hidden rounded-2xl bg-panel ${tab === 'power' ? '' : 'hidden'}`}>
+      <div data-tour="power" className={`overflow-hidden rounded-2xl bg-panel ${tab === 'power' ? '' : 'hidden'}`}>
         <div className={`${grid} border-b border-line px-3 py-2.5 text-[12px] font-semibold text-muted sm:px-4`}>
           <span>#</span>
           <span>Team</span>

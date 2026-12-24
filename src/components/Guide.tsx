@@ -1,0 +1,131 @@
+import type { ReactNode } from 'react'
+import { Sheet } from './Sheet'
+import { GradeChip, posColor } from './ui'
+
+const PAGES: { name: string; body: ReactNode }[] = [
+  {
+    name: 'My team',
+    body: "Start here. \"Do this, in order\" lists every move worth making: work down from the top. Each one shows when it locks and, if it adds points, how many. Below it are your best lineup, your bench, where you're strong or thin next to the rest of the league, and the best free agents for your team.",
+  },
+  {
+    name: 'Matchup',
+    body: "This week's score and your chance of winning, updated during the games. Your league's other games are along the top: tap one to see it. In a chopped league, where the lowest score each week is out, it shows each team's chance of being lowest.",
+  },
+  {
+    name: 'Trade lab',
+    body: "Test a trade before you offer it. Pick a team and add players to each side, and you'll see each team's best lineup and points before and after, for this week or the rest of the season. If the trade leaves a roster too full or too short, the app picks who to drop or add and marks it AUTO. You can change its pick.",
+  },
+  { name: 'Player rankings', body: "Every player ranked for your league's scoring and lineup. Show only free agents, only your players, or one position." },
+  {
+    name: 'Power rankings',
+    body: "Every team, from strongest to weakest. The rest of the season is played out thousands of times to give each team's chance of making the playoffs and winning the title. A chopped league has no playoffs, so there it only ranks the teams.",
+  },
+  { name: 'Trade history', body: 'Every trade in your league this season, judged twice: on the day it was made, and as it stands now. Trades with draft picks are listed but not judged.' },
+]
+
+type Term = { word: ReactNode; body: ReactNode }
+
+const MOVES: Term[] = [
+  { word: '+3.7 pts', body: "What a move adds to your lineup, not what the player scores. If he's projected for 12 and the player he replaces for 9, that's +3. For a lineup swap that's this week. For a pickup it's every week left, added up." },
+  { word: 'exp. pts', body: "Expected points: a pickup's points, with each week counted only as much as your chance of still being in the running by then." },
+  { word: 'Locks', body: 'When the first player in the move starts his game. After that, Sleeper won\'t let you move him, so do the moves that lock first, first.' },
+  { word: 'Claim by', body: 'The last time to put in a waiver claim for him.' },
+  { word: 'Toss-up', body: 'The two are so close that either is fine.' },
+  { word: '+2.1 if you check', body: "The player might not play. That's what you gain by checking the news before kickoff and using the backup if he's out." },
+]
+
+const NUMBERS: Term[] = [
+  { word: 'Projected points', body: "What a player should score, using your league's scoring. Once his game starts, it's the points he has plus what's projected for the time left." },
+  {
+    word: 'Lineup Lab or Sleeper projections',
+    body: "Sleeper's are the ones you see in Sleeper. Lineup Lab's combine those with ESPN's, and with sportsbook prices for this week's games. Tap the ? beside that switch for the details. In the Trade lab, the small number under a projection is Sleeper's: ▲ means Lineup Lab is higher, ▼ lower.",
+  },
+  {
+    word: 'Q, D, O and IR',
+    body: 'Questionable, doubtful, out and injured reserve. "80% to play" is his chance of playing that week. This week\'s Lineup Lab projection already allows for it; Sleeper\'s may not. For later weeks, My team shows what he\'d score if he plays, with the chance underneath.',
+  },
+  {
+    word: 'Value',
+    body: "How much better a player is than one you could easily replace him with: the best at his position left over once every team's starting spots are filled. Leads that rarely last, like a kicker's, count for less. It's how a running back can be worth more than a quarterback who outscores him.",
+  },
+  { word: <span style={{ color: posColor('RB') }}>RB12</span>, body: 'His rank at his position for the rest of the season: RB12 is the 12th-best running back.' },
+  {
+    word: <GradeChip pos="WR" grade={1} shade="Low-end" />,
+    body: 'His grade. In a 10-team league the top 10 receivers are WR1s, the next 10 are WR2s, and so on. High-end, mid and low-end are the top, middle and bottom third of that group.',
+  },
+  { word: 'Tier', body: "Players close enough in value to be nearly interchangeable. A new tier starts where there's a real drop." },
+  {
+    word: 'Favorite, Contender, Bubble, Longshot',
+    body: "Before the playoffs, how strong a team is, best to worst. In the playoffs, its chance of winning the title. Eliminated or Missed playoffs means it can't win it.",
+  },
+]
+
+const TRADES: Term[] = [
+  { word: 'Trade points', body: 'How much more a side\'s players give than ones it could easily replace them with. "Then" is what was expected on the day. "Now" is how it has turned out so far.' },
+  { word: 'Haul', body: 'How far the players a side got have beaten or missed what was expected of them.' },
+  { word: 'Fleece', body: 'Lopsided on the day, and it still is, even ignoring injuries.' },
+  { word: 'Still ahead', body: 'The side that won on the day is still winning.' },
+  { word: 'Turned around', body: 'The other side leads now.' },
+  { word: 'Broke one way', body: 'Fair on the day, one-sided since.' },
+  { word: 'Evened out', body: 'One-sided on the day, about even now.' },
+  { word: 'Fair deal', body: 'About even both times.' },
+]
+
+/** Everything in the app, in plain words. */
+export function Guide({ onTour, onClose }: { /** Missing when there's no league open to look around. */ onTour?: () => void; onClose: () => void }) {
+  return (
+    <Sheet title="How it works" onClose={onClose}>
+      <div className="space-y-7 px-5 py-5">
+        <section>
+          <p className="text-[14px] leading-relaxed">
+            Lineup Lab reads your Sleeper league, works out your best moves and tells you what to do.{' '}
+            <b className="font-semibold">It can't change anything in Sleeper.</b> Make each move there. It usually shows up here within five minutes, sometimes ten.
+          </p>
+          {onTour && (
+            <button type="button" onClick={onTour} className="mt-4 w-full rounded-xl bg-brand px-4 py-3 text-[14px] font-semibold text-bg transition hover:brightness-110">
+              Take the one-minute tour
+            </button>
+          )}
+        </section>
+        <section>
+          <h3 className="text-[16px]">What's on each page</h3>
+          <Terms items={PAGES.map((p) => ({ word: p.name, body: p.body }))} />
+        </section>
+        <section>
+          <h3 className="text-[16px]">Words on your moves</h3>
+          <Terms items={MOVES} />
+        </section>
+        <section>
+          <h3 className="text-[16px]">Player and team numbers</h3>
+          <Terms items={NUMBERS} />
+        </section>
+        <section>
+          <h3 className="text-[16px]">Words in Trade history</h3>
+          <Terms items={TRADES} />
+        </section>
+        <section>
+          <h3 className="text-[16px]">Good to know</h3>
+          <Terms
+            items={[
+              { word: 'Tap a player', body: "On most pages this opens his card: his injury, his latest news and this week's projection. With Lineup Lab projections on, it also shows how the number was worked out." },
+              { word: 'Switch leagues', body: "Tap your league's name at the top." },
+              { word: 'Share a trade', body: "In your browser, set it up in the Trade lab and copy the page's address. Whoever you send it to sees the same trade." },
+              { word: 'Signing in', body: "It's only your Sleeper username. There's no password, because Sleeper lets anyone read a league." },
+            ]}
+          />
+        </section>
+      </div>
+    </Sheet>
+  )
+}
+
+const Terms = ({ items }: { items: Term[] }) => (
+  <dl className="mt-3 space-y-3.5">
+    {items.map((x, i) => (
+      <div key={i}>
+        <dt className="text-[14px] font-semibold">{x.word}</dt>
+        <dd className="mt-0.5 text-[13.5px] leading-relaxed text-muted">{x.body}</dd>
+      </div>
+    ))}
+  </dl>
+)

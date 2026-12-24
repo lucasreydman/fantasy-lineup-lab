@@ -168,7 +168,7 @@ interface Props {
 export function TradeBar(props: Props) {
   const empty = props.send.length === 0 && props.receive.length === 0
   return (
-    <div className="relative rounded-2xl bg-panel p-4 ring-1 ring-transparent">
+    <div data-tour="trade" className="relative rounded-2xl bg-panel p-4 ring-1 ring-transparent">
       <ResetButton disabled={!props.dirty} onClick={props.onReset} />
       <div className="flex flex-col gap-4 md:flex-row md:items-start md:pr-28">
         <TradeSide

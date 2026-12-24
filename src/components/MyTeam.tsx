@@ -659,6 +659,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
 
       {(todo.moves.length > 0 || todo.add || waiting.length > 0 || todo.forWeek || (!noGame && !weekDone)) && (
         <Card
+          tour="moves"
           title={todo.moves.length || todo.add || waiting.length ? 'Do this, in\u00a0order' : todo.forWeek ? 'Next week' : 'This week'}
           aside={
             todo.gain > 0.005 && (
@@ -778,6 +779,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         <div className="space-y-4">
           <Card
+            tour="lineup"
             title={
               <>
                 {viewWeek < currentWeek ? 'Lineup' : viewWeek > currentWeek || !weekDone ? 'Best lineup' : 'Lineup'} <WeekNav week={viewWeek} now={openWeek} first={firstWeek} last={lastWeek} onWeek={setViewWeek} />
@@ -1220,9 +1222,9 @@ export function WeekNav({ week, now, first, last, onWeek }: { week: number; now:
   )
 }
 
-export function Card({ title, aside, children }: { title: ReactNode; aside?: ReactNode; children: ReactNode }) {
+export function Card({ title, aside, children, tour }: { title: ReactNode; aside?: ReactNode; children: ReactNode; /** The tour's name for it. */ tour?: string }) {
   return (
-    <section className="overflow-hidden rounded-2xl bg-panel">
+    <section data-tour={tour} className="overflow-hidden rounded-2xl bg-panel">
       <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line px-4 py-2.5">
         <h3 className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-[16px]">{title}</h3>
         {aside}
