@@ -709,7 +709,7 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
             label={chop.over ? 'This week' : 'Est. chance of the lowest score'}
             value={chopLabel(atRisk.chance, chop.over)}
             unit={`the lowest of ${chop.teams.length} is out`}
-            note={`${chop.over ? `${fmt1(atRisk.side.total.actual)} final` : `${atRisk.side.total.actual ? `${fmt1(atRisk.side.total.actual)} so far · ` : ''}${fmt1(atRisk.side.total.live)} projected as set`}, ${chopAt ? `${ordinal(chopAt + 1)} lowest` : 'lowest'} →`}
+            note={`${chop.over ? `${fmt1(atRisk.side.total.actual)} final` : `${atRisk.side.total.actual ? `${fmt1(atRisk.side.total.actual)} so far · ` : ''}${fmt1(atRisk.side.total.live)} projected as set`}, ${!chopAt ? 'lowest' : chopAt === chop.teams.length - 1 ? 'highest' : `${ordinal(chopAt + 1)} lowest`} →`}
             tone={chopTone(atRisk.chance, chop.teams.length)}
             onClick={() => onNavigate('matchup')}
           />
