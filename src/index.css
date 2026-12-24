@@ -213,6 +213,21 @@ details[open] > :not(summary) {
   animation: rise 300ms var(--ease-glide) backwards;
 }
 
+/* The landing page: each part rises as it's scrolled to, where the browser ties motion to scrolling. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .come {
+      animation: rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 45%;
+    }
+  }
+}
+/* Stadium light behind the phone. */
+.glow {
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--color-brand) 34%, transparent), transparent);
+}
+
 /* Dialogs: up from the bottom of a phone, a card in the middle of anything wider. `leaving` is the copy that plays the way out. */
 .scrim {
   animation: fade 240ms ease-out backwards;

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Overlay } from './Overlay'
 import { LogoMark } from './LogoMark'
+import { SiteCode } from './SiteCode'
 
 interface InstallPromptEvent extends Event {
   prompt: () => Promise<void>
@@ -88,28 +89,48 @@ const PlusSquare = () => (
     <path d="M8 5v6M5 8h6" />
   </svg>
 )
+const More = () => (
+  <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" className="inline -mt-0.5">
+    <circle cx="3" cy="8" r="1.6" />
+    <circle cx="8" cy="8" r="1.6" />
+    <circle cx="13" cy="8" r="1.6" />
+  </svg>
+)
 const Dots = () => <span className="font-bolder">⋮</span>
+
+/** Inside another app's own browser (a link tapped in Instagram, X, Reddit…), which can't put anything on the home screen. */
+export const inAppBrowser = (ua = navigator.userAgent) =>
+  /FBAN|FBAV|Instagram|Twitter|Snapchat|musical_ly|TikTok|LinkedInApp|Pinterest|; wv\)/.test(ua) || (/iPhone|iPad|iPod/.test(ua) && !/Safari\//.test(ua))
+
+/** Safari keeps Share behind three dots since iOS 26; Chrome has it at the end of the address bar. */
+const iosShare = (ua = navigator.userAgent): ReactNode =>
+  /CriOS/.test(ua) ? (
+    <>
+      Tap the Share button <ShareIcon /> at the end of the address bar.
+    </>
+  ) : (
+    <>
+      Tap the three dots <More /> beside the address bar, then <b>Share</b> <ShareIcon />. No dots? Tap <ShareIcon /> itself.
+    </>
+  )
 
 const STEPS: Record<Platform, { label: string; steps: ReactNode[] }> = {
   ios: {
     label: 'iPhone, iPad',
     steps: [
-      <>Open this page in Safari (or Chrome) on your iPhone.</>,
+      iosShare(),
       <>
-        Tap the Share button <ShareIcon /> in the toolbar.
+        Scroll down the list and tap <b>Add to Home Screen</b> <PlusSquare />.
       </>,
       <>
-        Scroll down and tap <b>Add to Home Screen</b> <PlusSquare />.
+        Tap <b>Add</b>. If you see <b>Open as Web App</b>, leave it on.
       </>,
-      <>
-        Tap <b>Add</b>. Lineup Lab opens full-screen from your home screen, like any other app. Sign in there once and it remembers you.
-      </>,
+      <>Open Lineup Lab from your home screen and sign in there. It remembers you.</>,
     ],
   },
   android: {
     label: 'Android',
     steps: [
-      <>Open this page in Chrome.</>,
       <>
         Tap the menu <Dots /> in the top-right corner.
       </>,
@@ -129,6 +150,45 @@ const STEPS: Record<Platform, { label: string; steps: ReactNode[] }> = {
       <>It gets its own window and a dock / taskbar icon.</>,
     ],
   },
+}
+
+/** Told to someone who can't install from here. */
+export function OpenElsewhere() {
+  const [copied, setCopied] = useState(false)
+  const browser = detect() === 'ios' ? 'Safari' : 'Chrome'
+  return (
+    <div className="rounded-xl bg-warn/10 p-4 text-[14px] leading-relaxed">
+      <p>
+        You're inside another app's browser, which can't add to your home screen. Copy the address and open it in <b>{browser}</b>.
+      </p>
+      <button
+        type="button"
+        onClick={() => {
+          navigator.clipboard.writeText(location.origin).then(
+            () => setCopied(true),
+            () => undefined,
+          )
+        }}
+        className="mt-3 w-full rounded-xl bg-panel-3 px-4 py-3 font-semibold transition hover:bg-line"
+      >
+        {copied ? `Copied. Now open ${browser}` : 'Copy the address'}
+      </button>
+      <p className="mt-2 text-[13px] text-muted">{location.host}</p>
+    </div>
+  )
+}
+
+export function InstallSteps({ platform }: { platform: Platform }) {
+  return (
+    <ol className="space-y-3.5">
+      {STEPS[platform].steps.map((s, i) => (
+        <li key={i} className="flex gap-3 text-[14.5px] leading-relaxed">
+          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-brand/15 text-[12px] font-bold text-brand">{i + 1}</span>
+          <span className="min-w-0">{s}</span>
+        </li>
+      ))}
+    </ol>
+  )
 }
 
 export function InstallSheet({ onClose }: { onClose: () => void }) {
@@ -176,16 +236,15 @@ export function InstallSheet({ onClose }: { onClose: () => void }) {
           ))}
         </div>
 
-        <ol className="space-y-3 px-6 py-5">
-          {STEPS[tab].steps.map((s, i) => (
-            <li key={i} className="flex gap-3 text-[14px] leading-relaxed">
-              <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand/15 text-[12px] font-bold text-brand">
-                {i + 1}
-              </span>
-              <span>{s}</span>
-            </li>
-          ))}
-        </ol>
+        <div className="px-6 py-5">
+          {install.platform === 'desktop' && tab !== 'desktop' && (
+            <div className="mb-5 flex items-center gap-4">
+              <SiteCode size={112} />
+              <p className="min-w-0 flex-1 text-[14px] leading-relaxed">Point your phone's camera at this to open Lineup Lab there. Then:</p>
+            </div>
+          )}
+          <InstallSteps platform={tab} />
+        </div>
 
         <div className="px-6 pb-6">
           <button

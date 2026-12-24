@@ -51,6 +51,7 @@ const VIEWS: Tab<View>[] = [
 const Guide = lazily(() => import('./components/Guide').then((m) => m.Guide))
 const Lab = lazily(() => import('./components/Lab').then((m) => memo(m.Lab)))
 const Colors = lazily(() => import('./components/Colors').then((m) => m.Colors))
+const Landing = lazily(() => import('./components/Landing').then((m) => m.Landing))
 const LeagueSheet = lazily(() => import('./components/LeagueSheet').then((m) => m.LeagueSheet))
 const Matchup = lazily(() => import('./components/Matchup').then((m) => memo(m.Matchup)))
 const MyTeam = lazily(() => import('./components/MyTeam').then((m) => memo(m.MyTeam)))
@@ -123,6 +124,14 @@ export default function App() {
   const [refresh, setRefresh] = useState(0)
   const labState = useRef<LabState | null>(null)
   const install = useInstall()
+  // On a phone, in the browser, not signed in: what the app is and how to get it, before the sign-in page.
+  const [browse, setBrowse] = useState(false)
+  const onPhone = install.platform !== 'desktop' && !install.installed
+  const landing = !account && !leagueParam && !loaded && onPhone && !browse
+  const turnPage = (to: boolean) => {
+    setBrowse(to)
+    window.scrollTo(0, 0)
+  }
 
   const loadState = () => firstState().then(setState, (e) => setError(plainError(e)))
   /** Sleeper's week again: it moves on while the app sits open. A failed look keeps the one we have. */
@@ -600,7 +609,7 @@ export default function App() {
             <Logo />
             <Wordmark className={`h-[18px] w-auto ${loaded ? 'hidden sm:block' : ''}`} />
           </button>
-          {!install.installed && (
+          {!install.installed && !landing && (
             <div className={loaded ? 'order-last hidden sm:block' : account ? 'ml-auto hidden sm:block' : 'ml-auto'}>
               <InstallButton onClick={() => setSheet('install')} />
             </div>
@@ -656,7 +665,7 @@ export default function App() {
             )}
           </div>
         )}
-        {error && !loaded ? null : loading || !state || (leagueParam && !loaded) ? (
+        {error && !loaded && (account || leagueParam) ? null : loading || (!state && (account || leagueParam)) || (leagueParam && !loaded) ? (
           <Loader
             bones={leagueParam ? 6 : 0}
             steps={[
@@ -679,7 +688,7 @@ export default function App() {
           <Suspense fallback={<Opening />}>
             <WhichTeam teams={loaded.teams} onPick={claim} />
           </Suspense>
-        ) : loaded && loaded.mine !== null ? (
+        ) : loaded && state && loaded.mine !== null ? (
           <>
             <TabBar tabs={VIEWS} current={view} onPick={show} />
             {/* Views mount on first visit and then stay, so a trade in progress survives a look elsewhere. */}
@@ -820,7 +829,7 @@ export default function App() {
           </>
         ) : (
           <Suspense fallback={<Opening />}>
-          {account ? (
+          {account && state ? (
             <Setup
               key={account.id}
               state={state}
@@ -835,8 +844,17 @@ export default function App() {
               onColors={() => setSheet('colors')}
               onInstall={install.installed ? undefined : () => setSheet('install')}
             />
+          ) : landing ? (
+            <Landing onBrowser={() => turnPage(true)} onDemo={() => pick(DEMO_ID)} onGuide={() => setSheet('guide')} />
           ) : (
-            <SignIn onSignIn={signIn} onLeague={(id) => pick(id)} onDemo={() => pick(DEMO_ID)} onGuide={() => setSheet('guide')} />
+            <SignIn
+              onSignIn={signIn}
+              onLeague={(id) => pick(id)}
+              onDemo={() => pick(DEMO_ID)}
+              onGuide={() => setSheet('guide')}
+              onAbout={onPhone ? () => turnPage(false) : undefined}
+              pocket={install.platform === 'desktop'}
+            />
           )}
           </Suspense>
         )}
