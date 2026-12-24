@@ -4,6 +4,7 @@ import {
   stillToCome, traderBoard, traderRankings,
   type HistoryCtx, type TradeEval, type TradeKind, type TradeSide,
 } from '../lib/history'
+import { gradeDynasty, isDynasty, pickName, startsTwoQbs } from '../lib/dynasty'
 import { starterSlots } from '../lib/lineup'
 import { gameFor, getKickoffs, type LiveWeek } from '../lib/live'
 import { leagueStarters } from '../lib/playerRanks'
@@ -21,6 +22,7 @@ import { Loader } from './Loader'
 import { shortName } from './PlayerRow'
 import { TradeMarket } from './TradeMarket'
 import { TraderRankings } from './TraderRankings'
+import { MARKET, PickBadge, pickLabel, pickOf, POINTS, UnitContext, useUnit, type Unit } from './unit'
 import { Dots, fmt1, glue, PlayerAvatar, PosText, signed, solid, TeamAvatar } from './ui'
 
 /** The feeds counted on the loading bar. */
@@ -48,6 +50,8 @@ interface Loaded {
   reversed: number
   /** What a dollar of FAAB is worth here: this league's own claims, or `estimated` from leagues that have spent enough. rate 0 = no budget. */
   faab: { rate: number; claims: number; spent: number; estimated: boolean }
+  /** Dynasty leagues, graded on market value: the day today's values are from. */
+  marketDay?: string
 }
 
 type LensId = 'new' | 'now' | 'fleece' | 'then' | 'flip' | 'aged' | 'winwin' | 'loselose' | 'pickups' | 'busts'
@@ -60,7 +64,9 @@ interface Lens {
   blurb: string
   keep: (t: TradeEval) => boolean
   score: (t: TradeEval) => number
-  metric: (t: TradeEval) => string
+  metric: (t: TradeEval, u: Unit) => string
+  /** The same in a dynasty league, where it's said differently. */
+  market?: string
 }
 
 const haulFloor = (t: TradeEval) => Math.min(...t.sides.map((s) => Math.abs(s.haulMove)))
@@ -68,32 +74,33 @@ const LENSES: Lens[] = [
   { id: 'new', label: 'Newest first', blurb: 'Every trade, most recent first.', keep: () => true, score: (t) => t.when, metric: () => '' },
   {
     id: 'now', label: 'Biggest wins', blurb: 'Every deal with a winner, ranked by how far ahead that side is today.',
-    keep: (t) => t.winnerNow !== null, score: (t) => t.marginNow, metric: (t) => `+${fmt1(t.marginNow)} now`,
+    keep: (t) => t.winnerNow !== null, score: (t) => t.marginNow, metric: (t, u) => `+${u.n(t.marginNow)} now`,
   },
   {
     id: 'fleece', label: 'Biggest fleeces', blurb: 'Lopsided the day they were made (four points a week or more) and still lopsided the same way with the injuries taken out, ranked by the smaller of the two gaps: no luck needed.',
+    market: 'Lopsided the day they were made and still lopsided the same way, ranked by the smaller of the two gaps.',
     keep: (t) => t.kind === 'robbery', score: (t) => Math.min(t.marginThen, t.marginNow),
-    metric: (t) => `+${fmt1(t.marginThen)} on the day, +${fmt1(t.marginNow)} now`,
+    metric: (t, u) => `+${u.n(t.marginThen)} on the day, +${u.n(t.marginNow)} now`,
   },
   {
     id: 'then', label: 'Most lopsided on the day', blurb: 'Ranked by the gap when the deal was made, whatever has happened since.',
-    keep: (t) => t.winnerThen !== null, score: (t) => t.marginThen, metric: (t) => `+${fmt1(t.marginThen)} on the day`,
+    keep: (t) => t.winnerThen !== null, score: (t) => t.marginThen, metric: (t, u) => `+${u.n(t.marginThen)} on the day`,
   },
   {
     id: 'flip', label: 'Turned around', blurb: 'The side that had the better deal on the day is now behind, ranked by how far the result has swung.',
-    keep: (t) => t.flipped, score: (t) => t.swing, metric: (t) => `${fmt1(t.swing)}-point swing`,
+    keep: (t) => t.flipped, score: (t) => t.swing, metric: (t, u) => u.market ? `${u.n(t.swing)} swing` : `${u.n(t.swing)}-point swing`,
   },
   {
     id: 'aged', label: 'Broke one way', blurb: 'About even on the day, ranked by how far one side has pulled clear since.',
-    keep: (t) => t.kind === 'aged', score: (t) => t.marginNow, metric: (t) => `+${fmt1(t.marginNow)} now`,
+    keep: (t) => t.kind === 'aged', score: (t) => t.marginNow, metric: (t, u) => `+${u.n(t.marginNow)} now`,
   },
   {
     id: 'winwin', label: 'Best win-wins', blurb: "Both sides' players have beaten what they were dealt for, ranked by the side that gained least.",
-    keep: (t) => t.mood === 'win-win', score: haulFloor, metric: (t) => `both up ${fmt1(haulFloor(t))}+`,
+    keep: (t) => t.mood === 'win-win', score: haulFloor, metric: (t, u) => `both up ${u.n(haulFloor(t))}+`,
   },
   {
     id: 'loselose', label: 'Worst lose-loses', blurb: "Neither side's players lived up to what they were dealt for, ranked by the side that lost least.",
-    keep: (t) => t.mood === 'lose-lose', score: haulFloor, metric: (t) => `both down ${fmt1(haulFloor(t))}+`,
+    keep: (t) => t.mood === 'lose-lose', score: haulFloor, metric: (t, u) => `both down ${u.n(haulFloor(t))}+`,
   },
 ]
 /** Rankings of the players moved, not the deals. */
@@ -122,6 +129,7 @@ const sideColors = (trade: TradeEval, me: number | null) => {
   return trade.sides.map((s) => (s.rosterId === me ? 'var(--color-brand)' : OTHERS[k++ % OTHERS.length]))
 }
 const dateFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
+const yearFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 
 export function TradeHistory({ league, nflSeason, teams, players, currentWeek: weekNow, seasonStart, meRosterId, live: liveWeek, refresh = 0 }: Props) {
   // Trades are graded again when a game goes final (and on the slow beat): a finished
@@ -147,12 +155,15 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
   const endWeek = useMemo(() => playoffWeeks(league.settings).end, [league.settings])
   const currentWeek = firstUnplayed(league, nflSeason, weekNow, endWeek)
   const over = currentWeek > endWeek
+  const dynasty = isDynasty(league)
+  /** Dynasty leagues: every trade since the league began, not just this season's. */
+  const [every, setEvery] = useState(false)
 
   useEffect(() => {
     let live = true
     const count = <T,>(p: Promise<T>) => p.then((x) => (live && !gradedOnce.current && setGot((n) => n + 1), x))
     setGot(0)
-    ;(async (): Promise<Loaded> => {
+    const inPoints = async (): Promise<Loaded> => {
       const none = { trades: [], reversed: 0, faab: { rate: 0, claims: 0, spent: 0, estimated: false } }
       const [all, moves, claims, drops] = await Promise.all([
         getTrades(league.league_id),
@@ -274,7 +285,15 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
         reversed: reversed.length,
         faab: { rate, claims: results.length, spent: results.reduce((s, r) => s + r.bid, 0), estimated: measured <= 0 },
       }
-    })().then(
+    }
+    const load = async (): Promise<Loaded> => {
+      if (!dynasty) return inPoints()
+      // The points give what each player has scored since. The grades are on market value, picks included.
+      const points = await inPoints().catch(() => null)
+      const { trades, reversed, day } = await gradeDynasty(league, teams, every, points?.trades ?? [])
+      return { trades, reversed, marketDay: day, faab: points?.faab ?? { rate: 0, claims: 0, spent: 0, estimated: false } }
+    }
+    load().then(
       (loaded) => {
         if (!live) return
         gradedOnce.current = true
@@ -287,11 +306,12 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
     return () => {
       live = false
     }
-  }, [league, teams, players, currentWeek, endWeek, seasonStart, attempt, finals, refresh])
+  }, [league, teams, players, currentWeek, endWeek, seasonStart, attempt, finals, refresh, dynasty, every])
 
   const trades = data?.trades
   const board = useMemo(() => traderBoard(trades ?? []), [trades])
-  const ranks = useMemo(() => traderRankings(trades ?? []), [trades])
+  const unit = data?.marketDay ? MARKET : POINTS
+  const ranks = useMemo(() => traderRankings(trades ?? [], unit.per), [trades, unit])
   const byId = useMemo(() => new Map(teams.map((t) => [t.rosterId, t])), [teams])
   const nameOf = (rosterId: number) => byId.get(rosterId)?.name ?? `Team ${rosterId}`
   useEffect(() => {
@@ -300,6 +320,29 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
     const t = window.setTimeout(() => setFocus(null), 2500)
     return () => window.clearTimeout(t)
   }, [focus])
+
+  const canGoBack = dynasty && !!league.previous_league_id && league.previous_league_id !== '0'
+  const seasons = canGoBack && (
+    <div className="mt-3 flex w-fit max-w-full rounded-full bg-panel-2 p-1 ring-1 ring-line">
+      {[false, true].map((on) => (
+        <button
+          key={String(on)}
+          type="button"
+          aria-pressed={every === on}
+          onClick={() => {
+            if (every === on) return
+            gradedOnce.current = false
+            setData(null)
+            setLimit(PAGE)
+            setEvery(on)
+          }}
+          className={`min-h-9 rounded-full px-4 py-1.5 text-[13px] font-semibold transition ${every === on ? 'bg-brand text-bg' : 'text-muted hover:text-ink'}`}
+        >
+          {on ? 'Every season' : 'This season'}
+        </button>
+      ))}
+    </div>
+  )
 
   if (error)
     return (
@@ -322,8 +365,8 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
       <Loader
         bones={4}
         steps={[
-          { says: ['Finding every trade in your league…', 'Reading the waiver claims too…'], done: got > 0 },
-          { says: ["Loading what everyone was projected for, then and now…", 'Adding up what each player has scored since…', 'Checking who still has him…', 'Judging both sides of each trade…'], done: Math.max(0, got - 1) / FEEDS },
+          { says: [every ? 'Going back to your first season…' : 'Finding every trade in your league…', 'Reading the waiver claims too…'], done: got > 0 },
+          { says: ["Loading what everyone was projected for, then and now…", 'Adding up what each player has scored since…', 'Checking who still has him…', dynasty ? 'Pricing every player and pick on the day…' : 'Judging both sides of each trade…'], done: Math.max(0, got - 1) / FEEDS },
         ]}
       />
     )
@@ -331,7 +374,8 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
     return (
       <div className="rounded-2xl bg-panel px-5 py-12 text-center text-[14px] text-muted ring-1 ring-transparent">
         <h2 className="sr-only">Trade history</h2>
-        No trades in this league yet this season.
+        No trades in this league yet{every ? '' : ' this season'}.
+        {seasons && <div className="flex justify-center">{seasons}</div>}
       </div>
     )
 
@@ -349,7 +393,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
     trades
       .filter(onTeam)
       .flatMap((t) => t.sides.flatMap((s) => s.gets.map((g) => ({ t, s, g, move: g.nowValue - g.thenValue }))))
-      .filter((x) => (filter === 'all' || x.s.rosterId === filter) && sign * x.move >= 10)
+      .filter((x) => (filter === 'all' || x.s.rosterId === filter) && sign * x.move >= 10 * unit.per)
       .sort((a, b) => sign * (b.move - a.move))
   const playerRows = playerLens ? movers(playerLens.sign).slice(0, 30) : []
   const count = (k: TradeKind) => trades.filter((t) => t.kind === k).length
@@ -373,9 +417,12 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
     setLimit(Math.max(PAGE, yoursFirst([...trades].sort((a, b) => b.when - a.when)).findIndex((t) => t.id === id) + 1))
     setFocus(id)
   }
-  const pname = (id: string) => shortName(players.get(id), id)
+  const pname = (id: string) => {
+    const pick = pickOf(id)
+    return pick ? pickName(pick) : shortName(players.get(id), id)
+  }
   // One card per ranking: what it ranks, how many are on it, and who tops it by how much.
-  const whole = (x: number) => signed(Math.round(x), 0)
+  const whole = (x: number) => unit.s(x, true)
   const CAPTION: Record<string, string> = {
     now: 'Furthest ahead as things stand',
     fleece: 'Lopsided the day it was made, and still',
@@ -400,7 +447,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
           : l.id === 'loselose'
             ? { who: both, value: `both ${whole(-haulFloor(top))}` }
             : l.id === 'flip'
-              ? { who: nameOf(top.winnerNow!), value: `${Math.round(top.swing)}-pt swing` }
+              ? { who: nameOf(top.winnerNow!), value: unit.market ? `${unit.n(top.swing)} swing` : `${Math.round(top.swing)}-pt swing` }
               : l.id === 'fleece'
                 ? { who: nameOf(winner!), value: `${whole(top.marginThen)} then, ${whole(top.marginNow)} now` }
                 : l.id === 'then'
@@ -424,31 +471,56 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
   const turnaround = cards.find((c) => c.id === 'flip')?.lead
 
   return (
+    <UnitContext value={unit}>
     <div data-tour="history" className="space-y-5">
       <div>
         <h2 className="text-xl font-bold">Trade history</h2>
         <p className="mt-0.5 text-[12.5px] leading-relaxed text-muted">
-          {trades.length} {trades.length === 1 ? 'trade' : 'trades'} {over ? `in ${league.season}` : 'this season'}, each graded on the day it was made and {over ? 'on how it finished' : 'as it stands now'}.{' '}
-          {count('ungraded') > 0 &&
+          {trades.length} {trades.length === 1 ? 'trade' : 'trades'} {every ? 'since the league began' : over ? `in ${league.season}` : 'this season'}, each graded on the day it was made and {over && !unit.market ? 'on how it finished' : 'as it stands now'}.{' '}
+          {unit.market && count('ungraded') > 0 && `${count('ungraded')} ${count('ungraded') === 1 ? 'has' : 'have'} no verdict: something in ${count('ungraded') === 1 ? 'it' : 'them'} has no price. `}
+          {!unit.market && count('ungraded') > 0 &&
             `${count('ungraded')} ${count('ungraded') === 1 ? 'has' : 'have'} no verdict because ${count('ungraded') === 1 ? 'it' : 'they'} moved draft picks, which aren't priced. `}
           {data.reversed > 0 &&
             `${data.reversed} more ${data.reversed === 1 ? 'was' : 'were'} reversed by the commissioner and ${data.reversed === 1 ? "isn't" : "aren't"} counted. `}
         </p>
+        {seasons}
       </div>
 
       <Fold title="How grades work">
-        <p className="text-[12.5px] leading-relaxed text-muted">
-          Value is points above replacement: what a player scores over the waiver-wire starter you'd play instead, counted in the
-          weeks he was projected to beat that starter (the weeks you'd have played him), good games and bad. A player dropped or traded on counts only while he was held, plus what he was worth the day he was
-          traded on.{' '}
-          {faab.rate > 0
-            ? `FAAB counts too: ${
-                faab.estimated
-                  ? `this league hasn't spent enough to price it from its own claims, so a dollar is valued at what it buys in leagues that have (${faab.rate.toFixed(3)} points per week of season left for this budget)`
-                  : `across ${faab.claims} paid claims ($${faab.spent}) a dollar here has bought ${faab.rate.toFixed(2)} points per week of season left`
-              }, so $10 ${over ? '' : `is worth ${fmt1(10 * faab.rate * (endWeek - currentWeek + 1))} today and `}was worth ${fmt1(10 * faab.rate * endWeek)} in Week 1.`
-            : 'This league has no FAAB budget to price, so FAAB in a deal is listed but not counted.'}
-        </p>
+        {unit.market ? (
+          <div className="space-y-2 text-[12.5px] leading-relaxed text-muted">
+            <p>
+              This is a dynasty league, so a trade is graded on what everything in it is worth for the years ahead, draft picks included. The best player is
+              worth about 10,000. Value drops off fast, so two good players don't add up to a great one.
+            </p>
+            <p>
+              <span className="font-semibold text-ink">On the day</span> is what each side got that week. <span className="font-semibold text-ink">Now</span> is what it's worth today. A pick
+              that's been used counts as the player it became. A next-year pick is priced early, middle or late from how that team is doing. A player or pick
+              traded on counts for what he was worth the day he left, and one who was dropped counts for nothing.
+            </p>
+            <p>
+              Values are for {startsTwoQbs(league.roster_positions) ? 'leagues that can start two quarterbacks' : 'leagues that start one quarterback'}. They don't adjust for tight end bonuses. FAAB isn't counted.
+              They come from{' '}
+              <a href="https://github.com/dynastyprocess/data" target="_blank" rel="noreferrer" className="font-semibold text-brand hover:underline">
+                DynastyProcess
+              </a>
+              , worked out from expert rankings, and were last updated {dateFmt.format(Date.parse(`${data.marketDay}T12:00:00Z`))}.
+            </p>
+          </div>
+        ) : (
+          <p className="text-[12.5px] leading-relaxed text-muted">
+            Value is points above replacement: what a player scores over the waiver-wire starter you'd play instead, counted in the
+            weeks he was projected to beat that starter (the weeks you'd have played him), good games and bad. A player dropped or traded on counts only while he was held, plus what he was worth the day he was
+            traded on.{' '}
+            {faab.rate > 0
+              ? `FAAB counts too: ${
+                  faab.estimated
+                    ? `this league hasn't spent enough to price it from its own claims, so a dollar is valued at what it buys in leagues that have (${faab.rate.toFixed(3)} points per week of season left for this budget)`
+                    : `across ${faab.claims} paid claims ($${faab.spent}) a dollar here has bought ${faab.rate.toFixed(2)} points per week of season left`
+                }, so $10 ${over ? '' : `is worth ${fmt1(10 * faab.rate * (endWeek - currentWeek + 1))} today and `}was worth ${fmt1(10 * faab.rate * endWeek)} in Week 1.`
+              : 'This league has no FAAB budget to price, so FAAB in a deal is listed but not counted.'}
+          </p>
+        )}
       </Fold>
 
       <Fold
@@ -545,7 +617,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
             {lens ? `${shown.length} of ${trades.length} trades` : `${playerRows.length} players`}
           </span>
         </div>
-        <p className="text-[12.5px] text-muted">{split ? 'Your trades, then everyone else\'s, most recent first.' : (lens ?? playerLens)?.blurb}</p>
+        <p className="text-[12.5px] text-muted">{split ? 'Your trades, then everyone else\'s, most recent first.' : (unit.market && lens?.market) || (lens ?? playerLens)?.blurb}</p>
       </div>
 
       {(lens ? shown.length : playerRows.length) === 0 && (
@@ -558,6 +630,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
         <ol className="overflow-hidden rounded-2xl bg-panel">
           {playerRows.map((x, i) => {
             const p = players.get(x.g.id)
+            const unused = pickOf(x.g.id)
             return (
               <li key={`${x.t.id}:${x.g.id}`} className="border-b border-line last:border-b-0">
                 <button
@@ -567,22 +640,22 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
                 >
                   <span className="tabular text-[14px] font-bold text-muted">{i + 1}</span>
                   <span className="flex min-w-0 items-center gap-2.5">
-                    <PlayerAvatar id={x.g.id} pos={p?.pos ?? '?'} size={30} />
+                    {unused ? <PickBadge round={unused.round} size={30} /> : <PlayerAvatar id={x.g.id} pos={p?.pos ?? '?'} size={30} />}
                     <span className="min-w-0">
                       <span className="block break-words text-[13.5px] font-semibold">
-                        {pname(x.g.id)} <span className="text-[11px]"><PosText pos={p?.pos ?? '?'} /></span>
+                        {pname(x.g.id)} {!unused && <span className="text-[11px]"><PosText pos={p?.pos ?? '?'} /></span>}
                       </span>
                       <Dots className="text-[11px] text-faint">
                         <span>to {nameOf(x.s.rosterId)}</span>
-                        <span>{solid(dateFmt.format(x.t.when))}</span>
-                        {x.g.games ? `${fmt1(x.g.scored)} pts in ${x.g.games} since` : 'no games since'}
+                        <span>{solid((unit.market ? yearFmt : dateFmt).format(x.t.when))}</span>
+                        {unit.market ? (x.g.pick && !unused ? `was a ${pickName(x.g.pick)}` : null) : x.g.games ? `${fmt1(x.g.scored)} pts in ${x.g.games} since` : 'no games since'}
                       </Dots>
                     </span>
                   </span>
                   <span className="tabular text-right leading-tight">
-                    <span className={`block text-[14px] font-bold ${x.move > 0 ? 'text-up' : 'text-down'}`}>{signed(x.move, 1)}</span>
+                    <span className={`block text-[14px] font-bold ${x.move > 0 ? 'text-up' : 'text-down'}`}>{unit.s(x.move)}</span>
                     <Dots end className="text-[10.5px] text-faint max-sm:flex-col max-sm:items-end">
-                      {`${fmt1(x.g.thenValue)}\u00a0then · ${fmt1(x.g.nowValue)}\u00a0now`}
+                      {`${unit.n(x.g.thenValue)}\u00a0then · ${unit.n(x.g.nowValue)}\u00a0now`}
                     </Dots>
                   </span>
                 </button>
@@ -608,7 +681,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
                   byId={byId}
                   focused={focus === t.id}
                   rank={lens.id === 'new' ? null : i + 1}
-                  metric={lens.metric(t)}
+                  metric={lens.metric(t, unit)}
                 />
             </Fragment>
           ))}
@@ -624,12 +697,14 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
         </button>
       )}
     </div>
+    </UnitContext>
   )
 }
 
 function Verdict({
   label, winner, margin, nameOf, ungraded,
 }: { label: string; winner: number | null; margin: number; nameOf: (id: number) => string; ungraded: boolean }) {
+  const u = useUnit()
   return (
     <div className="min-w-0 flex-1 rounded-xl bg-panel-2 px-3 py-2">
       <div className="text-[12px] font-semibold text-faint">{label}</div>
@@ -638,7 +713,7 @@ function Verdict({
       ) : (
         <div className="flex flex-wrap items-baseline gap-x-1.5">
           <span className="min-w-0 break-words text-[13px] font-semibold">{nameOf(winner)}</span>
-          <span className="tabular shrink-0 text-[12.5px] font-semibold text-up">+{fmt1(margin)}</span>
+          <span className="tabular shrink-0 text-[12.5px] font-semibold text-up">+{u.n(margin)}</span>
         </div>
       )}
     </div>
@@ -657,6 +732,7 @@ function story(
   playerName: (id: string) => string,
   /** Every week is played: nothing is projected any more. */
   over: boolean,
+  u: Unit,
 ): { headline: string; detail: string } {
   const others = (winner: number) => trade.sides.filter((s) => s.rosterId !== winner).map((s) => nameOf(s.rosterId)).join(' and ')
   // The player whose value has moved furthest from what he was dealt for.
@@ -664,10 +740,10 @@ function story(
     .flatMap((s) => s.gets.map((g) => ({ g, to: s.rosterId, move: g.nowValue - g.thenValue })))
     .sort((a, b) => Math.abs(b.move) - Math.abs(a.move))[0]
   const why =
-    mover && Math.abs(mover.move) >= 10
-      ? ` The big mover: ${playerName(mover.g.id)}, who went to ${nameOf(mover.to)} worth ${fmt1(mover.g.thenValue)} and ${over ? '' : 'is '}${
+    mover && Math.abs(mover.move) >= 10 * u.per
+      ? ` The big mover: ${playerName(mover.g.id)}, who went to ${nameOf(mover.to)} worth ${u.n(mover.g.thenValue)} and ${over ? '' : 'is '}${
           over ? 'ended up worth' : mover.move > 0 ? 'now worth' : 'down to'
-        } ${fmt1(mover.g.nowValue)}.`
+        } ${u.n(mover.g.nowValue)}.`
       : ''
   const now = trade.winnerNow
   const then = trade.winnerThen
@@ -695,8 +771,8 @@ function story(
     const rest =
       Math.abs(without) < 5
         ? 'Take the injuries out and this is about even'
-        : `Take the injuries out and ${nameOf(side.rosterId)} is ${without > 0 ? 'still up' : 'behind by'} ${fmt1(Math.abs(without))}`
-    return ` Luck: ${fmt1(Math.abs(side.injury))} points of ${nameOf(side.rosterId)}'s ${signed(side.nowNet, 1)} ${
+        : `Take the injuries out and ${nameOf(side.rosterId)} is ${without > 0 ? 'still up' : 'behind by'} ${u.n(Math.abs(without))}`
+    return ` Luck: ${u.n(Math.abs(side.injury))} points of ${nameOf(side.rosterId)}'s ${u.s(side.nowNet)} ${
       side.injury > 0 ? 'came from' : 'were lost to'
     } injuries${who ? `; ${who}` : ''}. ${rest}.`
   }
@@ -708,17 +784,17 @@ function story(
       const shrank = trade.marginNow < trade.marginThen * 0.75
       return {
         headline: `${nameOf(now!)} fleeced ${others(now!)}`,
-        detail: `It was lopsided the day it was made (+${fmt1(trade.marginThen)}) and ${
-          grew ? `has only got worse (+${fmt1(trade.marginNow)})` : shrank ? `still is, by less (+${fmt1(trade.marginNow)})` : `still is (+${fmt1(trade.marginNow)})`
+        detail: `It was lopsided the day it was made (+${u.n(trade.marginThen)}) and ${
+          grew ? `has only got worse (+${u.n(trade.marginNow)})` : shrank ? `still is, by less (+${u.n(trade.marginNow)})` : `still is (+${u.n(trade.marginNow)})`
         }. No luck involved: ${others(now!)} lost this one at the table.${grew || shrank ? why : ''}`,
       }
     }
     case 'held':
       return {
         headline: `${nameOf(now!)} got the better of ${others(now!)}`,
-        detail: `${nameOf(now!)} had the edge the day it was made (+${fmt1(trade.marginThen)}) and ${
+        detail: `${nameOf(now!)} had the edge the day it was made (+${u.n(trade.marginThen)}) and ${
           trade.marginNow > trade.marginThen * 1.25 ? (over ? 'stretched it' : 'has stretched it') : over ? 'kept it' : 'still has it'
-        } (+${fmt1(trade.marginNow)}). ${
+        } (+${u.n(trade.marginNow)}). ${
           trade.notFleece === 'small'
             ? "It wasn't lopsided when it was made, so not a fleece."
             : trade.notFleece === 'shrank'
@@ -729,23 +805,27 @@ function story(
     case 'flipped':
       return {
         headline: `${nameOf(now!)} has turned it around on ${nameOf(then!)}`,
-        detail: `${nameOf(then!)} had the better deal on the day (+${fmt1(trade.marginThen)}); ${nameOf(now!)} ${over ? 'finished ahead' : 'is ahead now'} (+${fmt1(trade.marginNow)}).${why}`,
+        detail: `${nameOf(then!)} had the better deal on the day (+${u.n(trade.marginThen)}); ${nameOf(now!)} ${over ? 'finished ahead' : 'is ahead now'} (+${u.n(trade.marginNow)}).${why}`,
       }
     case 'aged':
       return {
         headline: `${nameOf(now!)} pulled ahead of ${others(now!)}`,
-        detail: `A fair deal on the day. It has broken ${nameOf(now!)}'s way since (+${fmt1(trade.marginNow)}).${why}`,
+        detail: `A fair deal on the day. It has broken ${nameOf(now!)}'s way since (+${u.n(trade.marginNow)}).${why}`,
       }
     case 'fizzled':
       return {
         headline: 'Evened out',
-        detail: `${nameOf(then!)} won it on the day (+${fmt1(trade.marginThen)}), but it has washed out to level.${why}`,
+        detail: `${nameOf(then!)} won it on the day (+${u.n(trade.marginThen)}), but it has washed out to level.${why}`,
       }
     case 'ungraded':
       return {
         headline: 'No verdict on this one',
         detail:
-          trade.ungraded === 'picks'
+          u.market
+            ? trade.ungraded === 'faab'
+              ? "One side was paid in FAAB, which has no price in dynasty value, so there's no telling who won. The deal isn't on anyone's trading record."
+              : "Something in this deal has no price: picks from the league's first draft, or a trade from before the values began. It isn't on anyone's trading record."
+            : trade.ungraded === 'picks'
             ? "Draft picks changed hands, and a pick isn't valued here, so calling a winner from the players alone would be wrong. The players' numbers are below; the deal isn't on anyone's trading record."
             : "FAAB changed hands, and this league has spent too little of it to say what a dollar buys, so calling a winner from the players alone would be wrong. The players' numbers are below; the deal isn't on anyone's trading record.",
       }
@@ -769,11 +849,12 @@ function TradeCard({
   rank: number | null
   metric: string
 }) {
+  const u = useUnit()
   const over = currentWeek > trade.weeks[trade.weeks.length - 1]
   const colors = sideColors(trade, meRosterId)
   // Set apart, so a right-to-left name doesn't pull the numbers after it to its other side.
   const apart = (id: number) => `\u2068${nameOf(id)}\u2069`
-  const { headline, detail } = story(trade, apart, playerMark, over)
+  const { headline, detail } = story(trade, apart, playerMark, over, u)
   return (
     <article
       id={`trade-${trade.id}`}
@@ -786,8 +867,8 @@ function TradeCard({
           )}
           <Dots>
             {rank !== null && metric ? <span className="text-ink">{metric}</span> : null}
-            <span>{solid(dateFmt.format(trade.when))}</span>
-            {`Week ${trade.week}`}
+            <span>{solid((u.market ? yearFmt : dateFmt).format(trade.when))}</span>
+            {!u.market && `Week ${trade.week}`}
           </Dots>
         </div>
         <span className="flex flex-wrap gap-1.5 whitespace-nowrap">
@@ -813,7 +894,7 @@ function TradeCard({
 
       <h4 className="mt-2 text-[16px] leading-snug font-bold">{headline}</h4>
       <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
-        {detail.split(MARK).map((part, i) => (i % 2 ? <Who key={i} id={part} players={players} /> : glue(part)))}
+        {detail.split(MARK).map((part, i) => (i % 2 ? pickOf(part) ? <span key={i} className="font-semibold text-ink">a {pickName(pickOf(part)!)}</span> : <Who key={i} id={part} players={players} /> : glue(part)))}
       </p>
       {trade.mood && (
         <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
@@ -823,7 +904,7 @@ function TradeCard({
           {trade.mood === 'win-win'
             ? "both sides' players have beaten what they were dealt for"
             : "neither side's players have lived up to what they were dealt for"}{' '}
-          ({trade.sides.map((s) => `${apart(s.rosterId)} ${signed(s.haulMove, 1)}`).join(', ')}).
+          ({trade.sides.map((s) => `${apart(s.rosterId)} ${u.s(s.haulMove)}`).join(', ')}).
         </p>
       )}
 
@@ -844,6 +925,7 @@ function TradeCard({
             players={players}
             team={byId.get(s.rosterId)}
             name={nameOf(s.rosterId)}
+            nameOf={nameOf}
           />
         ))}
       </div>
@@ -860,7 +942,7 @@ const RESULT = {
 }
 
 function SideBlock({
-  side, result, ungraded, over, color, players, team, name,
+  side, result, ungraded, over, color, players, team, name, nameOf,
 }: {
   side: TradeSide
   result: keyof typeof RESULT
@@ -872,7 +954,9 @@ function SideBlock({
   players: Map<string, Player>
   team: Team | undefined
   name: string
+  nameOf: (id: number) => string
 }) {
+  const u = useUnit()
   const money = `${side.faab > 0 ? '+' : '−'}$${Math.abs(side.faab)} FAAB`
   const extras = [
     ...(side.faab ? [side.faabValue ? `${money} (worth ${signed(side.faabValue, 1)})` : `${money} (not valued)`] : []),
@@ -895,17 +979,17 @@ function SideBlock({
             {name}
           </span>
           <Dots className="tabular text-[10.5px] text-faint">
-            <span>on the day {signed(side.thenNet, 1)}</span>
-            <span>haul {signed(side.haulMove, 1)} vs. expected</span>
+            <span>on the day {u.s(side.thenNet)}</span>
+            <span>{u.market ? `what they got has moved ${u.s(side.haulMove)}` : `haul ${u.s(side.haulMove)} vs. expected`}</span>
             {Math.abs(side.injury) >= 1 && <span className="text-warn">injuries {signed(side.injury, 1)}</span>}
           </Dots>
         </span>
         <span className="shrink-0 text-right leading-tight">
           <span className="block text-[9.5px] font-bold" style={{ color: r.color }}>
-            {ungraded ? 'Players only' : over ? r.final : r.label}
+            {ungraded ? (u.market ? 'No verdict' : 'Players only') : over ? r.final : r.label}
           </span>
           <span className="tabular block text-[15px] font-bold" style={{ color: result === 'even' ? 'var(--color-ink)' : r.color }}>
-            {signed(side.nowNet, 1)}
+            {u.s(side.nowNet)}
           </span>
         </span>
       </div>
@@ -914,18 +998,37 @@ function SideBlock({
         {side.gets.map((g) => {
           const p = players.get(g.id)
           const move = g.nowValue - g.thenValue
+          const unused = pickOf(g.id)
+          const left = (at?: number) => (at ? solid(yearFmt.format(at)) : '')
           return (
             <li key={g.id} className="flex items-center gap-2 text-[12.5px]">
-              <PlayerAvatar id={g.id} pos={p?.pos ?? '?'} size={24} />
+              {unused ? <PickBadge round={unused.round} size={24} /> : <PlayerAvatar id={g.id} pos={p?.pos ?? '?'} size={24} />}
               <span className="min-w-0 flex-1">
                 <span className="block break-words">
-                  {shortName(p, g.id)} <span className="text-[10.5px]"><PosText pos={p?.pos ?? '?'} /></span>
+                  {unused ? (
+                    pickName(unused)
+                  ) : (
+                    <>
+                      {shortName(p, g.id)} <span className="text-[10.5px]"><PosText pos={p?.pos ?? '?'} /></span>
+                    </>
+                  )}
                 </span>
-                <Dots className="tabular text-[10.5px] text-faint">
+                {u.market && (g.pick || g.games > 0) && (
+                  <Dots className="tabular text-[10.5px] text-faint">
+                    {g.pick && <span>{unused ? `${nameOf(g.pick.from)}'s own pick` : `was ${pickLabel(g.pick, nameOf)}`}</span>}
+                    {g.games > 0 && `${fmt1(g.scored)} pts in ${g.games} ${g.flip || g.dropped ? 'while held' : 'since'}`}
+                  </Dots>
+                )}
+                {u.market && (g.flip || g.dropped) && (
+                  <Dots className="tabular text-[10.5px] text-warn">
+                    {g.flip ? `traded on ${left(g.flip.at)}, worth ${u.n(g.flip.value)}` : `dropped ${left(g.dropped!)}`}
+                  </Dots>
+                )}
+                {!u.market && <Dots className="tabular text-[10.5px] text-faint">
                   <span>{fmt1(g.thenRate)}/wk proj. then</span>
                   {g.games ? `${fmt1(g.scored)} pts in ${g.games} ${g.flip || g.dropped ? 'while held' : 'since'}` : g.flip || g.dropped ? 'no games while held' : 'no games since'}
-                </Dots>
-                {(g.flip || g.dropped || g.injuryLoss >= 1) && (
+                </Dots>}
+                {!u.market && (g.flip || g.dropped || g.injuryLoss >= 1) && (
                   <Dots className="tabular text-[10.5px] text-warn">
                     {[
                       g.flip ? `flipped Wk ${g.flip.week} worth ${fmt1(g.flip.value)}` : '',
@@ -939,9 +1042,9 @@ function SideBlock({
                 )}
               </span>
               <span className="tabular shrink-0 text-right text-[11px] leading-tight text-muted">
-                then {fmt1(g.thenValue)}
-                <span className={`block font-semibold ${move >= 10 ? 'text-up' : move <= -10 ? 'text-down' : 'text-ink'}`}>
-                  now {fmt1(g.nowValue)}
+                then {u.n(g.thenValue)}
+                <span className={`block font-semibold ${move >= 10 * u.per ? 'text-up' : move <= -10 * u.per ? 'text-down' : 'text-ink'}`}>
+                  now {u.n(g.nowValue)}
                 </span>
               </span>
             </li>

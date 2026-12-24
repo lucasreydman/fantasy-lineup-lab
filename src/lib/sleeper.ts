@@ -522,6 +522,52 @@ export const getCommissionerMoves = (leagueId: string) =>
 export const getWaiverClaims = (leagueId: string) =>
   getTransactions(leagueId).then((all) => all.filter((t) => t.type === 'waiver' && (t.settings?.waiver_bid ?? 0) > 0))
 
+/** One season's draft in a league that keeps its players. */
+export interface RookieDraft {
+  season: string
+  /** When it was finished (or is due to start). */
+  at: number
+  /** The first one, which filled whole rosters. */
+  startup: boolean
+  /** Roster id -> where its own picks fall in a round. */
+  slotOf: Map<number, number>
+  /** The player taken with the pick that first belonged to `from`. */
+  playerAt: (round: number, from: number) => string | undefined
+}
+
+const draftCache = new Map<string, Promise<RookieDraft[]>>()
+/** Drafts a league has held or set the order for. */
+export function getDrafts(leagueId: string): Promise<RookieDraft[]> {
+  let p = draftCache.get(leagueId)
+  if (!p) {
+    p = (async () => {
+      const list = (await ofLeague<{ draft_id: string }[] | null>(leagueId, 'drafts')) ?? []
+      return Promise.all(
+        list.map(async ({ draft_id }): Promise<RookieDraft> => {
+          const [d, picks] = await Promise.all([
+            get<{ season: string; status: string; start_time: number | null; last_picked?: number | null; settings: { rounds: number }; slot_to_roster_id: Record<string, number> | null }>(`${API}/draft/${draft_id}`),
+            get<{ round: number; draft_slot: number; player_id: string }[] | null>(`${API}/draft/${draft_id}/picks`),
+          ])
+          const slotOf = new Map(Object.entries(d.slot_to_roster_id ?? {}).flatMap(([slot, roster]) => (slot && roster ? [[roster, Number(slot)] as const] : [])))
+          const taken = new Map((picks ?? []).map((x) => [`${x.round}.${x.draft_slot}`, x.player_id]))
+          return {
+            season: d.season,
+            at: d.last_picked || d.start_time || Date.now(),
+            startup: d.settings.rounds > 10,
+            slotOf,
+            playerAt: (round, from) => taken.get(`${round}.${slotOf.get(from)}`) || undefined,
+          }
+        }),
+      )
+    })()
+    p.catch(() => draftCache.delete(leagueId))
+    draftCache.set(leagueId, p)
+    // A draft under way, or an order just set, shows up on a later visit.
+    window.setTimeout(() => draftCache.delete(leagueId), 5 * 60_000)
+  }
+  return p
+}
+
 /** Who was on each roster in each of these (played) weeks: week -> roster id -> player ids. */
 export async function getRosterWeeks(leagueId: string, weeks: number[]): Promise<Map<number, Map<number, Set<string>>>> {
   const all = await Promise.all(

@@ -1,7 +1,8 @@
 import type { TraderGrade, TraderRank } from '../lib/history'
 import type { Team } from '../lib/types'
 import { Fold } from './Fold'
-import { Dots, fmt1, signed, solid, TeamAvatar } from './ui'
+import { Dots, solid, TeamAvatar } from './ui'
+import { useUnit, type Unit } from './unit'
 
 const GRADE_COLOR: Record<TraderGrade, string> = {
   A: 'var(--color-up)',
@@ -14,9 +15,9 @@ const GRADE_COLOR: Record<TraderGrade, string> = {
 const record = (r: { won: number; lost: number; even: number }) => `${r.won}-${r.lost}${r.even ? `-${r.even}` : ''}`
 
 /** One line on how a manager's trading has gone, from the three parts of the result. */
-function verdict(r: TraderRank): string {
-  const deal = r.thenNet
-  const read = r.read
+function verdict(r: TraderRank, u: Unit): string {
+  const deal = r.thenNet / u.per
+  const read = r.read / u.per
   const base =
     deal >= 10 && read >= 10
       ? 'Wins the deals on the day, and the players have delivered since.'
@@ -37,9 +38,9 @@ function verdict(r: TraderRank): string {
                     : 'Fair deals that have stayed about level.'
   const luck =
     r.injury <= -15
-      ? ` Injuries have cost another ${fmt1(-r.injury)}.`
+      ? ` Injuries have cost another ${u.n(-r.injury)}.`
       : r.injury >= 15
-        ? ` Injuries to players sent away have handed back ${fmt1(r.injury)}.`
+        ? ` Injuries to players sent away have handed back ${u.n(r.injury)}.`
         : ''
   return base + luck
 }
@@ -71,12 +72,13 @@ export function TraderRankings({
   /** Scroll to one trade's card. */
   onJump: (tradeId: string) => void
 }) {
+  const u = useUnit()
   const nameOf = (id: number) => teams.get(id)?.name ?? `Team ${id}`
   const mine = ranks.find((r) => r.rosterId === meRosterId)
   return (
     <Fold
       title="Who makes the best deals?"
-      note="Points per deal, with injuries taken out: being busy or unlucky doesn't rank you"
+      note={u.market ? "Value gained per deal: being busy doesn't rank you" : "Points per deal, with injuries taken out: being busy or unlucky doesn't rank you"}
       answer={ranks.length > 0 && <Dots><span>1.{'\u00a0'}{nameOf(ranks[0].rosterId)}</span>{mine && mine.rank > 1 && <span className="text-brand">You're {solid(`${mine.rank} of ${ranks.length}`)}</span>}</Dots>}
     >
       <div className={`${GRID} hidden border-b border-line pb-2 text-[12px] font-semibold whitespace-nowrap text-faint lg:grid`}>
@@ -103,7 +105,7 @@ export function TraderRankings({
                 <span
                   className="flex h-8 w-8 items-center justify-center rounded-lg text-[15px] font-bold"
                   style={{ color, background: `color-mix(in srgb, ${color} 14%, transparent)` }}
-                  title={`Grade ${r.grade}: ${signed(r.perDeal, 1)} sharp points a deal`}
+                  title={`Grade ${r.grade}: ${u.s(r.perDeal)} ${u.market ? 'value' : 'sharp points'} a deal`}
                 >
                   {r.grade}
                 </span>
@@ -118,13 +120,13 @@ export function TraderRankings({
                 <TeamAvatar url={team?.avatarUrl ?? null} name={name} size={26} />
                 <span className="min-w-0">
                   <span className={`block break-words text-[13.5px] font-semibold ${r.rosterId === meRosterId ? 'text-brand' : ''}`}>{name}</span>
-                  <span className="block text-[11.5px] leading-snug text-muted">{verdict(r)}</span>
+                  <span className="block text-[11.5px] leading-snug text-muted">{verdict(r, u)}</span>
                 </span>
               </button>
               <span className="self-start text-right lg:order-last lg:self-center">
-                <span className="tabular block text-[15px] font-bold">{signed(r.perDeal, 1)}</span>
+                <span className="tabular block text-[15px] font-bold">{u.s(r.perDeal)}</span>
                 <span className="tabular block text-[10.5px] whitespace-nowrap text-faint">
-                  {signed(r.sharp, 0)} in {r.trades}
+                  {u.s(r.sharp, true)} in {r.trades}
                 </span>
               </span>
 
@@ -157,7 +159,7 @@ export function TraderRankings({
                 <Stat label="Best">
                   {r.best ? (
                     <button type="button" onClick={() => onJump(r.best!.tradeId)} className="relative font-semibold text-up underline after:absolute after:-inset-2 after:content-[''] decoration-up/40 underline-offset-2 hover:decoration-up">
-                      {signed(r.best.value, 0)}
+                      {u.s(r.best.value, true)}
                     </button>
                   ) : (
                     <span className="text-faint">–</span>
@@ -166,7 +168,7 @@ export function TraderRankings({
                 <Stat label="Worst">
                   {r.worst ? (
                     <button type="button" onClick={() => onJump(r.worst!.tradeId)} className="relative font-semibold text-down underline after:absolute after:-inset-2 after:content-[''] decoration-down/40 underline-offset-2 hover:decoration-down">
-                      {signed(r.worst.value, 0)}
+                      {u.s(r.worst.value, true)}
                     </button>
                   ) : (
                     <span className="text-faint">–</span>
@@ -179,11 +181,21 @@ export function TraderRankings({
       </ul>
 
       <p className="mt-3 border-t border-line pt-3 text-[11.5px] leading-relaxed text-faint">
+        {u.market ? (
+          <>
+            Value a deal is the deal on the day plus how what they got has moved since. A is +{u.n(15 * u.per)} or better, B +{u.n(5 * u.per)} or better, C within {u.n(5 * u.per)} either way, D down to
+            −{u.n(15 * u.per)}, F below that. Per deal, so making more trades doesn't rank you higher. A fleece is a deal that was lopsided the day it was made and still is. Tap a best or
+            worst deal to see it.
+          </>
+        ) : (
+          <>
         Points a deal are the deal on the day plus how its players have done since. A is +15 or better, B +5 or better, C within 5 either way, D down to −15, F below
         that. Per deal, so making more trades doesn't rank you higher, and with injuries taken out, so bad luck doesn't rank
         you lower. A deal is won or lost at a point for every week it covers (never under 5); a fleece is one that was lopsided
         the day it was made and still is with injuries taken out. Deals with draft picks in them aren't graded.
         Tap a best or worst deal to see it.
+          </>
+        )}
       </p>
     </Fold>
   )

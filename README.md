@@ -140,7 +140,7 @@ Both are in points above replacement, and both are counted the same way, so a de
 - **Replacement** is the projection of the player ranked half again past what the league really starts at the position (flexes go to whoever is best, so tight ends aren't credited with a third of every flex), taken over the whole season so the bar is the same for every week of every deal.
 - **From each player's next kickoff**: a deal on Friday doesn't hand the buyer Thursday's score, and one on Sunday night still gets Monday's player this week. Kickoff times are exact, player by player; the same goes for the week a player was flipped or dropped, and for waiver claims.
 - **Known absences aren't luck**: a week a player was already out for when the deal was made isn't part of what was paid for, so missing it isn't counted as an injury.
-- **No verdict without a number**: a deal with draft picks in it, lists its players' values but isn't graded and isn't on anyone's record.
+- **No verdict without a number**: outside dynasty leagues, a deal with draft picks in it lists its players' values but isn't graded and isn't on anyone's record.
 - **Three-team deals**: every side is judged on its own net, so two sides can both be ahead of the third. Each trade gets a week-by-week chart of the value each side has received, and a league table adds up who has come out ahead across all their deals.
 
 Around that:
@@ -155,7 +155,17 @@ Around that:
 - **FAAB**: priced from the league's own waiver wire. Every paid claim's player is credited with the points above replacement he gave the team that paid for him, while it kept him; that total over dollars times weeks of season left is what a dollar buys per week. FAAB in a deal is worth that rate times the weeks left when it changed hands. A league with too little spending to measure (under 8 claims or $50) gets the rate measured in leagues that have spent enough, 0.02 points per dollar per week in a $100 league, scaled to its budget: a few dollars in a deal counts for the point or two it's worth rather than holding up the verdict.
 - **Reversed trades**: a commissioner move that sends every player in a deal straight back is a reversal; those trades are left out.
 
-Draft picks are listed but not valued. Sleeper keeps each past week's final projection, not what it was forecasting for later weeks on a given day, so "on the day" is the projection a player carried into the trade rather than a stored rest-of-season forecast.
+### Dynasty leagues
+
+Dynasty trades are graded on market value, not points (`src/lib/dynasty.ts`), picks included:
+
+- **Values** are [DynastyProcess](https://github.com/dynastyprocess/data)'s open data, worked out from expert rankings: weekly, players and picks on one scale, with one quarterback or two. `/api/dynasty?day=` reads the version that stood on a given day from the repo's history. The scale has been the same since 2022, so an old price and today's can be compared. Second-round picks are mispriced for a few weeks each February; the last normal week's are used.
+- **On the day** is what each side got that week. **Now** is what it's worth today: a used pick is the player it became, one traded on counts for its value the day it left, and a dropped player for nothing.
+- **Picks** are priced by exact spot once the order is known, by early, middle or late from that team's record for next year's, and by round further out. Picks from a league's first draft have no price.
+- **Size of a gap** goes with the size of the deal: under 8% of the bigger haul (150 at least) is even, over 30% (800 at least) lopsided.
+- **Every season** follows the league back to its first. Values don't adjust for tight end bonuses or league size, and FAAB isn't counted.
+
+In other leagues, draft picks are listed but not valued. Sleeper keeps each past week's final projection, not what it was forecasting for later weeks on a given day, so "on the day" is the projection a player carried into the trade rather than a stored rest-of-season forecast.
 
 ## Player news and trade alerts
 

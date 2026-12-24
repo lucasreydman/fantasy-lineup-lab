@@ -88,10 +88,19 @@ export interface TradedPlayer {
   missed: number
   /** What those games, and the odds he sits in the rest, cost at the rate he was dealt for (plus the markdown if he was flipped while hurt). */
   injuryLoss: number
-  /** Traded on in a later deal: the week he left, and what he was worth that day. */
-  flip: { week: number; value: number } | null
+  /** Traded on in a later deal: the week he left (and in a dynasty league the moment), and what he was worth that day. */
+  flip: { week: number; value: number; at?: number } | null
   /** Dropped to waivers by the team that traded for him: the week he was let go. */
   dropped: number | null
+  /** Dynasty leagues: this was a draft pick. `id` is the player it became, or the pick's own while it's unused. */
+  pick?: PickRef
+}
+
+/** A rookie draft pick: `from` is the roster it first belonged to, whose finish decides where it falls. */
+export interface PickRef {
+  season: string
+  round: number
+  from: number
 }
 
 export interface TradeSide {
@@ -441,6 +450,14 @@ export function gradeTrade(trade: RawTrade, ctx: HistoryCtx, all: RawTrade[] = [
     : moneyMoved && !((ctx.faabValue?.(from) ?? 0) > 0)
       ? 'faab'
       : null
+  return judge({ id: trade.transaction_id, when: trade.status_updated || trade.created, week: from, weeks, sides, ungraded }, { even, lopsided, haul: HAUL_MOVE })
+}
+
+/** Who won, then and now, and what kind of deal that makes it: from each side's nets, and how big a gap has to be to mean anything. */
+export function judge(
+  { id, when, week, weeks, sides, ungraded }: Pick<TradeEval, 'id' | 'when' | 'week' | 'weeks' | 'sides' | 'ungraded'>,
+  { even, lopsided, haul }: { even: number; lopsided: number; haul: number },
+): TradeEval {
   // Every side is judged on its own net (what it got minus what it gave). In a two-team
   // deal one side's net is the other's mirrored; with three teams, two can both be ahead.
   const standing = (net: number): SideResult => (ungraded ? 'even' : net >= even ? 'won' : net <= -even ? 'lost' : 'even')
@@ -468,9 +485,9 @@ export function gradeTrade(trade: RawTrade, ctx: HistoryCtx, all: RawTrade[] = [
           ? 'flipped'
           : Math.min(then.margin, now.margin, sharpLead) >= lopsided ? 'robbery' : 'held'
   return {
-    id: trade.transaction_id,
-    when: trade.status_updated || trade.created,
-    week: from,
+    id,
+    when,
+    week,
     weeks,
     sides,
     winnerThen: then.winner,
@@ -485,9 +502,9 @@ export function gradeTrade(trade: RawTrade, ctx: HistoryCtx, all: RawTrade[] = [
     mood:
       ungraded || now.margin >= lopsided
         ? null
-        : sides.every((s) => s.gets.length > 0 && s.haulMove >= HAUL_MOVE)
+        : sides.every((s) => s.gets.length > 0 && s.haulMove >= haul)
           ? 'win-win'
-          : sides.every((s) => s.gets.length > 0 && s.haulMove <= -HAUL_MOVE)
+          : sides.every((s) => s.gets.length > 0 && s.haulMove <= -haul)
             ? 'lose-lose'
             : null,
     swing: round1(
@@ -561,9 +578,9 @@ export interface TraderRank extends TraderLine {
  * Managers ranked as traders. The ranking is on sharp points per deal (what the deals
  * were worth on the day plus how the players have done since, injuries taken out), with
  * total sharp points as the tie-break, so it rewards being right rather than being busy
- * or lucky. Records, fleeces and the best and worst deal come along as the evidence.
+ * or lucky. `perPoint`: how many of the trades' own units one point is worth. Records, fleeces and the best and worst deal come along as the evidence.
  */
-export function traderRankings(trades: TradeEval[]): TraderRank[] {
+export function traderRankings(trades: TradeEval[], perPoint = 1): TraderRank[] {
   const tally = (key: 'result' | 'resultThen', rosterId: number, mine: TradeEval[]) => {
     const each = mine.map((t) => t.sides.find((s) => s.rosterId === rosterId)![key])
     return { won: each.filter((r) => r === 'won').length, lost: each.filter((r) => r === 'lost').length, even: each.filter((r) => r === 'even').length }
@@ -581,7 +598,7 @@ export function traderRankings(trades: TradeEval[]): TraderRank[] {
       ...line,
       rank: 0,
       perDeal,
-      grade: perDeal >= 15 ? 'A' : perDeal >= 5 ? 'B' : perDeal > -5 ? 'C' : perDeal > -15 ? 'D' : 'F',
+      grade: perDeal >= 15 * perPoint ? 'A' : perDeal >= 5 * perPoint ? 'B' : perDeal > -5 * perPoint ? 'C' : perDeal > -15 * perPoint ? 'D' : 'F',
       now: tally('result', line.rosterId, mine),
       day: tally('resultThen', line.rosterId, mine),
       fleeces: mine.filter((t) => t.kind === 'robbery' && t.winnerNow === line.rosterId).length,
