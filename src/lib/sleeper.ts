@@ -115,7 +115,14 @@ async function downloadPlayers(timeout: number): Promise<PlayerRow[]> {
  * one is fetched, and if it can't be had the old copy still opens the app: who's hurt this week
  * is laid over it from the live feeds either way.
  */
-export async function getPlayers(): Promise<Map<string, Player>> {
+export function getPlayers(): Promise<Map<string, Player>> {
+  // Asked for by the picker and by the league opened from it: one download between them.
+  playersComing ??= loadPlayers().finally(() => (playersComing = null))
+  return playersComing
+}
+let playersComing: Promise<Map<string, Player>> | null = null
+
+async function loadPlayers(): Promise<Map<string, Player>> {
   const key = 'sleeper:players:v3'
   let rows = cacheRead<PlayerRow[]>(key, 24 * 3600 * 1000)
   if (!rows) {

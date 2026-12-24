@@ -1,15 +1,20 @@
 import { Fragment, useEffect, useState, type FormEvent } from 'react'
 import { LogoMark } from './LogoMark'
+import { Who } from './MyTeam'
 import { inPlayoffs, myLeagueStatus, TONE_CLASS, type MyLeagueStatus } from '../lib/bracket'
 import { getBrackets, getLeague, getLeagues, getLeagueUsers, getRosters, getUser, leagueAvatar, scoringLabel } from '../lib/sleeper'
+import { leagueChecker, type LeagueChecker, type LeagueLine } from '../lib/leagueCheck'
 import { plainError, readEntry } from '../lib/links'
+import type { ProjectionMode } from '../lib/scoring'
 import { seasonOver, weekFor } from '../lib/season'
-import type { League, NflState } from '../lib/types'
-import { Spinner, TeamAvatar } from './ui'
+import type { League, LeagueUser, NflState, Player, Roster } from '../lib/types'
+import { gainOf, kickLabel, Spinner, TeamAvatar } from './ui'
 
 interface Props {
   /** Where the NFL is, to tell which season to list and where each league's playoffs are. */
   state: NflState
+  /** The projections your leagues open with: their lines here use the same ones. */
+  mode: ProjectionMode
   onPick: (leagueId: string, userId: string | null) => void
   /** Shown when not already running as the installed app */
   onInstall?: () => void
@@ -18,11 +23,18 @@ interface Props {
 const USER_KEY = 'sleeper:username'
 const ALIVE_KEY = 'setup:aliveOnly'
 
+/** Coming back to the picker after this long, the leagues are checked again. */
+const RECHECK = 5 * 60_000
+
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`
 /** Leagues with games played: the ones worth a record and a playoff status. */
 const STARTED = new Set(['in_season', 'post_season', 'complete'])
 
-export function Setup({ state, onPick, onInstall }: Props) {
+/** This season's league with games still to come: the ones worth setting a lineup in. */
+const playing = (l: League, state: NflState) =>
+  STARTED.has(l.status ?? '') && state.season_type === 'regular' && l.season === state.season && !seasonOver(l, state)
+
+export function Setup({ state, mode, onPick, onInstall }: Props) {
   const { season } = state
   const week = weekFor(state, season)
   const [entry, setEntry] = useState(() => {
@@ -37,6 +49,10 @@ export function Setup({ state, onPick, onInstall }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [statuses, setStatuses] = useState<Record<string, MyLeagueStatus | 'failed' | null>>({})
+  /** The first thing to do in each league still being played; missing while it's being worked out. */
+  const [lines, setLines] = useState<Record<string, LeagueLine | 'failed'>>({})
+  const [players, setPlayers] = useState<Map<string, Player>>(new Map())
+  const [turn, setTurn] = useState(0)
   const [aliveOnly, setAliveOnly] = useState(() => {
     try {
       return localStorage.getItem(ALIVE_KEY) === '1'
@@ -45,28 +61,71 @@ export function Setup({ state, onPick, onInstall }: Props) {
     }
   })
 
-  // Each league's standing for this user, a few at a time, filling in as they land.
+  // Each league's standing for this user, a few at a time, filling in as they land; then what to
+  // do in the ones still alive.
   useEffect(() => {
     if (!leagues || !userId) return
     let live = true
+    let checker: LeagueChecker | null = null
+    const checks: (() => Promise<void>)[] = []
+    setLines({})
+    const check = async (l: League, rosters: Roster[], users: LeagueUser[]) => {
+      let line: LeagueLine | 'failed' = 'failed'
+      try {
+        if (!checker) {
+          checker = leagueChecker(state, mode)
+          checker.players.then((p) => live && setPlayers(p), () => undefined)
+        }
+        line = await checker.check(l, userId, rosters, users)
+      } catch {
+        // Said as it is: a check that didn't finish is not "nothing to do".
+      }
+      if (live) setLines((prev) => ({ ...prev, [l.league_id]: line }))
+    }
     const queue = leagues.filter((l) => STARTED.has(l.status ?? ''))
     const worker = async () => {
       for (let l = queue.shift(); l && live; l = queue.shift()) {
         const id = l.league_id
         try {
-          const s = await myLeagueStatus(l, userId, week, seasonOver(l, state), { getRosters, getLeagueUsers, getBrackets })
-          if (live) setStatuses((prev) => ({ ...prev, [id]: s }))
+          const rosters = getRosters(id)
+          const users = getLeagueUsers(id)
+          const s = await myLeagueStatus(l, userId, week, seasonOver(l, state), { getRosters: () => rosters, getLeagueUsers: () => users, getBrackets })
+          if (!live) return
+          setStatuses((prev) => ({ ...prev, [id]: s }))
+          if (s && s.alive !== false && playing(l, state)) {
+            const [r, u] = await Promise.all([rosters, users])
+            checks.push(() => check(l, r, u))
+          }
         } catch {
           // The row just goes without a status, and is never filtered out.
           if (live) setStatuses((prev) => ({ ...prev, [id]: 'failed' }))
+          if (live && playing(l, state)) setLines((prev) => ({ ...prev, [id]: 'failed' }))
         }
       }
+      for (let c = checks.shift(); c && live; c = checks.shift()) await c()
     }
     Promise.all(Array.from({ length: 4 }, worker))
     return () => {
       live = false
+      checker?.stop()
     }
-  }, [leagues, userId, week, state])
+  }, [leagues, userId, week, state, mode, turn])
+
+  // A picker left in the background would go on showing an old list.
+  useEffect(() => {
+    let last = Date.now()
+    const back = () => {
+      if (document.hidden || Date.now() - last < RECHECK) return
+      last = Date.now()
+      setTurn((t) => t + 1)
+    }
+    const timer = window.setInterval(back, 60_000)
+    document.addEventListener('visibilitychange', back)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', back)
+    }
+  }, [])
 
   const lookup = async (text: string) => {
     if (!text.trim()) return
@@ -141,6 +200,11 @@ export function Setup({ state, onPick, onInstall }: Props) {
     return s === 'failed' || (s && s.alive !== false)
   })
   const filtering = canFilter && aliveOnly
+  /** Your team is still in it, so the row says what to do. */
+  const toCheck = (l: League) => {
+    const s = statuses[l.league_id]
+    return !!s && (s === 'failed' || s.alive !== false) && playing(l, state)
+  }
   const shown = filtering ? alive : all
 
   return (
@@ -234,6 +298,7 @@ export function Setup({ state, onPick, onInstall }: Props) {
                   {l.roster_positions.includes('SUPER_FLEX') && ' · Superflex'}
                 </div>
                 <StatusLine s={statuses[l.league_id]} />
+                {toCheck(l) && <TodoLine line={lines[l.league_id]} players={players} />}
               </div>
               <span className="text-muted">›</span>
             </button>
@@ -279,6 +344,41 @@ function StatusLine({ s }: { s: MyLeagueStatus | 'failed' | null | undefined }) 
         <span className="tabular">{record}</span>
         {regular ? ` · ${ordinal(s.rank)} of ${s.teams}` : s.text.detail ? `${record ? ' · ' : ''}${s.text.detail}` : ''}
       </span>
+    </div>
+  )
+}
+
+/** The first thing on the league's My team list, the points at stake and the first lock. */
+function TodoLine({ line, players }: { line: LeagueLine | 'failed' | undefined; players: Map<string, Player> }) {
+  const said = 'mt-1.5 text-[12px] text-muted'
+  if (!line) return <div className={said}>Checking your lineup…</div>
+  if (line === 'failed') return <div className="mt-1.5 text-[12px] text-warn">Couldn't check your lineup</div>
+  if (!line.first) return <div className={said}>{line.later ? "Nothing to do until this week's games are over" : 'Nothing to do'}</div>
+  const notes = [
+    line.count > 1 && `${line.count} moves`,
+    line.gain > 0.005 && (
+      <span key="gain" className={`tabular font-semibold ${line.tossUp ? '' : 'text-up'}`}>
+        {gainOf(line.gain)} {line.expected ? 'exp. pts' : 'pts'}
+      </span>
+    ),
+    line.lock && `first lock ${kickLabel(line.lock)}`,
+  ].filter(Boolean)
+  return (
+    <div className="mt-1.5 text-[12.5px] leading-6">
+      {line.first.map((x, i) => (
+        <Fragment key={i}>
+          {i > 0 && x !== ',' && ' '}
+          {typeof x === 'string' ? x : <Who id={x.id} players={players} />}
+        </Fragment>
+      ))}
+      <div className="text-[11.5px] leading-snug text-muted">
+        {notes.map((n, i) => (
+          <Fragment key={i}>
+            {i > 0 && ' · '}
+            {n}
+          </Fragment>
+        ))}
+      </div>
     </div>
   )
 }

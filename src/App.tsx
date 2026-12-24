@@ -571,7 +571,7 @@ export default function App() {
             )}
           </>
         ) : (
-          <Setup state={state} onPick={pick} onInstall={install.installed ? undefined : () => setShowInstall(true)} />
+          <Setup state={state} mode={safeGet(MODE_KEY) === 'sleeper' ? 'sleeper' : 'lab'} onPick={pick} onInstall={install.installed ? undefined : () => setShowInstall(true)} />
         )}
       </main>
 

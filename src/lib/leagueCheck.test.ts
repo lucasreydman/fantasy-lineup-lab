@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest'
+import { checkDesk, lineOf, type CheckMessage, type CheckReply } from './leagueCheck'
+import { buildLive } from './live'
+import type { League, Player, Team } from './types'
+
+const none = { activations: [], toIr: [], drops: [] }
+const todo = { moves: [], after: null, add: null, addBy: null, noLineup: false, gain: 0 }
+const swap = (over = {}) => ({ slot: 'WR', in: 'a', out: 'b', shifts: [], gain: 4, tossUp: false, by: 200, ...over })
+const step = (over = {}) => ({ in: null, out: null, to: null, fromIr: false, ...over })
+const add = { id: 'fa', net: 3, drops: ['cut'], toIr: ['hurt'] }
+
+describe('a league in one line', () => {
+  it('leads with the first move, and counts the rest', () => {
+    const line = lineOf({ ...todo, gain: 6, moves: [{ by: 200, swap: swap() }, { by: 100, swap: swap({ in: 'c', out: null, gain: 2 }) }], add, addBy: 300 }, true)
+    expect(line).toEqual({ first: ['Start', { id: 'a' }, 'over', { id: 'b' }], later: false, count: 3, gain: 6, expected: false, tossUp: false, lock: 100 })
+  })
+
+  it('puts roster moves in words', () => {
+    const first = (s: object) => lineOf({ ...todo, moves: [{ by: null, step: step(s) }] }, false).first
+    expect(first({ in: 'a', out: 'b', to: 'cut' })).toEqual(['Activate', { id: 'a' }, ',', 'drop', { id: 'b' }])
+    expect(first({ out: 'b', to: 'ir' })).toEqual(['Move', { id: 'b' }, 'to IR'])
+    expect(first({ out: 'b', to: 'cut', fromIr: true })).toEqual(['Drop', { id: 'b' }, 'from IR'])
+  })
+
+  it("gives a pickup's own points only when it's all there is to do", () => {
+    expect(lineOf({ ...todo, add, addBy: 300 }, true)).toMatchObject({
+      first: ['Add', { id: 'fa' }, ',', 'move', { id: 'hurt' }, 'to IR', ',', 'drop', { id: 'cut' }], gain: 3, expected: true, lock: 300,
+    })
+    expect(lineOf({ ...todo, moves: [{ by: null, step: step({ in: 'a' }) }], add }, true)).toMatchObject({ gain: 0, expected: false })
+  })
+
+  it('says a toss-up is one only when every swap is', () => {
+    const close = { by: null, swap: swap({ tossUp: true }) }
+    expect(lineOf({ ...todo, moves: [close] }, false).tossUp).toBe(true)
+    expect(lineOf({ ...todo, moves: [close, { by: null, swap: swap() }] }, false).tossUp).toBe(false)
+  })
+
+  it('has nothing to do, for now or at all, and an unset lineup is something', () => {
+    expect(lineOf(todo, false)).toMatchObject({ first: null, later: false, count: 0 })
+    expect(lineOf({ ...todo, after: none }, false).later).toBe(false)
+    expect(lineOf({ ...todo, after: { ...none, drops: ['a'] } }, false)).toMatchObject({ first: null, later: true })
+    expect(lineOf({ ...todo, noLineup: true, add }, false)).toMatchObject({ first: ['No lineup set in Sleeper yet'], count: 2 })
+  })
+})
+
+describe('the worker that checks leagues', () => {
+  const kickoff = Date.now() + 3_600_000
+  const player = (id: string) => ({ id, first: id, last: id, pos: 'RB', positions: ['RB'], team: 'AAA', injury: null }) as unknown as Player
+  const ids = ['low', 'high', 'x', 'y']
+  const points: Record<string, number> = { low: 5, high: 12, x: 8, y: 7 }
+  const team = (rosterId: number, active: string[]) =>
+    ({ rosterId, name: `T${rosterId}`, ownerIds: [], active, reserve: [], taxi: [], starters: [active[0]], record: { wins: 1, losses: 1, ties: 0, pf: 1 } }) as unknown as Team
+  const league = {
+    league_id: 'L', season: '2026', roster_positions: ['RB', 'BN'], scoring_settings: { rush_yd: 0.1 },
+    settings: { playoff_week_start: 15, playoff_teams: 4 },
+  } as unknown as League
+  const feeds: CheckMessage[] = [
+    { shared: { season: '2026', week: 5, players: new Map(ids.map((id) => [id, player(id)])), absences: { last: new Map(), teamWeeks: new Map() }, market: null } },
+    {
+      key: 'k',
+      weeks: {
+        projections: new Map(ids.map((id) => [id, Object.fromEntries([5, 6].map((w) => [w, { stats: { rush_yd: points[id] * 10 }, opponent: 'BBB', away: false }]))])),
+        live: buildLive('2026', 5, [{ home: 'AAA', away: 'BBB', kickoff, state: 'pre', left: 1, period: 0, clock: '', halftime: false, homeScore: 0, awayScore: 0 }], []),
+      },
+    },
+  ]
+  const ask = (rosterId: number): CheckMessage => ({
+    id: rosterId, key: 'k',
+    data: { league, teams: [team(1, ['low', 'high']), team(2, ['x', 'y'])], rosterId, rows: [], brackets: null, earlier: new Map(), factors: new Map() },
+  })
+  const run = (messages: CheckMessage[]) => {
+    const out: CheckReply[] = []
+    messages.forEach(checkDesk((r) => out.push(r)))
+    return out
+  }
+
+  it("answers with each league's first move, its points and its lock", () => {
+    const [mine, theirs] = run([...feeds, ask(1), ask(2)])
+    expect(mine).toMatchObject({ id: 1, line: { first: ['Start', { id: 'high' }, 'over', { id: 'low' }], count: 1, gain: 7, lock: kickoff } })
+    expect(theirs).toMatchObject({ id: 2, line: { first: null, later: false } })
+  })
+
+  it('answers with no line, not an empty one, when it lacks something', () => {
+    expect(run([ask(1)])).toEqual([{ id: 1, line: null }])
+    expect(run([...feeds, ask(3)])).toEqual([{ id: 3, line: null }])
+  })
+})
