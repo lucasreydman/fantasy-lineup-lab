@@ -2,7 +2,7 @@ import { Fragment, useCallback, useDeferredValue, useMemo, useState, type ReactN
 import { tagOf } from '../lib/flags'
 import { starterSlots } from '../lib/lineup'
 import {
-  chanceToPlay, edgeReliability, liveReliability, rankPlayers, returnWeek, type PlayerRank, type PlayerRankings, type PositionMath,
+  chanceToPlay, edgeReliability, liveReliability, rankPlayers, returnOdds, type PlayerRank, type PlayerRankings, type PositionMath, type ReturnOdds,
 } from '../lib/playerRanks'
 import { gameLabel, type LiveWeek } from '../lib/live'
 import type { ProjectionMode } from '../lib/scoring'
@@ -50,6 +50,8 @@ function gradeBands(m: PositionMath, teams: number) {
     out.push({ label: `${m.pos}${g}`, from: (g - 1) * teams + 1, to: Math.min(g * teams, m.starters) })
   return out
 }
+
+const pct = (x: number) => (x >= 1 ? '100%' : x >= 0.995 ? '>99%' : x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
 
 const Ranking = () => (
   <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-line">
@@ -120,7 +122,6 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
 
   const myTeam = teams.find((t) => t.rosterId === meRosterId)
   const pickups = shared?.rosterId === meRosterId ? shared.list : null
-  const pct = (x: number) => (x >= 1 ? '100%' : x >= 0.995 ? '>99%' : x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
 
   if (error)
     return (
@@ -161,12 +162,12 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
     if (!owner || owner.rosterId === meRosterId || !tradesOpen(league, currentWeek)) return undefined
     return `?${new URLSearchParams({ league: league.league_id, view: 'trade', me: String(meRosterId), vs: String(owner.rosterId), recv: id, proj: mode })}`
   }
-  // A player ruled out this week: the week he's likely to be back, if there is one.
-  const backWeek = (id: string) => {
+  // A player ruled out this week: the week he's likely to be back, or his odds of making the last one.
+  const backOf = (id: string) => {
     const tag = tagOf(players.get(id))
     if (!tag || !['Out', 'Doubtful', 'IR', 'PUP', 'Sus'].includes(tag)) return null
     if (board.scorer.proj(id, currentWeek) > 0 || opponentOf(board.projections.get(id), currentWeek) === 'BYE') return null
-    return returnWeek(board.scorer, id, rosWeeks, tag !== 'Sus')
+    return returnOdds(board.scorer, id, rosWeeks, tag !== 'Sus')
   }
 
   return (
@@ -178,10 +179,9 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
             type="button"
             onClick={() => setHelp(!help)}
             aria-expanded={help}
-            aria-label="How the rankings work"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-[13px] font-semibold text-muted ring-1 ring-line hover:text-ink"
+            className="rounded-full px-3 py-1 text-[12px] font-semibold tracking-normal text-muted ring-1 ring-line hover:text-ink"
           >
-            ?
+            What's Value?
           </button>
         </h2>
         <ProjectionToggle mode={mode} onChange={onMode} blend={board.blend} />
@@ -328,7 +328,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
           ownerOf={ownerOf}
           meRosterId={meRosterId}
           perGame={win === 'game'}
-          backWeek={backWeek}
+          backOf={backOf}
           onOpen={setCard}
         />
       ) : (
@@ -343,7 +343,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
           ownerOf={ownerOf}
           meRosterId={meRosterId}
           currentWeek={currentWeek}
-          backWeek={backWeek}
+          backOf={backOf}
           onOpen={setCard}
         />
       )}
@@ -355,7 +355,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
   )
 }
 
-/** What's behind the "?": the idea, each position's starters and replacement, and what the numbers mean. */
+/** What's behind "What's Value?": the idea, each position's starters and replacement, and what the numbers mean. */
 function Help({ rankings, unit }: { rankings: PlayerRankings; unit: string }) {
   const { teams, positions } = rankings
   return (
@@ -432,7 +432,7 @@ const GRID =
   'grid items-center gap-x-3 grid-cols-[1.5rem_minmax(0,1fr)_5rem_3.25rem] lg:grid-cols-[2rem_minmax(0,1.5fr)_6.75rem_4.5rem_minmax(0,1fr)_3.5rem_3.5rem_3.5rem_8.5rem]'
 
 function RankList({
-  rows, all, top, win, math, board, players, ownerOf, meRosterId, currentWeek, backWeek, onOpen,
+  rows, all, top, win, math, board, players, ownerOf, meRosterId, currentWeek, backOf, onOpen,
 }: {
   rows: PlayerRank[]
   all: boolean
@@ -444,7 +444,7 @@ function RankList({
   ownerOf: Map<string, Team>
   meRosterId: number
   currentWeek: number
-  backWeek: (id: string) => number | null
+  backOf: (id: string) => ReturnOdds | null
   onOpen: (id: string) => void
 }) {
   // The first screenful shows at once; the rest is drawn in the background, so opening the tab doesn't freeze a phone.
@@ -497,7 +497,7 @@ function RankList({
         }
         const opp = opponentOf(board.projections.get(r.id), currentWeek)
         const season = board.actual.get(r.id)
-        const back = backWeek(r.id)
+        const back = backOf(r.id)
         const lv = board.scorer.live(r.id)
         return (
           <Fragment key={r.id}>
@@ -526,7 +526,12 @@ function RankList({
                       </span>
                     )}
                     {(!lv || lv.state === 'pre') && <PracticeNote player={p} />}
-                    {back && <span className="font-semibold text-warn"> · out, projected back Wk {back}</span>}
+                    {back && (
+                      <span className={`font-semibold ${back.likely ? 'text-warn' : 'text-down'}`}>
+                        {' '}
+                        · out, {back.likely ? `projected back Wk ${back.week}` : `${pct(back.plays)} to be back by Wk ${back.week}`}
+                      </span>
+                    )}
                     <span className="lg:hidden">
                       {' '}
                       · {team ? (me ? <span className="text-teal">You</span> : team.name) : <span className="text-up">Free agent</span>}
@@ -570,7 +575,7 @@ function RankList({
 }
 
 function TierBoard({
-  rows, positions, teams, players, ownerOf, meRosterId, perGame, backWeek, onOpen,
+  rows, positions, teams, players, ownerOf, meRosterId, perGame, backOf, onOpen,
 }: {
   rows: PlayerRank[]
   positions: PositionMath[]
@@ -579,10 +584,14 @@ function TierBoard({
   ownerOf: Map<string, Team>
   meRosterId: number
   perGame: boolean
-  backWeek: (id: string) => number | null
+  backOf: (id: string) => ReturnOdds | null
   onOpen: (id: string) => void
 }) {
-  const backs = rows.flatMap((r) => backWeek(r.id) ?? [])
+  const likelyBack = (id: string) => {
+    const back = backOf(id)
+    return back?.likely ? back.week : null
+  }
+  const backs = rows.flatMap((r) => likelyBack(r.id) ?? [])
   return (
     <div className="space-y-2.5">
       <div className={`grid items-start gap-3 ${positions.length > 1 ? 'sm:grid-cols-2 xl:grid-cols-4' : 'max-w-md'}`}>
@@ -618,13 +627,14 @@ function TierBoard({
                               title={team ? team.name : 'Free agent'}
                             >
                               <span className="tabular w-5 shrink-0 text-right text-[11px] text-faint">{r.posRank}</span>
+                              <PlayerAvatar id={r.id} pos={r.pos} size={22} />
                               <span className={`min-w-0 flex-1 break-words ${me ? 'font-semibold text-teal' : ''}`}>
                                 {shortName(p, r.id)}
                                 <InjuryTag player={p} />
                               </span>
-                              {backWeek(r.id) && (
-                                <span className="shrink-0 rounded bg-warn/15 px-1 text-[9.5px] font-bold text-warn" title={`Out now; projected back Week ${backWeek(r.id)}`}>
-                                  WK {backWeek(r.id)}
+                              {likelyBack(r.id) && (
+                                <span className="shrink-0 rounded bg-warn/15 px-1 text-[9.5px] font-bold text-warn" title={`Out now; projected back Week ${likelyBack(r.id)}`}>
+                                  WK {likelyBack(r.id)}
                                 </span>
                               )}
                               {!team && <span className="shrink-0 rounded bg-up/15 px-1 text-[9.5px] font-bold text-up">FA</span>}

@@ -92,17 +92,28 @@ export const chanceToPlay = (scorer: Pick<Scorer, 'proj' | 'ifPlays' | 'availabi
   return full > 0 ? scorer.proj(id, week) / full : 1
 }
 
+export interface ReturnOdds {
+  week: number
+  /** Chance he plays that week. */
+  plays: number
+  /** More likely than not. */
+  likely: boolean
+}
+
 /**
- * The first of `weeks` a player who's out is more likely than not to play, or null. A hurt
- * player whose odds aren't measured (a kicker, a tag Sleeper doesn't have yet) gets no week.
+ * When a player who's out should be back: the first of `weeks` he's more likely than not to
+ * play, else the last one he has a game in, with his odds. Null for a hurt player whose odds
+ * aren't measured (a kicker, a tag Sleeper doesn't have yet), or with no game left.
  */
-export function returnWeek(scorer: Pick<Scorer, 'proj' | 'availability'>, id: string, weeks: number[], hurt: boolean): number | null {
-  return (
-    weeks.find((w) => {
-      const plays = scorer.availability?.(id, w).plays ?? 1
-      return scorer.proj(id, w) > 0 && plays >= 0.5 && !(hurt && plays === 1)
-    }) ?? null
-  )
+export function returnOdds(scorer: Pick<Scorer, 'proj' | 'availability'>, id: string, weeks: number[], hurt: boolean): ReturnOdds | null {
+  let last: ReturnOdds | null = null
+  for (const week of weeks) {
+    const plays = scorer.availability?.(id, week).plays ?? 1
+    if (scorer.proj(id, week) <= 0 || (hurt && plays === 1)) continue
+    last = { week, plays, likely: plays >= 0.5 }
+    if (last.likely) break
+  }
+  return last
 }
 
 export type Shade = 'High-end' | 'Mid' | 'Low-end'

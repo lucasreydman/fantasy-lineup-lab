@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  chanceToPlay, edgeReliability, leagueStarters, liveReliability, naturalTiers, rankPlayers, returnWeek, type RankInput,
+  chanceToPlay, edgeReliability, leagueStarters, liveReliability, naturalTiers, rankPlayers, returnOdds, type RankInput,
 } from './playerRanks'
 
 /** 40 RBs from 20 pts down, 40 WRs from 19.75 down, 20 QBs from 25 down, half a point apart. */
@@ -155,15 +155,15 @@ describe('a hurt player', () => {
     availability: (_: string, w: number) => ({ plays: odds[w], kept: 1 }),
   }
 
-  it('is back the first week he is more likely than not to play', () => {
-    expect(returnWeek(scorer, 'a', [15, 16, 17], true)).toBe(17)
-    expect(returnWeek(scorer, 'a', [15, 16], true)).toBeNull()
+  it('is back the first week he is more likely than not to play, else has his odds of the last one', () => {
+    expect(returnOdds(scorer, 'a', [15, 16, 17], true)).toMatchObject({ week: 17, likely: true })
+    expect(returnOdds(scorer, 'a', [15, 16], true)).toEqual({ week: 16, plays: 0.35, likely: false })
   })
 
   it('gets no week when his odds are not measured; a suspended player does', () => {
     const unknown = { ...scorer, availability: () => ({ plays: 1, kept: 1 }) }
-    expect(returnWeek(unknown, 'a', [15, 16], true)).toBeNull()
-    expect(returnWeek(unknown, 'a', [15, 16], false)).toBe(16)
+    expect(returnOdds(unknown, 'a', [15, 16], true)).toBeNull()
+    expect(returnOdds(unknown, 'a', [15, 16], false)).toMatchObject({ week: 16, likely: true })
   })
 
   it('plays at his odds: from the projection this week, from the return rates later', () => {
