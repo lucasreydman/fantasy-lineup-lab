@@ -141,6 +141,19 @@ describe('evaluateTeam', () => {
     expect(evaluateTeam(roster, plan({ incoming: ['star'] }), env({ view: ctx, decide: ctx })).autoDrops).toEqual(['cut'])
   })
 
+  it('never cuts a player these projections do not cover, unless he has no NFL team', () => {
+    // A linebacker the feed has no line for projects 0, below rb3.
+    const roster: Team = { ...team, active: [...team.active.slice(0, 5), 'lb'] }
+    pos.lb = 'LB'
+    const cuts = (over: Partial<EvalContext>) => {
+      const ctx = { ...view, unrated: (id: string) => id === 'lb', ...over }
+      return evaluateTeam(roster, plan({ incoming: ['star'] }), env({ view: ctx, decide: ctx })).autoDrops
+    }
+    expect(cuts({ unrated: undefined })).toEqual(['lb'])
+    expect(cuts({})).toEqual(['rb3'])
+    expect(cuts({ noTeam: (id) => id === 'lb' })).toEqual(['lb'])
+  })
+
   it('respects manual drops and keeps', () => {
     expect(evaluateTeam(team, plan({ incoming: ['star', 'wrX'], outgoing: ['wr2'], drops: ['wrX'] }), env()).autoDrops).toEqual([])
     const kept = evaluateTeam(team, plan({ incoming: ['star', 'wrX'], outgoing: ['wr2'], keeps: ['rb3'] }), env())

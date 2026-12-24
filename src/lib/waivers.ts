@@ -4,7 +4,8 @@ import { scoreStats } from './scoring'
 import type { EvalContext } from './trade'
 import type { Player } from './types'
 
-const OFFENSE = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF']
+/** The positions the week-by-week projection feed is asked for: a defender has no line in it. */
+export const OFFENSE = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF']
 
 let weekPool: { key: string; rows: Promise<{ player_id: string; stats: Record<string, number> }[]> } | null = null
 

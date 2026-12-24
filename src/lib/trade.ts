@@ -11,6 +11,8 @@ export interface EvalContext {
   positionsOf: (id: string) => string[]
   /** Not on an NFL team: he can't play, so he's the first cut. */
   noTeam?: (id: string) => boolean
+  /** These projections don't cover his position, so his 0 says nothing: never an automatic cut. */
+  unrated?: (id: string) => boolean
   /** The week in progress for this team: players whose games have kicked off are locked. */
   lock?: WeekLock | null
 }
@@ -130,7 +132,8 @@ function rawTotal(id: string, ctx: EvalContext): number {
 /**
  * Pick `count` players to take off the active roster: repeatedly the one whose loss
  * hurts the optimal lineups least over the context's weeks, tie-breaking on lowest
- * raw projection. A player with no NFL team goes before any of them.
+ * raw projection. A player with no NFL team goes before any of them; one these
+ * projections don't cover (`unrated`) isn't cut.
  */
 export function chooseDrops(
   roster: string[],
@@ -150,7 +153,7 @@ export function chooseDrops(
     let best: { id: string; loss: number; raw: number } | null = null
     const can = current.filter((id) => !protectedIds.has(id) && allowed(id))
     const jobless = stash ? [] : can.filter((id) => ctx.noTeam?.(id))
-    for (const id of jobless.length ? jobless : can) {
+    for (const id of jobless.length ? jobless : stash ? can : can.filter((x) => !ctx.unrated?.(x))) {
       const loss = base - value(current.filter((x) => x !== id), [...drops, id])
       const raw = rawTotal(id, ctx)
       if (!best || loss < best.loss - 1e-6 || (Math.abs(loss - best.loss) <= 1e-6 && raw < best.raw)) {
