@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { carryPairs, pairRows } from './sleeper'
+import type { MatchupRow } from './types'
 
 /** Sleeper, faked: `reply` decides what each URL answers. A fresh copy of the module per test, so nothing is remembered between them. */
 let asked: string[] = []
@@ -115,5 +117,14 @@ describe('defenders', () => {
     // The offense's copy is reused.
     expect(asked).toHaveLength(2)
     expect((await fetchWeekStats('2026', 16, true)).map((r) => r.player_id)).toEqual(['back', 'backer'])
+  })
+})
+
+describe('a two-week round', () => {
+  it('carries a two-week round into its second week, where Sleeper lists no pairings', () => {
+    const rows = (ids: (number | null)[]) => ids.map((matchup_id, i) => ({ roster_id: i + 1, matchup_id }) as MatchupRow)
+    expect(pairRows(carryPairs(rows([null, null, null]), rows([1, null, 1])))).toEqual([[1, 3]])
+    expect(pairRows(carryPairs(rows([2, 2, null]), rows([1, null, 1])))).toEqual([[1, 2]])
+    expect(pairRows(carryPairs(rows([null, null])))).toEqual([])
   })
 })

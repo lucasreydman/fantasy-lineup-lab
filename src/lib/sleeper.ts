@@ -404,6 +404,16 @@ export function pairRows(rows: { roster_id: number; matchup_id: number | null }[
   return [...byMatch.values()].filter((m) => m.length === 2).map((m) => [m[0], m[1]])
 }
 
+/**
+ * The second week of a two-week round, with the first week's pairings: Sleeper leaves
+ * `matchup_id` empty for everyone in it, though the same teams are still playing.
+ */
+export function carryPairs(rows: MatchupRow[], before: MatchupRow[] = []): MatchupRow[] {
+  if (rows.some((r) => r.matchup_id != null)) return rows
+  const ids = new Map(before.map((r) => [r.roster_id, r.matchup_id]))
+  return rows.map((r) => ({ ...r, matchup_id: ids.get(r.roster_id) ?? null }))
+}
+
 /** A week's head-to-head pairings as roster ids; empty when the league has none that week. */
 export async function getPairings(leagueId: string, week: number): Promise<[number, number][]> {
   return pairRows(await getMatchupRows(leagueId, week))

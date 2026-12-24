@@ -198,7 +198,7 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
             {pairings.map((p) => {
               const on = !!selected && pairKey(p) === pairKey(selected)
               const mine = p.includes(meRosterId)
-              const pts = (id: number) => rows.find((r) => r.roster_id === id)?.points ?? 0
+              const pts = (id: number) => (rows.find((r) => r.roster_id === id)?.points ?? 0) + (live.earlier.get(id) ?? 0)
               const lead = pts(p[0]) === pts(p[1]) ? null : pts(p[0]) > pts(p[1]) ? p[0] : p[1]
               return (
                 <button

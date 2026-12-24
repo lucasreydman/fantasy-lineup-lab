@@ -4,7 +4,7 @@ import { DEMO_ID } from './demo'
 import type { LiveWeek } from './live'
 import { clocksFrom, getGameClocks, inGameFactor, type GameClock } from './liveMatchup'
 import { playoffRounds } from './power'
-import { getBrackets, getMatchupRows, getPlayerNews } from './sleeper'
+import { carryPairs, getBrackets, getMatchupRows, getPlayerNews } from './sleeper'
 import type { League, MatchupRow } from './types'
 
 const MINUTE = 60_000
@@ -81,7 +81,7 @@ export function useLiveWeek(
     ]).then(
       ([r, g, b, prev]) => {
         if (!live) return
-        setGot({ week, rows: r })
+        setGot({ week, rows: carryPairs(r, prev[prev.length - 1]) })
         if (g) setGames(g)
         if (b) setBrackets(b)
         const sum = new Map<number, number>()
