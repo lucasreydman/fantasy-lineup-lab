@@ -280,7 +280,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
     const comingBack = (baseline?.returns ?? []).filter((r) => liveWeeks.includes(r.week))
     // Not worth the cut his return would take, at his odds the first week he may play.
     const staying = team.reserve.flatMap((id) => {
-      if (!baseline || baseline.autoActivations.includes(id) || baseline.returns.some((r) => r.id === id)) return []
+      if (!baseline || baseline.autoActivations.includes(id) || baseline.anyway.drops.includes(id) || baseline.returns.some((r) => r.id === id)) return []
       const w = liveWeeks.find((x) => x > currentWeek && points(id, x) > 0)
       return w ? [{ id, week: w }] : []
     })
@@ -879,7 +879,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
             {mine.anyway && (mine.anyway.activations.length > 0 || mine.anyway.drops.length > 0) && (
               <div className="space-y-0.5 border-b border-line/60 px-4 py-2.5 text-[11.5px] text-muted">
                 <span className="block font-semibold text-ink">First, with or without a pickup:</span>
-                {mine.anyway.activations.length > 0 && <span className="block">Sleeper blocks adds while anyone on IR no longer qualifies for it.</span>}
+                {(mine.anyway.activations.length > 0 || mine.anyway.drops.some((id) => team.reserve.includes(id))) && <span className="block">Sleeper blocks adds while anyone on IR no longer qualifies for it.</span>}
                 {mine.anyway.activations.map((id) => (
                   <span key={id} className="block">
                     Activate <Who id={id} players={players} /> from IR
@@ -893,6 +893,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
                 {mine.anyway.drops.map((id) => (
                   <span key={id} className="block">
                     Drop <Who id={id} players={players} tone="text-down" />
+                    {team.reserve.includes(id) && ' from IR'}
                   </span>
                 ))}
               </div>

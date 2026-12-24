@@ -246,7 +246,7 @@ function settle(team: Team, plan: TeamPlan, env: TeamEnv): Settled {
 
   // Healthy players sitting on IR come off it now (Sleeper won't allow moves until they do),
   // before anything else, so the slot they leave can take someone who's out.
-  const autoActivations = reserve.filter((id) => !env.irEligible(id) && !plan.declined.includes(id) && back(id, decide.weeks[0]))
+  let autoActivations = reserve.filter((id) => !env.irEligible(id) && !plan.declined.includes(id) && back(id, decide.weeks[0]))
   reserve = reserve.filter((id) => !autoActivations.includes(id))
 
   const irRoom = Math.max(0, env.irSlots - reserve.length)
@@ -271,9 +271,11 @@ function settle(team: Team, plan: TeamPlan, env: TeamEnv): Settled {
   active = active.filter((id) => !autoIr.includes(id))
   over -= autoIr.length
 
-  const staying = new Set([...plan.incoming, ...plan.adds, ...plan.activations, ...plan.keeps, ...autoActivations])
+  // A player who only comes off IR because he has to can be the cut himself: then he's dropped, not activated.
+  const staying = new Set([...plan.incoming, ...plan.adds, ...plan.activations, ...plan.keeps])
   const autoDrops = over > 0 ? chooseDrops(active, over, staying, decide) : []
   active = active.filter((id) => !autoDrops.includes(id))
+  autoActivations = autoActivations.filter((id) => !autoDrops.includes(id))
 
   // Under the limit: fill each spot with the best ROS add, re-ranking after each pick
   // so the second pickup accounts for the first (no two backup TEs).

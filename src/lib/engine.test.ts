@@ -235,6 +235,15 @@ describe('IR returns', () => {
     expect(pick.ev.drops).toEqual(['wr3', 'wr2'])
   })
 
+  it('a healthy player on IR who is the least use to the team is dropped, not activated over someone better', () => {
+    const weak: PointsFn = (id) => (id === 'fine' ? 1 : pts[id] ?? 0)
+    const ctx = { ...view, points: weak }
+    const ev = evaluateTeam({ ...team, reserve: ['fine'] }, emptyPlan(), env({ view: ctx, decide: ctx }))
+    expect(ev.anyway).toEqual({ activations: [], toIr: [], drops: ['fine'] })
+    expect(ev.rosterAfter).toEqual(team.active)
+    expect(ev.irAfter).toEqual([])
+  })
+
   it('keeping a player on IR skips his return', () => {
     const ev = evaluateTeam(team, { ...emptyPlan(), declined: ['rice'] }, env())
     expect(ev.returns).toEqual([])
