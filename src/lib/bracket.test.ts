@@ -181,6 +181,9 @@ describe('live scoring', () => {
       ['BUF', { state: 'in' as const, remaining: 0.5, label: 'Q2', kickoff: 0 }],
       ['DAL', { state: 'pre' as const, remaining: 1, label: 'Sun', kickoff: 0 }],
     ])
+    // A defense has its shutout points at kickoff: on pace for its projection, not the two added up.
+    const def = (left: number) => liveLine('KC', 10, 7, 'KC', new Map([['KC', { state: 'in' as const, remaining: left, label: '', kickoff: 0 }]]), false, 1, 'DEF')
+    expect([1, 0.5, 0].map((left) => def(left).live)).toEqual([7, 8.5, 10])
     const done = liveLine('a', 21, 15, 'KC', games, false)
     const half = liveLine('b', 8, 16, 'BUF', games, false)
     const pre = liveLine('c', 0, 12, 'DAL', games, false)

@@ -138,6 +138,7 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
         games,
         board.projections.get(id)?.[currentWeek] === null,
         live.factorOf(id),
+        posOf(id),
       )
     const build = (rosterId: number): Side => {
       const team = byId.get(rosterId)!

@@ -6,6 +6,7 @@ import type { LiveGame, LiveSnapshot } from '../../shared/live'
 import { gameLabel, type LiveWeek } from './live'
 import { optimizeLineup } from './lineup'
 import { phi, scoreSd } from './power'
+import { onPace } from './scoring'
 
 /** One NFL game as a matchup sees it. */
 export interface GameClock {
@@ -94,7 +95,7 @@ export interface LiveLine {
   actual: number
   /** Projection for the whole game. */
   proj: number
-  /** Scored so far plus the projection for what's left of the game. */
+  /** Where he finishes on pace (`onPace`): scored so far plus the projection for what's left of the game. */
   live: number
   remaining: number
   game: GameClock | null
@@ -113,12 +114,13 @@ export function liveLine(
   games: Map<string, GameClock>,
   byeWeek: boolean,
   factor = 1,
+  pos?: string,
 ): LiveLine {
   const game = team ? (games.get(team) ?? null) : null
   const bye = byeWeek || (!game && games.size > 0)
   const remaining = bye ? 0 : (game?.remaining ?? 1)
   const f = game?.state === 'in' ? factor : 1
-  return { id, actual, proj, live: actual + proj * remaining * f, remaining: remaining * f, game, bye, factor: f }
+  return { id, actual, proj, live: onPace(actual, proj, remaining * f, pos), remaining: remaining * f, game, bye, factor: f }
 }
 
 /** What the news says about a player mid-game: 0 if he's out for the rest of it, a share if he might come back, 1 if nothing. */
@@ -190,21 +192,6 @@ export function liveWinChance(a: LiveTotal, b: LiveTotal): number {
   const v = a.variance + b.variance
   if (v <= 1e-9) return a.live > b.live ? 1 : a.live < b.live ? 0 : 0.5
   return phi((a.live - b.live) / Math.sqrt(v))
-}
-
-/** A roster's starters this week as live lines, from Sleeper's matchup row. */
-export function rowLines(
-  row: { starters: string[] | null; players_points: Record<string, number> | null },
-  points: (id: string, week: number) => number,
-  teamOf: (id: string) => string | null | undefined,
-  isBye: (id: string) => boolean,
-  week: number,
-  games: Map<string, GameClock>,
-  factorOf: (id: string) => number = () => 1,
-): LiveLine[] {
-  return (row.starters ?? [])
-    .filter((id) => id && id !== '0')
-    .map((id) => liveLine(id, row.players_points?.[id] ?? 0, points(id, week), teamOf(id), games, isBye(id), factorOf(id)))
 }
 
 /**
