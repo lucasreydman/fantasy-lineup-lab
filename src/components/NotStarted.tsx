@@ -1,5 +1,5 @@
 import type { League, Player, Team } from '../lib/types'
-import { Card } from './MyTeam'
+import { Card } from './bits'
 import { shortName } from './PlayerRow'
 import { PlayerAvatar, PosText } from './ui'
 

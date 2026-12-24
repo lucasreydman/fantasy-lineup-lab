@@ -12,10 +12,11 @@ import { useLeagueBoard } from '../lib/useProjections'
 import { useLiveWeek } from '../lib/useLiveWeek'
 import type { LiveWeek } from '../lib/live'
 import { BoardSheet } from './BoardSheet'
-import { BEST_BALL_LOW } from './MyTeam'
+import { BEST_BALL_LOW } from './bits'
+import { Loader } from './Loader'
 import { nameWrap, shortName } from './PlayerRow'
 import { ProjectionToggle } from './ProjectionToggle'
-import { Dots, fmt1, glue, InjuryTag, PlayerAvatar, PosText, plainError, PracticeNote, SlotBadge, solid, Spinner, TeamAvatar } from './ui'
+import { Dots, fmt1, glue, InjuryTag, PlayerAvatar, PosText, plainError, PracticeNote, SlotBadge, solid, TeamAvatar } from './ui'
 
 interface Props {
   league: League
@@ -148,9 +149,13 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
     )
   if (!board || !rows)
     return (
-      <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-transparent">
-        <Spinner label="Loading the matchup…" />
-      </div>
+      <Loader
+        bones={6}
+        steps={[
+          { says: ['Getting both lineups…', "Checking who's still to play…"], done: !!rows },
+          { says: ['Projecting every starter…', 'Working out your chance of winning…'], done: !!board },
+        ]}
+      />
     )
 
   const myStatus = status ? describeStatus(status, nameOf, brackets ?? undefined) : null

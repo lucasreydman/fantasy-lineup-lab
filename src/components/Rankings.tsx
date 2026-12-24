@@ -9,15 +9,16 @@ import {
   finalPlaces, fromTables, hashSeed, playoffRounds, powerRankings, replacementLevels, scoreSd, toTables,
   type PowerInput, type PowerResult, type TeamPower,
 } from '../lib/power'
-import type { PowerJob } from '../lib/power.worker'
+import type { PowerJob, PowerNews } from '../lib/power.worker'
 import { makeScorer, weekLock, withLive } from '../lib/scoring'
 import { isChopped, playoffWeeks, roundRobin } from '../lib/season'
 import { getAbsences, missedOf } from '../lib/useProjections'
 import { getBrackets, getMatchupRows, getPairings, getWeekProjections, startsDefenders } from '../lib/sleeper'
 import type { BracketMatch, League, Player, Team } from '../lib/types'
 import { FinishedSeason, Outlook } from './Outlook'
+import { Loader } from './Loader'
 import { shortName } from './PlayerRow'
-import { Dots, fmt1, PlayerAvatar, plainError, PosText, signed, Spinner, TeamAvatar } from './ui'
+import { Dots, fmt1, PlayerAvatar, plainError, PosText, signed, TeamAvatar } from './ui'
 
 interface Props {
   league: League
@@ -44,7 +45,7 @@ const BUDGET_MS = 8000
 const FALLBACK_SIMS = 2000
 
 /** One run on a worker (passed to `hold` so it can be stopped), or on the page where workers fail. */
-function simulate(job: PowerJob, hold: (w: Worker) => void): Promise<PowerResult> {
+function simulate(job: PowerJob, hold: (w: Worker) => void, onShare: (share: number) => void): Promise<PowerResult> {
   return new Promise((resolve, reject) => {
     const here = () => {
       try {
@@ -56,9 +57,10 @@ function simulate(job: PowerJob, hold: (w: Worker) => void): Promise<PowerResult
     try {
       const worker = new Worker(new URL('../lib/power.worker.ts', import.meta.url), { type: 'module' })
       hold(worker)
-      worker.onmessage = (e: MessageEvent<PowerResult>) => {
+      worker.onmessage = (e: MessageEvent<PowerNews>) => {
+        if ('share' in e.data) return onShare(e.data.share)
         worker.terminate()
-        resolve(e.data)
+        resolve(e.data.result)
       }
       worker.onerror = () => {
         worker.terminate()
@@ -104,6 +106,8 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
   const [data, setData] = useState<Loaded | null>(null)
   /** The winners bracket, once the season is over and there's nothing left to simulate. */
   const [over, setOver] = useState<BracketMatch[] | null>(null)
+  /** How much of the first run is done; null while it's still loading. */
+  const [share, setShare] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [open, setOpen] = useState<number | null>(meRosterId)
@@ -245,7 +249,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
         const tables = toTables(input)
         const key = JSON.stringify([!!ctx, tables])
         if (key === ranOn.current) return
-        const result = await simulate({ tables, sims: SIMS, seed: hashSeed(league.league_id), budget: BUDGET_MS }, (w) => (worker = w))
+        const result = await simulate({ tables, sims: SIMS, seed: hashSeed(league.league_id), budget: BUDGET_MS }, (w) => (worker = w), (x) => live && !shown.current && setShare(x))
         if (!live) return
         ranOn.current = key
         shown.current = true
@@ -278,9 +282,18 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
     )
   if (!data)
     return (
-      <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-transparent">
-        <Spinner label="Playing out the rest of the season…" />
-      </div>
+      <Loader
+        bones={8}
+        steps={[
+          { says: ["Loading every team's roster and schedule…", 'Projecting every week left…'], done: share !== null },
+          {
+            says: chopped
+              ? ['Playing out the rest of the season…', 'Bringing hurt players back at the usual rate…', 'Ranking every team…']
+              : ['Playing out the rest of the season, thousands of times…', 'Bringing hurt players back at the usual rate…', 'Playing the playoffs…', 'Counting the titles…'],
+            done: share ?? 0,
+          },
+        ]}
+      />
     )
 
   const { result } = data

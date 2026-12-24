@@ -16,11 +16,15 @@ import {
 import type { League, Player, Team } from '../lib/types'
 import { availabilityOn, getAbsences } from '../lib/useProjections'
 import { Fold } from './Fold'
-import { Who } from './MyTeam'
+import { Who } from './bits'
+import { Loader } from './Loader'
 import { shortName } from './PlayerRow'
 import { TradeMarket } from './TradeMarket'
 import { TraderRankings } from './TraderRankings'
-import { Dots, fmt1, glue, PlayerAvatar, PosText, signed, solid, Spinner, TeamAvatar } from './ui'
+import { Dots, fmt1, glue, PlayerAvatar, PosText, signed, solid, TeamAvatar } from './ui'
+
+/** The feeds counted on the loading bar. */
+const FEEDS = 5
 
 interface Props {
   league: League
@@ -131,6 +135,8 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
   const [data, setData] = useState<Loaded | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
+  /** Downloads in so far: the list of trades, then each feed they're judged on. */
+  const [got, setGot] = useState(0)
   const [filter, setFilter] = useState<number | 'all'>('all')
   const [lensId, setLensId] = useState<LensId>('new')
   const [focus, setFocus] = useState<string | null>(null)
@@ -144,6 +150,8 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
 
   useEffect(() => {
     let live = true
+    const count = <T,>(p: Promise<T>) => p.then((x) => (live && !gradedOnce.current && setGot((n) => n + 1), x))
+    setGot(0)
     ;(async (): Promise<Loaded> => {
       const none = { trades: [], reversed: 0, faab: { rate: 0, claims: 0, spent: 0, estimated: false } }
       const [all, moves, claims, drops] = await Promise.all([
@@ -152,6 +160,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
         getWaiverClaims(league.league_id).catch(() => []),
         getRosterDrops(league.league_id).catch(() => []),
       ])
+      if (live && !gradedOnce.current) setGot(1)
       const { kept: raw, reversed } = splitReversed(all, moves)
       if (!raw.length) return { ...none, reversed: reversed.length }
       const ids = [...new Set([...raw, ...claims].flatMap((t) => Object.keys(t.adds ?? {})))]
@@ -159,14 +168,14 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
       const defenders = startsDefenders(league)
       const past = range(1, Math.min(currentWeek - 1, endWeek))
       const [projections, stats, field, rosterWeeks, teamsByWeek, kickoffs] = await Promise.all([
-        getProjectionsFor(ids, league.season),
-        getWeekStats(league.season, past, defenders),
+        count(getProjectionsFor(ids, league.season)),
+        count(getWeekStats(league.season, past, defenders)),
         // Every week, not just the ones ahead: this feed is what tells a bye from a week missed hurt.
-        getWeekProjections(league.season, season, defenders),
-        getRosterWeeks(league.league_id, past).catch(() => new Map<number, Map<number, Set<string>>>()),
+        count(getWeekProjections(league.season, season, defenders)),
+        count(getRosterWeeks(league.league_id, past).catch(() => new Map<number, Map<number, Set<string>>>())),
         getWeekTeams(league.season, season, defenders).catch(() => new Map<string, Record<number, string>>()),
         // Exact kickoffs for every week so far; without them the Sunday-kickoff rule stands in.
-        getKickoffs(league.season, range(1, Math.min(currentWeek, endWeek))).catch(() => null),
+        count(getKickoffs(league.season, range(1, Math.min(currentWeek, endWeek))).catch(() => null)),
       ])
       // The player-by-player feed has gaps when Sleeper is refusing calls; the weekly one has the same numbers.
       if (ids.some((id) => !projections.has(id) && !field.has(id))) throw new Error('some projections are missing')
@@ -310,9 +319,13 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
     )
   if (!data || !trades)
     return (
-      <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-transparent">
-        <Spinner label="Grading every trade…" />
-      </div>
+      <Loader
+        bones={4}
+        steps={[
+          { says: ['Finding every trade in your league…', 'Reading the waiver claims too…'], done: got > 0 },
+          { says: ["Loading what everyone was projected for, then and now…", 'Adding up what each player has scored since…', 'Checking who still has him…', 'Judging both sides of each trade…'], done: Math.max(0, got - 1) / FEEDS },
+        ]}
+      />
     )
   if (!trades.length)
     return (

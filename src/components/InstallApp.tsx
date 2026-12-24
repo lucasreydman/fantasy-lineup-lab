@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { useDialog } from '../lib/dialog'
+import { Overlay } from './Overlay'
 import { LogoMark } from './LogoMark'
 
 interface InstallPromptEvent extends Event {
@@ -134,22 +134,8 @@ const STEPS: Record<Platform, { label: string; steps: ReactNode[] }> = {
 export function InstallSheet({ onClose }: { onClose: () => void }) {
   const install = useInstall()
   const [tab, setTab] = useState<Platform>(install.platform)
-  const dialog = useDialog(onClose)
-
   return (
-    <div
-      ref={dialog}
-      tabIndex={-1}
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 outline-none backdrop-blur-sm sm:items-center sm:p-4"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="install-title"
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="pop-in safe-bottom max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-panel ring-1 ring-transparent sm:rounded-3xl"
-      >
+    <Overlay onClose={onClose} aria-labelledby="install-title" className="max-h-[92dvh] max-w-md touch-pan-y overflow-y-auto overscroll-contain">
         <div className="flex items-center gap-4 px-6 pt-6">
           <LogoMark size={56} />
           <div className="min-w-0">
@@ -210,7 +196,6 @@ export function InstallSheet({ onClose }: { onClose: () => void }) {
             Done
           </button>
         </div>
-      </div>
-    </div>
+    </Overlay>
   )
 }

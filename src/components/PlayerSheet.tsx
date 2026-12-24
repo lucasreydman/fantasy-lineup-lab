@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
+import { Overlay } from './Overlay'
 import { BLEND_LABEL, type BlendPart, type BlendResult } from '../lib/blend'
-import { useDialog } from '../lib/dialog'
 import { newsVsTag, type Flag, type FlagLevel } from '../lib/flags'
 import { opening } from '../lib/labWords'
 import { gameLabel } from '../lib/live'
@@ -9,7 +8,7 @@ import type { PlayerLive } from '../lib/scoring'
 import { getPlayerNews } from '../lib/sleeper'
 import type { NewsItem, Player } from '../lib/types'
 import type { RowAction } from './RowActions'
-import { Dots, fmt, InjuryTag, PlayerAvatar, PosText, signed, solid, Spinner } from './ui'
+import { Dots, fmt, InjuryTag, PlayerAvatar, PosText, signed, solid } from './ui'
 
 const FLAG_STYLE: Record<FlagLevel, string> = {
   danger: 'bg-down/12 text-down ring-down/30',
@@ -78,8 +77,6 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
   const [news, setNews] = useState<NewsItem[] | null>(null)
   const [newsError, setNewsError] = useState(false)
   const [open, setOpen] = useState<number | null>(null)
-  const dialog = useDialog(onClose)
-
   useEffect(() => {
     let live = true
     getPlayerNews(id).then(
@@ -95,28 +92,9 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
   const pos = player?.pos ?? ''
   const parts = blend ? (Object.entries(blend.contrib) as [BlendPart, number][]) : []
 
-  // Portaled, and React events stopped at the root: rows open this, and React
-  // bubbles through portals, so a tap here must never reach the row underneath.
-  return createPortal(
-    <div
-      ref={dialog}
-      tabIndex={-1}
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 outline-none backdrop-blur-[2px] sm:items-center sm:p-4"
-      onClick={(e) => {
-        e.stopPropagation()
-        onClose()
-      }}
-      onTouchStart={(e) => e.stopPropagation()}
-      onDragStart={(e) => e.stopPropagation()}
-      role="dialog"
-      aria-modal="true"
-      aria-label={name}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="sheet-in safe-bottom flex max-h-[90dvh] w-full max-w-lg flex-col rounded-t-3xl bg-panel ring-1 ring-transparent sm:rounded-3xl"
-      >
-        <div className="flex items-center gap-3 border-b border-line px-5 pt-5 pb-4">
+  return (
+    <Overlay onClose={onClose} aria-label={name} className="flex h-[86dvh] max-w-lg flex-col sm:h-[min(86dvh,46rem)]">
+        <div data-pull className="flex items-center gap-3 border-b border-line px-5 pt-5 pb-4">
           <PlayerAvatar id={id} pos={pos} size={52} />
           <div className="min-w-0 flex-1">
             <div className="text-[18px] leading-snug font-semibold break-words">
@@ -149,7 +127,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
           </button>
         </div>
 
-        <div tabIndex={0} className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4 focus-visible:-outline-offset-2">
+        <div tabIndex={0} className="min-h-0 flex-1 touch-pan-y space-y-5 overflow-y-auto overscroll-contain px-5 py-4 focus-visible:-outline-offset-2">
           {note && <div className="rounded-2xl bg-panel-2 px-3.5 py-2.5 text-[13px] leading-6">{note}</div>}
           {flags.length > 0 && (
             <Block title="Status">
@@ -192,7 +170,13 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
           )}
 
           <Block title="Latest news">
-            {!news && !newsError && <Spinner label="Loading news…" />}
+            {!news && !newsError && (
+              <div role="status" aria-label="Loading news" className="space-y-2 py-1">
+                {['70%', '95%', '88%'].map((width) => (
+                  <span key={width} className="bone block h-3" style={{ width }} />
+                ))}
+              </div>
+            )}
             {newsError && <p className="text-[13px] text-faint">Couldn't load news right now.</p>}
             {news?.length === 0 && <p className="text-[13px] text-faint">No recent news.</p>}
             <div className="space-y-4">
@@ -252,9 +236,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
             ))}
           </div>
         )}
-      </div>
-    </div>,
-    document.body,
+    </Overlay>
   )
 }
 

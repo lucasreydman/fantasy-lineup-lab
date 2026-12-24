@@ -5,10 +5,11 @@ import { playoffRounds } from '../lib/power'
 import { choppedWeek, finalWeek } from '../lib/season'
 import { carryPairs, getBrackets, getMatchupRows, getRenewal, pairRows } from '../lib/sleeper'
 import type { BracketMatch, League, MatchupRow, Player, Team } from '../lib/types'
-import { Card, Empty, WeekNav } from './MyTeam'
+import { Card, Empty, WeekNav } from './bits'
 import { FinishedSeason } from './Outlook'
+import { Loader } from './Loader'
 import { shortName } from './PlayerRow'
-import { Dots, fmt1, PlayerAvatar, PosText, SlotBadge, Spinner, TeamAvatar } from './ui'
+import { Dots, fmt1, PlayerAvatar, PosText, SlotBadge, TeamAvatar } from './ui'
 
 interface Props {
   league: League
@@ -108,9 +109,7 @@ function Ending({ league, teams, players, meRosterId, over, view, refresh }: Pro
             </button>
           </>
         ) : (
-          <div className="flex justify-center">
-            <Spinner label="Loading the final result…" />
-          </div>
+          <Loader bare steps={[{ says: ['Reading the bracket…', 'Finding the champion…'], done: false }]} />
         )}
       </div>
     )

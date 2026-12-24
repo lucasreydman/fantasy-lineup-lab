@@ -1,4 +1,4 @@
-import { DEMO_ID } from './demo'
+import { DEMO_ID } from './demoId'
 import { getLeagues } from './sleeper'
 import type { League, NflState } from './types'
 

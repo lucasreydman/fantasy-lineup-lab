@@ -17,9 +17,10 @@ import { opponentLabel } from './PlayerRow'
 import { PlayerSheet } from './PlayerSheet'
 import { ProjectionToggle } from './ProjectionToggle'
 import { TradeAlerts } from './TradeAlerts'
+import { Loader } from './Loader'
 import { FA, IR, TeamPanel, type MoveKey } from './TeamPanel'
 import { TradeBar } from './TradeBar'
-import { Dots, Spinner, TeamAvatar } from './ui'
+import { Dots, TeamAvatar } from './ui'
 
 export interface LabState {
   me: number
@@ -434,9 +435,10 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
           </button>
         </div>
       ) : missing > 0 ? (
-        <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-transparent">
-          <Spinner label="Loading projections…" />
-        </div>
+        <Loader
+          bones={5}
+          steps={[{ says: ['Reading both rosters…', "Projecting every player's week…", 'Setting both best lineups…'], done: 1 - missing / wanted.ids.length }]}
+        />
       ) : (
         <>
           <Impact
@@ -484,7 +486,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
         />
       )}
       {undo && (
-        <div className="pop-in fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+5rem)] sm:bottom-4 z-40 flex justify-center px-4" role="status">
+        <div className="pop-in fixed inset-x-0 bottom-[calc(var(--bar-h)+0.75rem)] sm:bottom-4 z-40 flex justify-center px-4" role="status">
           <div className="flex items-center gap-3 rounded-full bg-panel-3 py-2 pr-2 pl-4 text-[13px] shadow-2xl ring-1 ring-line">
             Everything reset
             <button

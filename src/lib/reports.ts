@@ -53,8 +53,18 @@ export function withReports(
 /** A copy this old says nothing about today (the offline fallback can be a day behind). */
 const TOO_OLD = 12 * 3_600_000
 
-const loadReports = () =>
-  getJson<InjurySnapshot>('/api/injuries').then((s) => (Date.now() - s.updatedAt < TOO_OLD ? s : null))
+let reports: { at: number; p: Promise<InjurySnapshot | null> } | null = null
+/** One download between everything that opens at once. */
+export function loadReports(): Promise<InjurySnapshot | null> {
+  if (reports && Date.now() - reports.at < 30_000) return reports.p
+  const p = getJson<InjurySnapshot>('/api/injuries').then((s) => (Date.now() - s.updatedAt < TOO_OLD ? s : null))
+  const mine = { at: Date.now(), p }
+  reports = mine
+  p.catch(() => {
+    if (reports === mine) reports = null
+  })
+  return p
+}
 
 /**
  * Everything known right now about who plays this week: Sleeper's current tags, then the
