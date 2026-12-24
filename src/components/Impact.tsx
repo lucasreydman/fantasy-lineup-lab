@@ -149,7 +149,7 @@ function BeforeMoves({ ev, players }: { ev: TeamEval; players: Map<string, Playe
   const { adds, activations, toIr, drops } = ev.beforeMoves
   const last = ev.weeks[ev.weeks.length - 1].week
   const moves = [
-    ...adds.map((id) => ({ id, what: 'add' })),
+    ...adds.map((id) => ({ id, what: 'added' })),
     ...activations.map((id) => ({ id, what: 'off IR' })),
     ...toIr.map((id) => ({ id, what: 'to IR' })),
     ...drops.map((id) => ({ id, what: 'cut' })),
@@ -161,7 +161,7 @@ function BeforeMoves({ ev, players }: { ev: TeamEval; players: Map<string, Playe
   return (
     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line/60 pt-2 text-[11.5px] text-muted">
       <span>{fmt1(ev.beforeTotal)} already counts:</span>
-      {moves.map((m) => (
+      {moves.slice(0, 6).map((m) => (
         <span key={`${m.what}-${m.id}`} className="flex items-center gap-1.5">
           <PlayerAvatar id={m.id} pos={players.get(m.id)?.pos ?? ''} size={18} />
           <span>
@@ -169,6 +169,8 @@ function BeforeMoves({ ev, players }: { ev: TeamEval; players: Map<string, Playe
           </span>
         </span>
       ))}
+      {/* A near-empty roster is refilled from the wire: the panel below has the full list. */}
+      {moves.length > 6 && <span>and {moves.length - 6} more</span>}
     </div>
   )
 }
