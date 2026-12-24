@@ -2,8 +2,10 @@
 // playoff game, on a bye, playing for a place after being knocked out, in the
 // consolation bracket, or done.
 
-import { playoffRounds } from './power'
-import type { BracketMatch, LeagueUser, Roster } from './types'
+import { finalPlaces, playoffRounds } from './power'
+import { choppedWeek, isChopped, LAST_NFL_WEEK } from './season'
+import { buildTeams } from './sleeper'
+import type { BracketMatch, League, LeagueUser, Roster, Team } from './types'
 
 export interface Brackets {
   winners: BracketMatch[]
@@ -220,6 +222,49 @@ export function stillAlive(rosterId: number, status: SeasonStatus, brackets: Bra
   return !titleGames(brackets.winners).some((m) => m.l === rosterId)
 }
 
+/** Where every team in a chopped league stands: one place below everyone who outlasted it. */
+export function choppedPlaces(teams: Team[]): Map<number, number> {
+  const out = (t: Team) => t.eliminated || Infinity
+  return new Map(teams.map((t) => [t.rosterId, 1 + teams.filter((x) => out(x) > out(t)).length]))
+}
+
+/** The league picker's word on a chopped team. */
+function choppedStatus(league: Pick<League, 'settings'>, teams: Team[], rosterId: number, over: boolean): MyLeagueStatus['text'] {
+  const week = choppedWeek(league, teams.find((t) => t.rosterId === rosterId)!)
+  const of = `${ordinal(choppedPlaces(teams).get(rosterId)!)} of ${teams.length}`
+  if (week) return { pill: 'Chopped', tone: 'down', detail: `Out in Week ${week}, ${of}` }
+  const left = teams.filter((t) => !t.eliminated).length
+  if (!over) return { pill: 'Still in', tone: 'up', detail: `${left} of ${teams.length} teams left` }
+  return left === 1 ? { pill: 'Champion', tone: 'warn', detail: 'Won the league' } : { pill: 'Season over', tone: 'muted', detail: of }
+}
+
+export interface SeasonResult {
+  /** Finishing places, as far as they were settled. Null while the final isn't posted, or with no playoffs to settle them. */
+  places: Map<number, number> | null
+  champion: number | null
+  /** How it ended for one team, in a few words. */
+  text: string
+}
+
+/** How a season ended: who won it, and what became of `rosterId`'s team. */
+export function seasonResult(rosterId: number, league: Pick<League, 'settings'>, teams: Team[], winners: BracketMatch[]): SeasonResult {
+  const places = isChopped(league) ? choppedPlaces(teams) : finalPlaces(winners)
+  const firsts = places ? [...places].filter(([, place]) => place === 1) : []
+  const place = places?.get(rosterId)
+  const of = (n: number) => `You finished ${ordinal(n)} of ${teams.length}`
+  const made = winners.some((m) => m.t1 === rosterId || m.t2 === rosterId)
+  const text = place
+    ? place === 1 && firsts.length === 1
+      ? 'You won the league'
+      : of(place)
+    : !winners.length
+      ? of(standingOrder(teams).indexOf(rosterId) + 1)
+      : made
+        ? 'You made the playoffs'
+        : 'You missed the playoffs'
+  return { places, champion: firsts.length === 1 ? firsts[0][0] : null, text }
+}
+
 /** Playoffs under way in `week`: started, and not past the last round. */
 export function inPlayoffs(settings: Record<string, unknown>, week: number): boolean {
   const round = roundOfWeek(settings, week)
@@ -230,7 +275,8 @@ export interface MyLeagueStatus {
   status: SeasonStatus
   /** Still in the hunt for the title. Null when the bracket couldn't be read. */
   alive: boolean | null
-  record: { wins: number; losses: number; ties: number }
+  /** Null in a chopped league, which has no games to win. */
+  record: { wins: number; losses: number; ties: number } | null
   /** Place in the standings by record, then points for. */
   rank: number
   teams: number
@@ -243,9 +289,11 @@ export interface MyLeagueStatus {
  * has no team there.
  */
 export async function myLeagueStatus(
-  league: { league_id: string; settings: Record<string, unknown> },
+  league: Pick<League, 'league_id' | 'settings'>,
   userId: string,
   week: number,
+  /** The league has played its last game, whatever week the NFL is in. */
+  over: boolean,
   api: {
     getRosters: (id: string) => Promise<Roster[]>
     getLeagueUsers: (id: string) => Promise<LeagueUser[]>
@@ -255,9 +303,17 @@ export async function myLeagueStatus(
   const [rosters, users] = await Promise.all([api.getRosters(league.league_id), api.getLeagueUsers(league.league_id)])
   const mine = rosters.find((r) => r.owner_id === userId || (r.co_owners ?? []).includes(userId))
   if (!mine) return null
-  const round = roundOfWeek(league.settings, week)
+  if (isChopped(league)) {
+    const teams = buildTeams(rosters, users)
+    const text = choppedStatus(league, teams, mine.roster_id, over)
+    const place = choppedPlaces(teams).get(mine.roster_id)!
+    const alive = !over && !mine.settings?.eliminated
+    return { status: { kind: 'regular' }, alive, record: null, rank: place, teams: teams.length, text }
+  }
+  const at = over ? LAST_NFL_WEEK + 1 : week
+  const round = roundOfWeek(league.settings, at)
   const brackets = round > 0 ? await api.getBrackets(league.league_id).catch(() => null) : null
-  const status: SeasonStatus = brackets ? seasonStatus(mine.roster_id, brackets, league.settings, week) : { kind: 'regular' }
+  const status: SeasonStatus = brackets ? seasonStatus(mine.roster_id, brackets, league.settings, at) : { kind: 'regular' }
   const userOf = new Map(users.map((u) => [u.user_id, u]))
   const nameOf = (rosterId: number) => {
     const r = rosters.find((x) => x.roster_id === rosterId)
@@ -269,7 +325,7 @@ export async function myLeagueStatus(
   const rank = 1 + rosters.filter((r) => winPts(r) > winPts(mine) || (winPts(r) === winPts(mine) && pf(r) > pf(mine))).length
   return {
     status,
-    alive: brackets ? stillAlive(mine.roster_id, status, brackets) : round > 0 ? null : true,
+    alive: over ? false : brackets ? stillAlive(mine.roster_id, status, brackets) : round > 0 ? null : true,
     record: { wins: mine.settings?.wins ?? 0, losses: mine.settings?.losses ?? 0, ties: mine.settings?.ties ?? 0 },
     rank,
     teams: rosters.length,

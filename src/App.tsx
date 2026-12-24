@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LogoMark } from './components/LogoMark'
 import { InstallButton, InstallSheet, useInstall } from './components/InstallApp'
 import { Lab, type LabState } from './components/Lab'
@@ -6,6 +6,7 @@ import { Matchup } from './components/Matchup'
 import { MyTeam } from './components/MyTeam'
 import { Players } from './components/Players'
 import { Rankings } from './components/Rankings'
+import { SeasonOver } from './components/SeasonOver'
 import { Setup } from './components/Setup'
 import { TradeHistory } from './components/TradeHistory'
 import { WhichTeam } from './components/WhichTeam'
@@ -17,6 +18,7 @@ import type { SharedPickups } from './lib/trade'
 import { buildTeams, getLeague, getLeagueUsers, getPlayers, getRosters, getState, leagueAvatar, scoringLabel, startsDefenders } from './lib/sleeper'
 import { withCurrentInjuries } from './lib/reports'
 import type { ProjectionMode } from './lib/scoring'
+import { choppedWeek, finalWeek, isChopped, seasonOver, weekFor } from './lib/season'
 import type { League, LeagueUser, NflState, Player, Team } from './lib/types'
 
 interface Loaded {
@@ -65,13 +67,6 @@ function readParams() {
     // 'blend' is the pre-rename value; old shared links keep working
     mode: (['lab', 'blend'].includes(q.get('proj') ?? '') ? 'lab' : q.get('proj') === 'sleeper' ? 'sleeper' : null) as ProjectionMode | null,
   }
-}
-
-function weekFor(state: NflState, season: string) {
-  if (season !== state.season) return 1
-  if (state.season_type === 'pre') return 1
-  if (state.season_type === 'post') return 18
-  return Math.min(18, Math.max(1, state.week || 1))
 }
 
 export default function App() {
@@ -166,7 +161,14 @@ export default function App() {
   // practice reports) every three, and the slow feeds (projections, sportsbook lines,
   // the NFL week itself) every five.
   const leagueId = loaded?.league.league_id ?? null
-  const liveSeason = loaded && state && loaded.league.season === state.season && state.season_type === 'regular' ? state.season : null
+  const chopped = !!loaded && isChopped(loaded.league)
+  // A chopped league's rankings and advice are about the teams still in it.
+  const stillIn = useMemo(() => (chopped ? loaded!.teams.filter((t) => !t.eliminated) : (loaded?.teams ?? [])), [chopped, loaded])
+  const over = !!loaded && !!state && (seasonOver(loaded.league, state) || (chopped && stillIn.length < 2))
+  const me = loaded?.teams.find((t) => t.rosterId === loaded.mine)
+  /** Your team was chopped: the league plays on without it. */
+  const out = !over && !!loaded && !!me && choppedWeek(loaded.league, me) !== null
+  const liveSeason = loaded && state && !over && loaded.league.season === state.season && state.season_type === 'regular' ? state.season : null
   const live = useLive(liveSeason, loaded?.currentWeek ?? 1, !!loaded && startsDefenders(loaded.league))
   const anyLive = live?.anyLive ?? false
   const [refresh, setRefresh] = useState(0)
@@ -257,7 +259,7 @@ export default function App() {
         (league) =>
           on &&
           setLoaded((cur) =>
-            cur && cur.league.league_id === league.league_id && JSON.stringify(cur.league.settings) !== JSON.stringify(league.settings) ? { ...cur, league } : cur,
+            cur && cur.league.league_id === league.league_id && (cur.league.status !== league.status || JSON.stringify(cur.league.settings) !== JSON.stringify(league.settings)) ? { ...cur, league } : cur,
           ),
         () => undefined,
       )
@@ -396,7 +398,8 @@ export default function App() {
               <div className="min-w-0 leading-tight">
                 <div className="break-words text-[13px] font-semibold">{loaded.league.name}</div>
                 <div className="break-words text-[11px] text-muted">
-                  {loaded.teams.length} teams · {scoringLabel(loaded.league.scoring_settings)} · Week {loaded.currentWeek}
+                  {chopped && !over ? `${stillIn.length} of ${loaded.teams.length} teams left` : `${loaded.teams.length} teams`} · {scoringLabel(loaded.league.scoring_settings)} ·{' '}
+                  {over ? `${loaded.league.season}, finished` : `Week ${loaded.currentWeek}`}
                   <LiveNote live={live} />
                 </div>
               </div>
@@ -452,12 +455,24 @@ export default function App() {
             </nav>
             {/* Views mount on first visit and then stay, so a trade in progress survives a look elsewhere. */}
             {/* The Players tab shows My team's pickups, so My team runs whenever either has been opened. */}
-            {(visited.has('team') || visited.has('players')) && (
+            {(over || out) && view !== 'history' && (
+              <SeasonOver
+                key={`over:${loaded.league.league_id}`}
+                league={loaded.league}
+                teams={loaded.teams}
+                players={loaded.players}
+                meRosterId={loaded.mine}
+                over={over}
+                view={view}
+                refresh={refresh}
+              />
+            )}
+            {!over && !out && (visited.has('team') || visited.has('players')) && (
               <div className={view === 'team' ? '' : 'hidden'}>
                 <MyTeam
                   key={loaded.league.league_id}
                   league={loaded.league}
-                  teams={loaded.teams}
+                  teams={stillIn}
                   players={loaded.players}
                   currentWeek={loaded.currentWeek}
                   meRosterId={loaded.mine}
@@ -478,7 +493,8 @@ export default function App() {
                   league={loaded.league}
                   teams={loaded.teams}
                   players={loaded.players}
-                  currentWeek={loaded.currentWeek}
+                  currentWeek={over ? finalWeek(loaded.league) : loaded.currentWeek}
+                  over={over}
                   meRosterId={loaded.mine}
                   mode={mode}
                   onMode={chooseMode}
@@ -488,12 +504,12 @@ export default function App() {
                 />
               </div>
             )}
-            {visited.has('trade') && (
+            {!over && !out && visited.has('trade') && (
               <div className={view === 'trade' ? '' : 'hidden'}>
                 <Lab
                   key={loaded.league.league_id}
                   league={loaded.league}
-                  teams={loaded.teams}
+                  teams={stillIn}
                   players={loaded.players}
                   currentWeek={loaded.currentWeek}
                   initial={loaded.initial}
@@ -505,12 +521,12 @@ export default function App() {
                 />
               </div>
             )}
-            {visited.has('players') && (
+            {!over && visited.has('players') && (
               <div className={view === 'players' ? '' : 'hidden'}>
                 <Players
                   key={loaded.league.league_id}
                   league={loaded.league}
-                  teams={loaded.teams}
+                  teams={stillIn}
                   players={loaded.players}
                   currentWeek={loaded.currentWeek}
                   meRosterId={loaded.mine}
@@ -522,12 +538,12 @@ export default function App() {
                 />
               </div>
             )}
-            {visited.has('power') && (
+            {!over && visited.has('power') && (
               <div className={view === 'power' ? '' : 'hidden'}>
                 <Rankings
                   key={loaded.league.league_id}
                   league={loaded.league}
-                  teams={loaded.teams}
+                  teams={stillIn}
                   players={loaded.players}
                   currentWeek={loaded.currentWeek}
                   meRosterId={loaded.mine}
@@ -555,14 +571,14 @@ export default function App() {
             )}
           </>
         ) : (
-          <Setup season={state.season} week={weekFor(state, state.season)} onPick={pick} onInstall={install.installed ? undefined : () => setShowInstall(true)} />
+          <Setup state={state} onPick={pick} onInstall={install.installed ? undefined : () => setShowInstall(true)} />
         )}
       </main>
 
       <footer className="safe-bottom mx-auto max-w-6xl px-4 pb-10 text-[11px] leading-relaxed text-faint">
-        Projections from Sleeper, or Lineup Lab's (sportsbook props, game lines, ESPN, matchup, health), scored with your league's exact scoring settings. Lineups are the optimal
+        {!over && <>Projections from Sleeper, or Lineup Lab's (sportsbook props, game lines, ESPN, matchup, health), scored with your league's exact scoring settings. Lineups are the optimal
         projected lineup for each week. The current week is live: a game in progress counts the points scored so far plus the projection for the time left, a finished game
-        counts what was actually scored, and a player whose game has kicked off is locked where his manager had him. Not affiliated with Sleeper.
+        counts what was actually scored, and a player whose game has kicked off is locked where his manager had him.</>} Not affiliated with Sleeper.
         {loaded && !install.installed && (
           <button type="button" onClick={() => setShowInstall(true)} className="mt-3 block text-[12px] font-semibold text-teal sm:hidden">
             Get the app

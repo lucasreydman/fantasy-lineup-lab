@@ -11,7 +11,7 @@ import {
 } from '../lib/power'
 import type { PowerJob } from '../lib/power.worker'
 import { makeScorer, weekLock, withLive } from '../lib/scoring'
-import { playoffWeeks } from '../lib/season'
+import { isChopped, playoffWeeks } from '../lib/season'
 import { getAbsences, missedOf } from '../lib/useProjections'
 import { getBrackets, getMatchupRows, getPairings, getWeekProjections, startsDefenders } from '../lib/sleeper'
 import type { BracketMatch, League, Player, Team } from '../lib/types'
@@ -122,6 +122,8 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
   const [tab, setTab] = useState<'power' | 'outlook'>('power')
 
   const playoffs = useMemo(() => playoffWeeks(league.settings), [league.settings])
+  // No games, no playoffs: only strength to rank.
+  const chopped = isChopped(league)
   // Sleeper posts a week's results (records, points for) a little before it moves on to the
   // next week. Once it has, the week is in the standings already and isn't played again here.
   const scored = Number(league.settings.last_scored_leg) || 0
@@ -132,7 +134,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
     if (!active) return
     let live = true
     let worker: Worker | null = null
-    const regular = weeks.filter((w) => w < playoffs.start)
+    const regular = chopped ? [] : weeks.filter((w) => w < playoffs.start)
     const round = roundOfWeek(league.settings, currentWeek)
     const load = (brackets: Brackets | null) =>
       Promise.all([
@@ -235,7 +237,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
           positionsOf,
           replacement: replacementLevels(weeks, freeAgents, available, posOf),
           schedule,
-          playoffStart: playoffs.start,
+          playoffStart: chopped ? 0 : playoffs.start,
           playoffTeams: Number(league.settings.playoff_teams) || 6,
           playoffRounds: playoffRounds(league.settings),
           medianGame: league.settings.league_average_match === 1,
@@ -267,7 +269,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
       live = false
       worker?.terminate()
     }
-  }, [league, teams, players, weeks, firstWeek, currentWeek, playoffs.start, playoffs.end, attempt, finals, haveLive, refresh, active])
+  }, [league, teams, players, weeks, firstWeek, currentWeek, chopped, playoffs.start, playoffs.end, attempt, finals, haveLive, refresh, active])
 
   if (over) return <FinishedSeason winners={over} teams={teams} meRosterId={meRosterId} />
   if (error)
@@ -343,7 +345,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
         )}
       </div>
 
-      <div className="flex max-w-full overflow-x-auto rounded-full bg-panel-2 p-1 ring-1 ring-line sm:inline-flex" role="tablist">
+      <div className={`max-w-full overflow-x-auto rounded-full bg-panel-2 p-1 ring-1 ring-line ${chopped ? 'hidden' : 'flex sm:inline-flex'}`} role="tablist">
         {(
           [
             ['power', 'Power rankings'],
@@ -408,8 +410,8 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
                       {isMe && <span className="shrink-0 rounded bg-teal/20 px-1.5 text-[10px] font-bold text-teal">YOU</span>}
                     </span>
                     <span className="block break-words text-[11.5px] text-muted">
-                      {team.record.wins}-{team.record.losses}
-                      {team.record.ties ? `-${team.record.ties}` : ''} · <span style={{ color: TIER_COLOR[t.tier] }}>{t.tier}</span>
+                      {!chopped && `${team.record.wins}-${team.record.losses}${team.record.ties ? `-${team.record.ties}` : ''} · `}
+                      <span style={{ color: TIER_COLOR[t.tier] }}>{t.tier}</span>
                     </span>
                   </span>
                 </span>
@@ -466,7 +468,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
             Title odds play out the rest of Sleeper's bracket, with results so far standing and this week's points already
             on the board counted. Eliminated teams are out of the title race, whatever their strength.
           </>
-        ) : (
+        ) : chopped ? null : (
           <>
             Playoff and title odds add the record so far, the remaining schedule
             {league.settings.league_average_match === 1 ? ', the weekly median game' : ''} and the bracket.

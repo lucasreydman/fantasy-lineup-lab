@@ -56,6 +56,8 @@ export interface League {
   season: string
   avatar: string | null
   total_rosters: number
+  /** Last season's league this one was renewed from. */
+  previous_league_id?: string | null
   /** pre_draft, drafting, in_season, post_season, complete */
   status?: string
   roster_positions: string[]
@@ -77,7 +79,7 @@ export interface Roster {
   starters: string[] | null
   reserve: string[] | null
   taxi: string[] | null
-  settings?: { wins?: number; losses?: number; ties?: number; fpts?: number; fpts_decimal?: number }
+  settings?: { wins?: number; losses?: number; ties?: number; fpts?: number; fpts_decimal?: number; eliminated?: number }
 }
 
 export interface LeagueUser {
@@ -92,6 +94,7 @@ export interface NflState {
   display_week: number
   season: string
   season_type: string
+  previous_season?: string
   /** First day of Week 1 (YYYY-MM-DD), a Wednesday. */
   season_start_date?: string
 }
@@ -120,6 +123,8 @@ export interface Team {
   starters?: string[]
   /** Standings so far (median games included when the league plays them). */
   record: { wins: number; losses: number; ties: number; pf: number }
+  /** Chopped leagues: the week this team went out. */
+  eliminated?: number
 }
 
 /** A transaction (trade, waiver claim, free-agent add) as Sleeper's feed reports it. */

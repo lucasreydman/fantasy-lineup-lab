@@ -1109,7 +1109,7 @@ function IrRow({ id, players, onOpen, children }: { id: string; players: Map<str
 }
 
 /** ‹ Week N › : step through the season; the label goes back to this week. */
-function WeekNav({ week, now, first, last, onWeek }: { week: number; now: number; first: number; last: number; onWeek: (w: number) => void }) {
+export function WeekNav({ week, now, first, last, onWeek }: { week: number; now: number; first: number; last: number; onWeek: (w: number) => void }) {
   const arrow = 'grid size-6 place-items-center rounded-full text-[14px] text-muted ring-1 ring-line transition hover:bg-panel-2 hover:text-ink disabled:opacity-30 disabled:hover:bg-transparent'
   return (
     <span className="inline-flex items-center gap-1.5 align-middle">
@@ -1131,7 +1131,7 @@ function WeekNav({ week, now, first, last, onWeek }: { week: number; now: number
   )
 }
 
-function Card({ title, aside, children }: { title: ReactNode; aside?: ReactNode; children: ReactNode }) {
+export function Card({ title, aside, children }: { title: ReactNode; aside?: ReactNode; children: ReactNode }) {
   return (
     <section className="overflow-hidden rounded-2xl bg-panel ring-1 ring-line">
       <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
@@ -1143,7 +1143,7 @@ function Card({ title, aside, children }: { title: ReactNode; aside?: ReactNode;
   )
 }
 
-const Empty = ({ children }: { children: ReactNode }) => <p className="px-4 py-5 text-[12.5px] text-muted">{children}</p>
+export const Empty = ({ children }: { children: ReactNode }) => <p className="px-4 py-5 text-[12.5px] text-muted">{children}</p>
 
 function LinkButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return (

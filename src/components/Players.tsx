@@ -182,7 +182,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
   const math = new Map(rankings.positions.map((m) => [m.pos, m]))
   const tradeLink = (id: string) => {
     const owner = ownerOf.get(id)
-    if (!owner || owner.rosterId === meRosterId || !tradesOpen(league, currentWeek)) return undefined
+    if (!owner || !myTeam || owner.rosterId === meRosterId || !tradesOpen(league, currentWeek)) return undefined
     return `?${new URLSearchParams({ league: league.league_id, view: 'trade', me: String(meRosterId), vs: String(owner.rosterId), recv: id, proj: mode })}`
   }
   // A player ruled out this week: the week he's likely to be back, or his odds of making the last one.

@@ -69,6 +69,12 @@ The live numbers are as fresh as Sleeper's (`src/lib/useLiveWeek.ts`, shared by 
 
 The live win chance was backtested on 2,503 real matchups (31 leagues, 2025 and 2026 Weeks 1–14) at five points from before kickoff to Monday night. A 75% favourite won 71–77% of the time at every point. Widening or narrowing the spread, and scaling projections by position, didn't help, so neither is done. (It was measured when the matchup still added a defense's points to its projection, and hasn't been re-run since that changed.)
 
+## When the season is over
+
+A league is finished once Sleeper marks it complete, once its last playoff week has passed, or once Sleeper moves on to the next NFL season (`seasonOver` in `src/lib/season.ts`). From then on nothing is projected (`src/components/SeasonOver.tsx`): every tab but Trade history opens on where your team finished and who won, My team shows your lineups week by week as played, Matchup the final week's results, and Power rankings the final places. The trade lab and player rankings say there are no games left. Before a new season kicks off, the league picker also lists last season's leagues that haven't been renewed.
+
+**Chopped leagues** (the lowest score each week is out) have no games or playoffs, so Power rankings rank strength alone. My team, Power rankings, Player rankings and the trade lab count only the teams still in. A team that's been chopped sees when it went out and its past lineups, and gets no lineup, waiver or trade advice.
+
 ## Player rankings
 
 Every player ranked on points over replacement, sized to the league (`src/lib/playerRanks.ts`):
@@ -95,7 +101,7 @@ Points per week is the average simulated score, so depth and durability count, n
 
 The **Standings & bracket** tab on the same page shows where that leaves the season: the projected final standings (projected record and points for, each team's chance of every finishing place, a bye and the playoffs) and the bracket those standings would produce, with the favourite advancing and each matchup's win chance from the two teams' simulated weekly scores.
 
-Once the final is decided there is nothing left to simulate: the tab shows the champion and the final places from Sleeper's bracket.
+Once the final is decided there is nothing left to simulate: the tab shows the champion and the final places from Sleeper's bracket (in a chopped league, from the order teams went out).
 
 ## Trade history
 

@@ -342,8 +342,13 @@ function LiveBracket({ result, teams, meRosterId }: { result: PowerResult; teams
 }
 
 /** The season once it's over: who won, and where everyone finished. */
-export function FinishedSeason({ winners, teams, meRosterId }: { winners: BracketMatch[]; teams: Team[]; meRosterId: number }) {
-  const places = finalPlaces(winners)
+export function FinishedSeason({ winners, teams, meRosterId, places = finalPlaces(winners) }: {
+  winners: BracketMatch[]
+  teams: Team[]
+  meRosterId: number
+  /** For a league that settles them without a bracket. */
+  places?: Map<number, number> | null
+}) {
   const inPlayoffs = new Set(winners.flatMap((m) => [m.t1, m.t2]))
   const order = standingOrder(teams)
   const byId = new Map(teams.map((t) => [t.rosterId, t]))
@@ -352,13 +357,13 @@ export function FinishedSeason({ winners, teams, meRosterId }: { winners: Bracke
   const sorted = places
     ? [...order].sort((a, b) => (places.get(a) ?? last) - (places.get(b) ?? last) || Number(inPlayoffs.has(b)) - Number(inPlayoffs.has(a)))
     : order
-  const champion = places ? byId.get(sorted[0]) : undefined
+  const champion = places && places.get(sorted[1]) !== 1 ? byId.get(sorted[0]) : undefined
   return (
     <div className="space-y-4">
       <div>
         <h2 className="text-xl font-bold tracking-tight">Season over</h2>
         <p className="mt-0.5 text-[12.5px] text-muted">
-          {places ? 'Final places from the playoffs.' : "Sleeper hasn't posted the final yet. These are the regular-season standings."}
+          {!winners.length ? 'Final standings.' : places ? 'Final places from the playoffs.' : "Sleeper hasn't posted the final yet. These are the regular-season standings."}
         </p>
       </div>
       {champion && (
@@ -384,13 +389,15 @@ export function FinishedSeason({ winners, teams, meRosterId }: { winners: Bracke
                   <span className="min-w-0 break-words text-[14px] font-semibold">{team.name}</span>
                   {me && <span className="shrink-0 rounded bg-teal/20 px-1.5 text-[10px] font-bold text-teal">YOU</span>}
                 </span>
-                {!inPlayoffs.has(id) && <span className="block text-[11.5px] text-muted">Missed the playoffs</span>}
+                {winners.length > 0 && !inPlayoffs.has(id) && <span className="block text-[11.5px] text-muted">Missed the playoffs</span>}
               </span>
               <span className="tabular shrink-0 text-right">
-                <span className="block text-[13px] font-semibold">
-                  {wins}-{losses}
-                  {ties ? `-${ties}` : ''}
-                </span>
+                {wins + losses + ties > 0 && (
+                  <span className="block text-[13px] font-semibold">
+                    {wins}-{losses}
+                    {ties ? `-${ties}` : ''}
+                  </span>
+                )}
                 <span className="block text-[11.5px] text-muted">{Math.round(pf).toLocaleString()} pts</span>
               </span>
             </li>

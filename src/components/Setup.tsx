@@ -1,15 +1,15 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useState, type FormEvent } from 'react'
 import { LogoMark } from './LogoMark'
 import { inPlayoffs, myLeagueStatus, TONE_CLASS, type MyLeagueStatus } from '../lib/bracket'
 import { getBrackets, getLeague, getLeagues, getLeagueUsers, getRosters, getUser, leagueAvatar, scoringLabel } from '../lib/sleeper'
 import { plainError, readEntry } from '../lib/links'
-import type { League } from '../lib/types'
+import { seasonOver, weekFor } from '../lib/season'
+import type { League, NflState } from '../lib/types'
 import { Spinner, TeamAvatar } from './ui'
 
 interface Props {
-  season: string
-  /** This week of the NFL season, to tell where each league's playoffs are. */
-  week: number
+  /** Where the NFL is, to tell which season to list and where each league's playoffs are. */
+  state: NflState
   onPick: (leagueId: string, userId: string | null) => void
   /** Shown when not already running as the installed app */
   onInstall?: () => void
@@ -22,7 +22,9 @@ const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ([
 /** Leagues with games played: the ones worth a record and a playoff status. */
 const STARTED = new Set(['in_season', 'post_season', 'complete'])
 
-export function Setup({ season, week, onPick, onInstall }: Props) {
+export function Setup({ state, onPick, onInstall }: Props) {
+  const { season } = state
+  const week = weekFor(state, season)
   const [entry, setEntry] = useState(() => {
     try {
       return localStorage.getItem(USER_KEY) ?? ''
@@ -52,7 +54,7 @@ export function Setup({ season, week, onPick, onInstall }: Props) {
       for (let l = queue.shift(); l && live; l = queue.shift()) {
         const id = l.league_id
         try {
-          const s = await myLeagueStatus(l, userId, week, { getRosters, getLeagueUsers, getBrackets })
+          const s = await myLeagueStatus(l, userId, week, seasonOver(l, state), { getRosters, getLeagueUsers, getBrackets })
           if (live) setStatuses((prev) => ({ ...prev, [id]: s }))
         } catch {
           // The row just goes without a status, and is never filtered out.
@@ -64,7 +66,7 @@ export function Setup({ season, week, onPick, onInstall }: Props) {
     return () => {
       live = false
     }
-  }, [leagues, userId, week])
+  }, [leagues, userId, week, state])
 
   const lookup = async (text: string) => {
     if (!text.trim()) return
@@ -81,6 +83,11 @@ export function Setup({ season, week, onPick, onInstall }: Props) {
       const name = found.user
       const u = await getUser(name)
       const ls = await getLeagues(u.user_id, season)
+      // Until the new season kicks off, last season's leagues that haven't been renewed yet are listed too.
+      if (state.previous_season && state.previous_season !== season && ['off', 'pre'].includes(state.season_type)) {
+        const renewed = new Set(ls.map((l) => l.previous_league_id))
+        ls.push(...(await getLeagues(u.user_id, state.previous_season)).filter((l) => !renewed.has(l.league_id)))
+      }
       if (u.user_id !== userId) setStatuses({})
       setUserId(u.user_id)
       setLeagues(ls)
@@ -174,7 +181,7 @@ export function Setup({ season, week, onPick, onInstall }: Props) {
       {leagues && !busy && (
         <div className="mt-6 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">{season} leagues</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">{leagues[0]?.season ?? season} leagues</div>
             {canFilter && (
               <div className="flex rounded-full bg-panel-2 p-1 ring-1 ring-line">
                 {[false, true].map((on) => (
@@ -204,9 +211,12 @@ export function Setup({ season, week, onPick, onInstall }: Props) {
               None of your teams are still in the title race.
             </p>
           )}
-          {shown.map((l) => (
+          {shown.map((l, i) => (
+            <Fragment key={l.league_id}>
+            {i > 0 && l.season !== shown[i - 1].season && (
+              <div className="pt-3 text-[11px] font-semibold uppercase tracking-wider text-muted">{l.season} leagues, not renewed yet</div>
+            )}
             <button
-              key={l.league_id}
               type="button"
               onClick={() => onPick(l.league_id, userId)}
               className="pop-in flex w-full items-center gap-3 rounded-xl bg-panel px-4 py-3 text-left ring-1 ring-line transition hover:bg-panel-2 hover:ring-teal"
@@ -222,6 +232,7 @@ export function Setup({ season, week, onPick, onInstall }: Props) {
               </div>
               <span className="text-muted">›</span>
             </button>
+            </Fragment>
           ))}
         </div>
       )}
@@ -254,14 +265,14 @@ export function Setup({ season, week, onPick, onInstall }: Props) {
 
 function StatusLine({ s }: { s: MyLeagueStatus | 'failed' | null | undefined }) {
   if (!s || s === 'failed') return null
-  const record = `${s.record.wins}-${s.record.losses}${s.record.ties ? `-${s.record.ties}` : ''}`
-  const regular = s.status.kind === 'regular'
+  const record = s.record && `${s.record.wins}-${s.record.losses}${s.record.ties ? `-${s.record.ties}` : ''}`
+  const regular = s.status.kind === 'regular' && !!record
   return (
     <div className="mt-1 flex min-w-0 items-center gap-1.5 text-[11.5px]">
       {!regular && <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-bold ${TONE_CLASS[s.text.tone]}`}>{s.text.pill}</span>}
       <span className="min-w-0 break-words text-muted">
         <span className="tabular">{record}</span>
-        {regular ? ` · ${ordinal(s.rank)} of ${s.teams}` : s.text.detail ? ` · ${s.text.detail}` : ''}
+        {regular ? ` · ${ordinal(s.rank)} of ${s.teams}` : s.text.detail ? `${record ? ' · ' : ''}${s.text.detail}` : ''}
       </span>
     </div>
   )

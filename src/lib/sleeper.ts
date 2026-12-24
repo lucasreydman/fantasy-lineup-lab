@@ -514,6 +514,7 @@ export function buildTeams(rosters: Roster[], users: LeagueUser[]): Team[] {
           ties: r.settings?.ties ?? 0,
           pf: (r.settings?.fpts ?? 0) + (r.settings?.fpts_decimal ?? 0) / 100,
         },
+        eliminated: r.settings?.eliminated,
       }
     })
     .sort((a, b) => a.rosterId - b.rosterId)

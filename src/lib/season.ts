@@ -1,3 +1,6 @@
+import { DEMO_ID } from './demo'
+import type { League, NflState, Team } from './types'
+
 /** The NFL regular season has 18 weeks; fantasy leagues finish inside it. */
 export const LAST_NFL_WEEK = 18
 
@@ -26,4 +29,40 @@ export function tradesOpen(league: { status?: string; settings: Record<string, u
   if (league.status === 'complete' || league.settings.disable_trades === 1) return false
   const deadline = Number(league.settings.trade_deadline)
   return !deadline || deadline >= 99 || week <= deadline
+}
+
+/** The NFL week as `season`'s leagues see it: 1 for a season that isn't on. */
+export function weekFor(state: NflState, season: string): number {
+  if (season !== state.season) return 1
+  if (state.season_type === 'pre') return 1
+  if (state.season_type === 'post') return LAST_NFL_WEEK
+  return Math.min(LAST_NFL_WEEK, Math.max(1, state.week || 1))
+}
+
+type SeasonOf = Pick<League, 'league_id' | 'season' | 'status' | 'settings'>
+
+/** Chopped (guillotine) leagues have no head-to-head games: each week's lowest score is out for good. */
+export const isChopped = (league: Pick<League, 'settings'>) => Number(league.settings.type) === 3
+
+/** The week a team was chopped, or null while it's still in (or the league isn't that kind). */
+export const choppedWeek = (league: Pick<League, 'settings'>, team: Team) => (isChopped(league) && team.eliminated) || null
+
+/**
+ * Has this league played its last game? Sleeper says so once the final is scored; an earlier
+ * season's league and one past its last playoff week are over whatever it says. The demo never is.
+ */
+export function seasonOver(league: SeasonOf, state: NflState): boolean {
+  if (league.league_id === DEMO_ID) return false
+  if (league.status === 'complete' || Number(league.season) < Number(state.season)) return true
+  if (league.season !== state.season) return false
+  if (state.season_type === 'post') return true
+  return state.season_type === 'regular' && Number(league.settings.playoff_week_start) > 0 && state.week > playoffWeeks(league.settings).end
+}
+
+/** The last week a finished league played: its final, or the last one Sleeper scored where there are no playoffs. */
+export function finalWeek(league: Pick<League, 'settings'>): number {
+  const { settings } = league
+  if (isChopped(league) && Number(settings.last_chopped_leg)) return Number(settings.last_chopped_leg)
+  const { end } = playoffWeeks(settings)
+  return Number(settings.playoff_week_start) > 0 ? end : Number(settings.last_scored_leg) || end
 }
