@@ -245,8 +245,11 @@ const soonest = (list: { by: number | null }[]) => Math.min(Infinity, ...list.ma
 const named = ({ step, swap, plan }: Move) =>
   [step?.in, step?.out, swap?.in, swap?.out, ...(swap?.shifts ?? []).map((m) => m.id), plan?.id, plan?.backup, ...(plan?.shifts ?? []).map((m) => m.id)].filter((id): id is string => !!id)
 
-/** All of it in one list, soonest kickoff first as far as each still finds what it needs done before it. */
-export function inOrder(steps: RosterStep[], swaps: Swap[], kickoff: (id: string) => number | null, plans: Plan[] = []): Move[] {
+/**
+ * All of it in one list, soonest kickoff first as far as each still finds what it needs done before it.
+ * `pickup`: a free agent every step has to make room for before a line can use him.
+ */
+export function inOrder(steps: RosterStep[], swaps: Swap[], kickoff: (id: string) => number | null, plans: Plan[] = [], pickup?: string): Move[] {
   const rest: Move[] = swaps.map((swap) => ({ swap, plan: plans.find((p) => p.id === swap.in), by: swap.by }))
   // Already starting: his line is only the check to come back for. Swaps that move anyone in it go first, in time for it.
   for (const plan of plans.filter((p) => !swaps.some((x) => x.in === p.id))) {
@@ -256,7 +259,7 @@ export function inOrder(steps: RosterStep[], swaps: Swap[], kickoff: (id: string
     const at = rest.findIndex((_, i) => soonest(rest.slice(i)) > plan.by)
     rest.splice(Math.max(at < 0 ? rest.length : at, rest.lastIndexOf(before[before.length - 1]) + 1), 0, line)
   }
-  const needs = (x: Move, s: RosterStep) => named(x).some((id) => id === s.in || id === s.out)
+  const needs = (x: Move, s: RosterStep) => named(x).some((id) => id === s.in || id === s.out || id === pickup)
   const timed = steps.map((step) => ({
     step,
     by: firstOf([step.in, step.out].map((id) => (id ? kickoff(id) : null)).concat(rest.filter((x) => needs(x, step)).map((x) => x.by))),
@@ -277,14 +280,14 @@ export interface Add {
   id: string
   drops: string[]
   toIr: string[]
-  /** Who he starts over this week, if anyone. */
+  /** Who he starts over this week, if anyone, when the list has no line that starts him. */
   over: string | null
   by: number | null
 }
 
 /**
  * How many lines go above the pickup: those that lock sooner, those about the players it cuts,
- * stashes or starts over, and any that make the room it or a later step needs.
+ * stashes or starts over, and any that make the room it or a later step needs. Lines that use him go below it.
  */
 export function addAt(list: Move[], add: Add, team: Team, limit: number, irSlots: number): number {
   const about = [...add.drops, ...add.toIr, ...(add.over ? [add.over] : [])]
@@ -308,6 +311,22 @@ export function addAt(list: Move[], add: Add, team: Team, limit: number, irSlots
   }
   const sooner = list.findIndex((_, i) => soonest(list.slice(i)) > due(add))
   let at = Math.max(sooner < 0 ? list.length : sooner, list.findLastIndex((m) => named(m).some((id) => about.includes(id))) + 1)
+  const uses = list.findIndex((m) => named(m).includes(add.id))
+  if (uses >= 0) at = Math.max(Math.min(at, uses), list.findLastIndex((m) => !!m.step && named(m).some((id) => about.includes(id))) + 1)
   while (at < list.length && !fits(at)) at++
   return at
+}
+
+/** The list with a pickup in it: made in time for the line that uses him, if one does. */
+export function inOrderWith(add: Add, steps: RosterStep[], swaps: Swap[], kickoff: (id: string) => number | null, plans: Plan[], team: Team, limit: number, irSlots: number): { moves: Move[]; addBy: number | null; addAt: number } {
+  const build = (pickup?: string) => {
+    const moves = inOrder(steps, swaps, kickoff, plans, pickup)
+    const uses = moves.filter((m) => named(m).includes(add.id))
+    const addBy = firstOf([add.by, ...uses.map((m) => m.by)])
+    const at = addAt(moves, { ...add, by: addBy }, team, limit, irSlots)
+    return { list: { moves, addBy, addAt: at }, early: moves.slice(0, at).some((m) => uses.includes(m)) }
+  }
+  const { list, early } = build()
+  // A line that starts him can lock before the steps that make his room: then those go first.
+  return early ? build(add.id).list : list
 }

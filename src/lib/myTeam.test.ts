@@ -157,6 +157,22 @@ describe('the pickup in the list', () => {
     expect(todo).toMatchObject({ add: { id: 'rb9', drops: ['rb29'] }, addBy: 1000 })
     expect(line.lock).toBe(1000)
   })
+
+  it('has his start as a line of its own, and nobody told to start a player he replaces', () => {
+    const { todo, line, lineup, shown } = run({ points: { rb1: 5, rb2: 8, rb3: 1, rb5: 15 }, active: ['rb1', 'rb2', 'rb3'], states: ['pre', 'pre'], slots: ['RB', 'BN', 'BN'] })
+    expect(todo).toMatchObject({ add: { id: 'rb5', drops: ['rb3'] }, addAt: 0, joined: true, moves: [{ swap: { slot: 'RB', in: 'rb5', out: 'rb1' } }] })
+    expect(todo.moves).toHaveLength(1)
+    // His points are on the pickup's line, not the swaps' total too.
+    expect(todo.gain).toBe(0)
+    expect(line).toMatchObject({ first: ['Add', { id: 'rb5' }, ',', 'drop', { id: 'rb3' }], count: 2, gain: todo.add!.net })
+    // The projection and the lineup below stay today's roster's.
+    expect([lineup.total, shown[0].playerId]).toEqual([8, 'rb2'])
+  })
+
+  it('says who he starts over where there is no lineup to set', () => {
+    const bye: Brackets = { winners: [match(1, 1, 3, 4), match(2, 2, 1, null, { p: 1, t2_from: { w: 1 } })], losers: [] }
+    expect(run({ points: { rb1: 5, rb2: 1, rb5: 15 }, active: ['rb1', 'rb2'], states: ['pre', 'pre'], brackets: bye }).todo).toMatchObject({ add: { id: 'rb5' }, joined: false, moves: [] })
+  })
 })
 
 describe('cuts a dynasty or keeper team makes for one game', () => {

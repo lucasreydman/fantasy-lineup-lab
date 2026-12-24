@@ -5,7 +5,7 @@ import { aliveTeams, onScore, seasonStatus, survivalWeights, type Brackets, type
 import { irEligible, irTags, lateInWidest, lineupAt, rosterLimit, type Lineup } from './lineup'
 import type { LiveWeek } from './live'
 import { roundExtra } from './liveMatchup'
-import { addAt, firstOf, inOrder, movesNow, readyRoster, rosterSteps, tossUp, withoutSpareIrCuts } from './moves'
+import { firstOf, inOrder, inOrderWith, movesNow, readyRoster, rosterSteps, tossUp, withoutSpareIrCuts } from './moves'
 import { kickoffPlans } from './plan'
 import { edgeReliability, rankPlayers } from './playerRanks'
 import { positionDepth, scoreSd } from './power'
@@ -275,10 +275,10 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
   const roster = next ? team.active : moved
   const set = team.starters ?? []
   const setIn = set.filter((id) => id !== '0' && (team.active.includes(id) || started(id)))
-  const startsFrom = (skip?: string[]) =>
+  const startsFrom = (skip?: string[], on = roster) =>
     noGame || bestBall || !setIn.length
       ? null
-      : kickoffPlans(set, roster, currentWeek, {
+      : kickoffPlans(set, on, currentWeek, {
           slots, points, positionsOf: leagueView.positionsOf, posOf: leagueView.posOf, lock, started, kickoff, full: (id) => board.scorer.ifPlays(id, currentWeek),
         }, skip)
   const free = startsFrom()
@@ -297,30 +297,43 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
   const adds = canAdd ? [...canAdd.drops, ...canAdd.toIr, ...canAdd.weeks.flatMap((x) => (x.week === currentWeek && x.over ? [x.over] : []))] : []
   const clash = free?.plans.filter((p) => [p.id, p.backup, ...p.shifts.map((m) => m.id)].some((id) => adds.includes(id))) ?? []
   const add = canAdd && clash.reduce((sum, p) => sum + p.gain, 0) < canAdd.net ? canAdd : null
-  const swaps = next ? null : add && clash.length ? startsFrom(adds) : free
+  const before = next ? null : add && clash.length ? startsFrom(adds) : free
+  // One who plays this week is on the roster when the swaps are worked out: his start is a line like any
+  // other, and nobody is told to start a player he then replaces.
+  const plays = add?.weeks[0]?.week === currentWeek
+  let joined = add && plays && !next ? startsFrom([], add.ev.rosterAfter) : null
+  // Plans that would leave him on the bench give way to him, as above.
+  if (joined && !joined.swaps.some((x) => x.in === add!.id) && !joined.plans.some((p) => p.backup === add!.id)) joined = startsFrom(adds, add!.ev.rosterAfter)
+  const swaps = joined ?? before
   const plans = swaps?.plans ?? []
   const steps = first ? rosterSteps(team, add ? first.moves : withoutSpareIrCuts(team, first.moves, env.irSlots), ctx.limit) : []
   const by = (id: string) => (next ? null : kickoff(id))
-  const moves = inOrder(steps, swaps?.swaps ?? [], by, plans)
-  const starts = add?.weeks[0]?.week === currentWeek
-  const over = add && starts ? add.weeks[0].over : null
-  const addBy = add && firstOf([...(starts ? [add.id] : []), ...(over ? [over] : []), ...add.drops, ...add.toIr].map(by))
+  const over = add && plays && !joined ? add.weeks[0].over : null
+  const list = add
+    ? inOrderWith(
+        { ...add, over, by: firstOf([...(plays ? [add.id] : []), ...(over ? [over] : []), ...add.drops, ...add.toIr].map(by)) },
+        steps, swaps?.swaps ?? [], by, plans, team, ctx.limit, env.irSlots,
+      )
+    : { moves: inOrder(steps, swaps?.swaps ?? [], by, plans), addBy: null, addAt: 0 }
   const todo = {
-    moves,
+    moves: list.moves,
     /** This week is final: the week the moves are for. */
     forWeek: liveWeeks.length ? next : null,
     // What has to wait for this week's games.
     after: after && (!noGame || liveWeeks.some((w) => w > currentWeek)) ? (pickups.length ? after.anyway : withoutSpareIrCuts(team, after.anyway, env.irSlots)) : null,
     add,
-    addBy,
-    addAt: add ? addAt(moves, { ...add, over, by: addBy }, team, ctx.limit, env.irSlots) : 0,
+    addBy: list.addBy,
+    addAt: list.addAt,
+    /** The swaps count on the pickup: who he starts over is in them, not on his own line. */
+    joined: !!joined,
     noLineup: !next && !noGame && !bestBall && !setIn.length,
-    // The swaps' own points. One made only for a plan is counted on the plan's line.
-    gain: (swaps?.swaps ?? []).reduce((sum, x) => sum + (plans.some((p) => p.sitsNow && p.id === x.in) ? 0 : x.gain), 0),
+    // The swaps' own points. One made only for a plan is counted on the plan's line, the pickup's own on his.
+    gain: (swaps?.swaps ?? []).reduce((sum, x) => sum + (x.in === add?.id || plans.some((p) => p.sitsNow && p.id === x.in) ? 0 : x.gain), 0),
   }
 
   // Where the best lineup goes on screen: late games in the flex, for free. Never a move in the list.
-  const { slots: placed, bench } = swaps?.lineup ?? lineup
+  // It's today's roster's, so without a pickup, or a plan that he does away with.
+  const { slots: placed, bench } = before && before.plans.every((p) => plans.some((q) => q.id === p.id)) ? before.lineup : lineup
   const shown = bestBall ? placed : lateInWidest(placed, { positionsOf: leagueView.positionsOf, kickoff, started })
 
   const cuts = pickups.flatMap((x) => x.drops)

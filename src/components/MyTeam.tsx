@@ -113,13 +113,14 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
     [board, week, everyone, league, players, currentWeek],
   )
   const chopped = chop?.teams.find((x) => x.side.team.rosterId === team.rosterId)?.chance ?? null
+  const field = chop?.teams.length ?? null
 
   const mine = useMemo(
     () =>
       board && leagueView
-        ? teamNow({ league, team, teams, players, currentWeek, rosWeeks, slots, bestBall, board, leagueView, pairings, week, brackets, status, seeds, noGame, live, chopped, field: chop?.teams.length })
+        ? teamNow({ league, team, teams, players, currentWeek, rosWeeks, slots, bestBall, board, leagueView, pairings, week, brackets, status, seeds, noGame, live, chopped, field })
         : null,
-    [board, leagueView, team, teams, players, currentWeek, rosWeeks, slots, league, pairings, week, brackets, status, seeds, noGame, live, bestBall, chopped, chop?.teams.length],
+    [board, leagueView, team, teams, players, currentWeek, rosWeeks, slots, league, pairings, week, brackets, status, seeds, noGame, live, bestBall, chopped, field],
   )
 
   // Once the week is final the page opens on the next one.
@@ -489,7 +490,7 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
         badge={x?.slot ?? plan!.slot}
         gain={
           <>
-            {x && !plan?.sitsNow && (
+            {x && !plan?.sitsNow && x.in !== todo.add?.id && (
               <span className={`tabular text-[14px] font-bold ${x.tossUp ? 'text-muted' : x.gain < 0 ? 'text-down' : 'text-up'}`}>
                 {gainOf(x.gain)}
                 {x.tossUp && <span className="text-[11px] font-medium"> toss-up</span>}
@@ -552,7 +553,7 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
             , drop <Who id={id} players={players} onOpen={setCard} />
           </span>
         ))}
-        {pick.weeks.length > 0 && (
+        {pick.weeks.length > 0 && !todo.joined && (
           <span className="block text-[11.5px] text-muted">
             Starts {pick.weeks.map((x) => `W${x.week}`).join(', ')}
             {over && (
@@ -631,7 +632,7 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
           title={todo.moves.length || todo.add || waiting.length ? 'Do this, in order' : todo.forWeek ? 'Next week' : 'This week'}
           aside={
             todo.gain > 0.005 && (
-              <span className={`tabular text-[13px] font-bold ${swapsLeft.every((x) => x.tossUp) ? 'text-muted' : 'text-up'}`}>{gainOf(todo.gain)} pts from lineup swaps</span>
+              <span className={`tabular text-[13px] font-bold ${swapsLeft.every((x) => x.tossUp || x.in === todo.add?.id) ? 'text-muted' : 'text-up'}`}>{gainOf(todo.gain)} pts from lineup swaps</span>
             )
           }
         >
@@ -772,6 +773,9 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
               <>
             {!todo.forWeek && todo.moves.some((m) => m.step?.in) && (
               <p className="border-b border-line/60 px-4 py-2 text-[11.5px] text-faint">With the IR moves above made.</p>
+            )}
+            {todo.joined && (
+              <p className="border-b border-line/60 px-4 py-2 text-[11.5px] text-faint">Without the pickup above. If you don't get him, start these.</p>
             )}
             {instead.length > 0 && (
               <p className="border-b border-line/60 px-4 py-2 text-[11.5px] text-faint">

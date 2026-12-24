@@ -42,6 +42,12 @@ describe('a league in one line', () => {
     expect(lineOf({ ...todo, moves: [{ by: null, step: step({ in: 'a' }) }], add }, true)).toMatchObject({ gain: 0, expected: false })
   })
 
+  it("counts the line that starts the pickup, and still gives the pickup's points", () => {
+    const start = { by: 200, swap: swap({ in: 'fa', tossUp: true }) }
+    expect(lineOf({ ...todo, moves: [start], add, addAt: 0 }, true)).toMatchObject({ first: ['Add', { id: 'fa' }, ',', 'move', { id: 'hurt' }, 'to IR', ',', 'drop', { id: 'cut' }], count: 2, gain: 3, expected: true, tossUp: false })
+    expect(lineOf({ ...todo, gain: 4, moves: [start, { by: 300, swap: swap() }], add, addAt: 0 }, true)).toMatchObject({ count: 3, gain: 4, expected: false })
+  })
+
   it('says a toss-up is one only when every swap is', () => {
     const close = { by: null, swap: swap({ tossUp: true }) }
     expect(lineOf({ ...todo, moves: [close] }, false).tossUp).toBe(true)

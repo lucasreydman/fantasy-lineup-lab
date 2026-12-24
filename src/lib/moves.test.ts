@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { lateInWidest, lineupAt, SLOT_ELIGIBILITY, slotAccepts, type LineupSlot, type WeekLock } from './lineup'
-import { addAt, inOrder, movesNow, readyRoster, rosterSteps, startSit, tossUp, withoutSpareIrCuts, type Add, type RosterStep, type Swap } from './moves'
+import { addAt, inOrder, inOrderWith, movesNow, readyRoster, rosterSteps, startSit, tossUp, withoutSpareIrCuts, type Add, type RosterStep, type Swap } from './moves'
 import { emptyPlan, evaluateTeam, type EvalContext, type TeamEnv } from './trade'
 import type { Player, Team } from './types'
 
@@ -98,7 +98,7 @@ function setup(t: Team, pts: Record<string, number>, over: { slots?: string[]; l
   const kickoff = (id: string) => over.kick?.[id] ?? null
   const { swaps, lineup } = startSit(t.starters ?? [], roster, 1, { ...ctx, posOf: pos, started, kickoff })
   const fresh = () => new PlainRoster(t, { slots, limit: ctx.limit, irSlots: env.irSlots, irOk, pos, started })
-  return { fresh, team: t, irSlots: env.irSlots, baseline, now, steps, roster, swaps, lineup, plain: fresh(), ctx, irOk, list: inOrder(steps, swaps, kickoff) }
+  return { fresh, kickoff, team: t, irSlots: env.irSlots, baseline, now, steps, roster, swaps, lineup, plain: fresh(), ctx, irOk, list: inOrder(steps, swaps, kickoff) }
 }
 /** Does every line in turn, a pickup where the list puts it. */
 const follow = (s: ReturnType<typeof setup>, add?: Add) => {
@@ -209,6 +209,8 @@ describe('the move list', () => {
     let activated = 0
     let held = 0
     let early = 0
+    let joined = 0
+    let reordered = 0
     const short: number[] = []
     for (let n = 0; n < 600; n++) {
       const all = ['QB', 'QB', 'RB', 'RB', 'RB', 'RB', 'WR', 'WR', 'WR', 'WR', 'WR', 'TE', 'TE', 'K', 'QB', 'RB', 'WR', 'TE'].map((p, i) => `${p.toLowerCase()}${i}`)
@@ -240,6 +242,29 @@ describe('the move list', () => {
       follow(s, add)
       expect(new Set(s.plain.active)).toEqual(new Set([...s.roster.filter((id) => !drops.includes(id)), 'te99']))
       if (addAt(s.list, add, s.team, s.ctx.limit, s.irSlots) < s.list.length) early++
+      // One who starts this week: the swaps are worked out with him on the roster, and he's added before the line that needs him.
+      if (!s.now.held) {
+        const kick = (id: string) => (id === 'rb98' ? 100 + (n % 3) : s.kickoff(id))
+        const ctx = { ...s.ctx, points: (id: string, w: number) => (id === 'rb98' ? 24 : s.ctx.points(id, w)) }
+        const roster = [...s.roster.filter((id) => !drops.includes(id)), 'rb98']
+        const { swaps, lineup } = startSit(starters, roster, 1, { ...ctx, posOf: pos, started: (id) => kicked.includes(id), kickoff: kick })
+        const him = { id: 'rb98', drops, toIr: [], over: null, by: null }
+        const list = inOrderWith(him, s.steps, swaps, kick, [], s.team, s.ctx.limit, s.irSlots)
+        const uses = list.moves.findIndex((m) => m.swap?.in === 'rb98')
+        const plain = s.fresh()
+        for (let i = 0; i <= list.moves.length; i++) {
+          if (i === list.addAt) plain.add(him)
+          const m = list.moves[i]
+          if (m?.step) plain.roster(m.step)
+          else if (m?.swap) plain.swap(m.swap)
+        }
+        expect(plain.starters.reduce((sum, id) => sum + (id ? ctx.points(id, 1) : 0), 0)).toBeCloseTo(lineup.total, 2)
+        if (uses >= 0) {
+          joined++
+          expect(list.addBy).toBeLessThanOrEqual(list.moves[uses].by!)
+          if (addAt(inOrder(s.steps, swaps, kick), { ...him, by: list.addBy }, s.team, s.ctx.limit, s.irSlots) > inOrder(s.steps, swaps, kick).findIndex((m) => m.swap?.in === 'rb98')) reordered++
+        }
+      }
       if (s.now.held) {
         held++
         // No single activation and cut still open to him beats it, over both weeks.
@@ -257,6 +282,8 @@ describe('the move list', () => {
     expect(held).toBeGreaterThan(50)
     expect(short).toEqual([])
     expect(early).toBeGreaterThan(100)
+    expect(joined).toBeGreaterThan(200)
+    expect(reordered).toBeGreaterThan(10)
     expect(moved).toBeGreaterThan(600)
     expect(activated).toBeGreaterThan(100)
   })

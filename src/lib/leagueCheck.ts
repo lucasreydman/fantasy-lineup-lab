@@ -77,11 +77,11 @@ export interface LeagueCheck {
 
 /** My team's list, cut down to a line. */
 export function lineOf(
-  todo: Omit<Todo, 'add'> & { add: Pick<NonNullable<Todo['add']>, 'id' | 'net' | 'drops' | 'toIr'> | null },
+  todo: Omit<Todo, 'add' | 'joined'> & { add: Pick<NonNullable<Todo['add']>, 'id' | 'net' | 'drops' | 'toIr'> | null },
   weighted: boolean,
 ): LeagueLine {
   const { moves, after, add, noLineup } = todo
-  const swaps = moves.flatMap((m) => (m.swap ? [m.swap] : []))
+  const swaps = moves.flatMap((m) => (m.swap && m.swap.in !== add?.id ? [m.swap] : []))
   const makeRoom = (out: string, ir: boolean): Words => [ir ? 'move' : 'drop', { id: out }, ...(ir ? ['to IR'] : [])]
   const then = (parts: Words[]): Words => parts.flatMap((p, i) => (i ? [',', ...p] : p))
   let first: Words | null = null
@@ -97,7 +97,8 @@ export function lineOf(
   else if (add) first = then([['Add', { id: add.id }], ...add.toIr.map((id) => makeRoom(id, true)), ...add.drops.map((id) => makeRoom(id, false))])
   else if (wait?.plan) first = ['Keep', { id: wait.plan.id }, 'in; if he\'s out,', { id: wait.plan.backup }]
   if (first && typeof first[0] === 'string') first[0] = first[0][0].toUpperCase() + first[0].slice(1)
-  const onlyAdd = !!add && !moves.length && !noLineup
+  // The lines that start the pickup are part of it.
+  const onlyAdd = !!add && moves.every((m) => add.id === (m.swap?.in ?? m.plan?.backup)) && !noLineup
   return {
     first,
     later: !!after && after.activations.length + after.toIr.length + after.drops.length > 0,
