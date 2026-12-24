@@ -5,7 +5,7 @@ import type { PlayerLive } from '../lib/scoring'
 import { moveTags, type TeamEval } from '../lib/trade'
 import type { Player, PlayerProjections, Team } from '../lib/types'
 import { useDropTarget } from '../lib/touchDrag'
-import { opponentLabel, PlayerRow, shortName, type RowTag } from './PlayerRow'
+import { Named, opponentLabel, PlayerRow, type RowTag } from './PlayerRow'
 import type { RowAction } from './RowActions'
 import { Delta, fmt, SlotBadge, Spinner, TeamAvatar } from './ui'
 
@@ -197,7 +197,11 @@ export function TeamPanel(props: Props) {
                 )
               const replaced = replacements.get(s.playerId) ?? null
               return row(s.playerId, s.slot, tagFor(s.playerId), {
-                replaces: replaced ? { name: shortName(players.get(replaced), replaced), points: points(replaced, week) } : null,
+                note: replaced && (
+                  <>
+                    replaces <Named id={replaced} players={players} /> ({fmt(points(replaced, week))})
+                  </>
+                ),
               })
             })}
           </Section>
@@ -271,9 +275,17 @@ export function TeamPanel(props: Props) {
         <Section title="IR">
           {ev.irAfter.filter((id) => !backBy.has(id)).map((id) => {
             const ret = returnOf.get(id)
-            const note = ret
-              ? `back Wk ${ret.week}${ret.drop ? ` · cuts ${shortName(players.get(ret.drop), ret.drop)}` : ''}`
-              : undefined
+            const note = ret && (
+              <>
+                back Wk {ret.week}
+                {ret.drop && (
+                  <>
+                    {' '}
+                    · cuts <Named id={ret.drop} players={players} />
+                  </>
+                )}
+              </>
+            )
             if (ev.stashed.includes(id))
               return row(id, 'IR', 'stashed', {
                 draggable: false,
