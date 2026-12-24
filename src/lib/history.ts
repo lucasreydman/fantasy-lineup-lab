@@ -55,6 +55,11 @@ export interface HistoryCtx {
    * week. Without it, the Sunday-kickoff rule in `tradeWeek` stands in for everyone.
    */
   kickoff?: (id: string, week: number) => number | null
+  /**
+   * A week after the current one with today's injuries counted: the chance he plays, and his
+   * projection at those odds. Without it `projected` stands, as if everyone's healthy.
+   */
+  outlook?: (id: string, week: number) => { plays: number; points: number }
   /** Replacement level, points a week, at a position. */
   replacement: (pos: string) => number
   posOf: (id: string) => string
@@ -236,6 +241,12 @@ export function replacementByPosition(
   return (pos) => table.get(pos) ?? 0
 }
 
+/** Points above replacement a player still projects to in a week: his edge when he plays, at the chance he does. */
+export function stillToCome(id: string, week: number, ctx: Pick<HistoryCtx, 'projected' | 'outlook' | 'replacement' | 'posOf'>): number {
+  const { plays, points } = ctx.outlook?.(id, week) ?? { plays: 1, points: ctx.projected(id, week) ?? 0 }
+  return Math.max(0, points - plays * ctx.replacement(ctx.posOf(id)))
+}
+
 function gradePlayer(
   id: string,
   from: number,
@@ -304,7 +315,9 @@ function gradePlayer(
       return over
     }
     if (proj(w) <= 0 && expected.has(w)) missed++
-    const over = Math.max(0, proj(w) - repl)
+    // The odds he sits come off here and nowhere else: only a week he has missed, or is
+    // projected at nothing for, is injury luck.
+    const over = stillToCome(id, w, ctx)
     ahead += over
     return over
   })

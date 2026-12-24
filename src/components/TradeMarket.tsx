@@ -11,7 +11,7 @@ import { signed, TeamAvatar } from './ui'
 
 const COLUMNS = [
   { key: 'thenNet', label: 'Deal', sign: '=', hint: 'won at the table, on the day' },
-  { key: 'read', label: 'Read', sign: '+', hint: 'how the players did since, healthy' },
+  { key: 'read', label: 'Read', sign: '+', hint: 'how the players have done since' },
   { key: 'injury', label: 'Luck', sign: '+', hint: 'injuries after the deal' },
 ] as const
 
@@ -138,14 +138,14 @@ export function TradeMarket({
         <div>
           <dt className="inline font-semibold text-ink">Read. </dt>
           <dd className="inline">
-            How the players have done since, when healthy, against what they were dealt for. Buying cheap before a breakout shows
-            here. One good read can be fortune; several in a row isn't.
+            How the players have done since, and are projected to do, against what they were dealt for. Buying cheap before a
+            breakout shows here, and so do the odds that a hurt player sits in the weeks to come. One good read can be fortune; several in a row isn't.
           </dd>
         </div>
         <div>
           <dt className="inline font-semibold" style={{ color: 'var(--color-warn)' }}>Luck. </dt>
           <dd className="inline">
-            Injuries: games a traded player missed after the deal, at what he was dealt for. Minus for your own players, plus for
+            Injuries: games a traded player has missed since the deal or is projected at nothing for, at what he was dealt for. Minus for your own players, plus for
             the ones you sent away.
           </dd>
         </div>

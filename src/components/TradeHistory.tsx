@@ -1,18 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  fallbackFaabRate, faabRate, firstWeek, gradeTrade, KIND_LABEL, replacementByPosition, splitReversed, traderBoard, traderRankings,
+  fallbackFaabRate, faabRate, firstWeek, gradeTrade, KIND_LABEL, replacementByPosition, splitReversed, stillToCome,
+  traderBoard, traderRankings,
   type HistoryCtx, type TradeEval, type TradeKind, type TradeSide,
 } from '../lib/history'
 import { starterSlots } from '../lib/lineup'
 import { gameFor, getKickoffs, type LiveWeek } from '../lib/live'
 import { leagueStarters } from '../lib/playerRanks'
-import { scoreStats } from '../lib/scoring'
+import { makeScorer, scoreStats, withLive } from '../lib/scoring'
 import { playoffWeeks } from '../lib/season'
 import {
   getCommissionerMoves, getProjectionsFor, getRosterDrops, getRosterWeeks, getTrades, getWaiverClaims, getWeekProjections, getWeekStats,
   getWeekTeams, startsDefenders,
 } from '../lib/sleeper'
 import type { League, Player, Team } from '../lib/types'
+import { availabilityOn, getAbsences } from '../lib/useProjections'
 import { shortName } from './PlayerRow'
 import { TradeMarket } from './TradeMarket'
 import { TraderRankings } from './TraderRankings'
@@ -173,9 +175,27 @@ export function TradeHistory({ league, teams, players, currentWeek, seasonStart,
       const starters = new Map(
         leagueStarters({ teams: teams.length, slots, weeks: season, ids: [...field.keys()], points: fieldPoints, posOf }).map((m) => [m.pos, m.starters]),
       )
+      // The weeks after this one at the odds a hurt player is back, as everywhere else in the app.
+      const now = liveRef.current
+      const odds =
+        currentWeek < endWeek
+          ? availabilityOn(
+              withLive(
+                makeScorer(new Map([...field, ...projections]), scoring),
+                now?.week === currentWeek && now.season === league.season ? now : null,
+                players,
+                scoring,
+              ),
+              players,
+              currentWeek,
+              await getAbsences(league.season, currentWeek).catch(() => null),
+              now,
+            )
+          : null
       const ctx: HistoryCtx = {
         currentWeek,
         endWeek,
+        outlook: odds?.availability && ((id, w) => ({ plays: odds.availability!(id, w).plays, points: odds.proj(id, w) })),
         projected: (id, w) => {
           const wk = (projections.get(id) ?? field.get(id))?.[w]
           if (wk) return scoreStats(wk.stats, scoring)
@@ -216,7 +236,7 @@ export function TradeHistory({ league, teams, players, currentWeek, seasonStart,
               // Counted like a traded player: the weeks he was projected to beat replacement, for whatever he scored.
               const a = ctx.actual(id, w)
               if (a !== null && proj > repl && rosterWeeks.get(w)?.get(rosterId)?.has(id)) value += a - repl
-            } else if (holds.get(rosterId)?.has(id)) value += Math.max(0, proj - repl)
+            } else if (holds.get(rosterId)?.has(id)) value += stillToCome(id, w, ctx)
           }
           return { bid: c.settings?.waiver_bid ?? 0, weeksLeft: endWeek - from + 1, value }
         }),

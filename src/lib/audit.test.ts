@@ -162,6 +162,27 @@ describe('verdicts only where they can be backed', () => {
   })
 })
 
+describe('weeks still to come', () => {
+  // `a` is dealt at 18 (10 over replacement); Weeks 7 and 8 are left, 7 the one under way.
+  const healthy: HistoryCtx = { ...base, projected: (id) => (id === 'a' ? 18 : 8), actual: (id) => (id === 'a' ? 18 : 8) }
+  const hurt: HistoryCtx = { ...healthy, outlook: (id, w) => (id === 'a' && w === 8 ? { plays: 0.25, points: 0.25 * 18 } : { plays: 1, points: healthy.projected(id, w)! }) }
+
+  it('counts a hurt player at his chance of playing, not in full', () => {
+    expect(gradeTrade(trade({}), healthy).sides[0].gets[0]).toMatchObject({ banked: 40, ahead: 20 })
+    // 10 this week, then 10 over a streamer a quarter of the time.
+    expect(gradeTrade(trade({}), hurt).sides[0].gets[0]).toMatchObject({ banked: 40, ahead: 12.5, thenValue: 60 })
+  })
+
+  it("doesn't count those odds as luck too, and a week he's projected to miss still counts once", () => {
+    const e = gradeTrade(trade({}), hurt)
+    expect(e.sides[0]).toMatchObject({ nowNet: 52.5, injury: 0 })
+    expect(traderBoard([e]).find((b) => b.rosterId === 1)).toMatchObject({ nowNet: 52.5, thenNet: 60, injury: 0, read: -7.5 })
+    // Sleeper has him at nothing in Week 8: one missed game, nothing left for the odds to take.
+    const out: HistoryCtx = { ...healthy, projected: (id, w) => (id === 'a' ? (w === 8 ? 0 : 18) : 8), outlook: (id, w) => (id === 'a' && w === 8 ? { plays: 0.25, points: 0 } : { plays: 1, points: healthy.projected(id, w)! }) }
+    expect(gradeTrade(trade({}), out).sides[0]).toMatchObject({ nowNet: 50, injury: -10 })
+  })
+})
+
 describe('replacement level', () => {
   it('uses how many of a position the league really starts, not an even split of every flex', () => {
     const rates = Array.from({ length: 40 }, (_, i) => ({ pos: 'TE', rate: 40 - i }))
