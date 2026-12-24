@@ -243,7 +243,7 @@ export function InstallSheet({ onClose }: { onClose: () => void }) {
           {install.platform === 'desktop' && tab !== 'desktop' && (
             <div className="mb-5 flex items-center gap-4">
               <SiteCode size={112} />
-              <p className="min-w-0 flex-1 text-[14px] leading-relaxed">Point your phone's camera at this to open Lineup Lab there. Then:</p>
+              <p className="min-w-0 flex-1 text-[14px] leading-relaxed">Scan this with your phone's camera to open Lineup Lab there. Phones don't let a website install itself, so then:</p>
             </div>
           )}
           <InstallSteps platform={tab} />

@@ -227,6 +227,29 @@ details[open] > :not(summary) {
     }
   }
 }
+/* The two phones behind the first, fanned out as the page arrives. */
+.fan {
+  position: absolute;
+  top: 11%;
+  left: 50%;
+  width: 46%;
+  max-width: 262px;
+  translate: -50% 0;
+  transform: var(--fan);
+  animation: fan 900ms var(--ease-glide) 260ms backwards;
+}
+.fan-left {
+  --fan: translateX(-62%) rotate(-9deg);
+}
+.fan-right {
+  --fan: translateX(62%) rotate(9deg);
+}
+@keyframes fan {
+  from {
+    opacity: 0;
+    transform: none;
+  }
+}
 /* Stadium light behind the phone. */
 .glow {
   background: radial-gradient(closest-side, color-mix(in srgb, var(--color-brand) 34%, transparent), transparent);
