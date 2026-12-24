@@ -632,8 +632,8 @@ function story(
     .sort((a, b) => Math.abs(b.move) - Math.abs(a.move))[0]
   const why =
     mover && Math.abs(mover.move) >= 10
-      ? ` The big mover: ${playerName(mover.g.id)}, who went to ${nameOf(mover.to)} worth ${fmt1(mover.g.thenValue)} and is ${
-          mover.move > 0 ? 'now worth' : 'down to'
+      ? ` The big mover: ${playerName(mover.g.id)}, who went to ${nameOf(mover.to)} worth ${fmt1(mover.g.thenValue)} and ${over ? '' : 'is '}${
+          over ? 'ended up worth' : mover.move > 0 ? 'now worth' : 'down to'
         } ${fmt1(mover.g.nowValue)}.`
       : ''
   const now = trade.winnerNow
@@ -684,7 +684,7 @@ function story(
       return {
         headline: `${nameOf(now!)} got the better of ${others(now!)}`,
         detail: `${nameOf(now!)} had the edge the day it was made (+${fmt1(trade.marginThen)}) and ${
-          trade.marginNow > trade.marginThen * 1.25 ? 'has stretched it' : 'still has it'
+          trade.marginNow > trade.marginThen * 1.25 ? (over ? 'stretched it' : 'has stretched it') : over ? 'kept it' : 'still has it'
         } (+${fmt1(trade.marginNow)}). ${
           trade.notFleece === 'small'
             ? "It wasn't lopsided when it was made, so not a fleece."
@@ -696,7 +696,7 @@ function story(
     case 'flipped':
       return {
         headline: `${nameOf(now!)} has turned it around on ${nameOf(then!)}`,
-        detail: `${nameOf(then!)} had the better deal on the day (+${fmt1(trade.marginThen)}); ${nameOf(now!)} is ahead now (+${fmt1(trade.marginNow)}).${why}`,
+        detail: `${nameOf(then!)} had the better deal on the day (+${fmt1(trade.marginThen)}); ${nameOf(now!)} ${over ? 'finished ahead' : 'is ahead now'} (+${fmt1(trade.marginNow)}).${why}`,
       }
     case 'aged':
       return {
@@ -735,7 +735,8 @@ function TradeCard({
   rank: number | null
   metric: string
 }) {
-  const { headline, detail } = story(trade, nameOf, (id) => shortName(players.get(id), id), currentWeek > trade.weeks[trade.weeks.length - 1])
+  const over = currentWeek > trade.weeks[trade.weeks.length - 1]
+  const { headline, detail } = story(trade, nameOf, (id) => shortName(players.get(id), id), over)
   return (
     <article
       id={`trade-${trade.id}`}
@@ -788,7 +789,7 @@ function TradeCard({
 
       <div className="mt-3 flex gap-2">
         <Verdict label="On the day" winner={trade.winnerThen} margin={trade.marginThen} nameOf={nameOf} ungraded={!!trade.ungraded} />
-        <Verdict label="As it stands" winner={trade.winnerNow} margin={trade.marginNow} nameOf={nameOf} ungraded={!!trade.ungraded} />
+        <Verdict label={over ? 'How it finished' : 'As it stands'} winner={trade.winnerNow} margin={trade.marginNow} nameOf={nameOf} ungraded={!!trade.ungraded} />
       </div>
 
       <div className="mt-3 space-y-2">
@@ -798,6 +799,7 @@ function TradeCard({
             side={s}
             result={s.result}
             ungraded={!!trade.ungraded}
+            over={over}
             color={SIDE_COLOR[i % SIDE_COLOR.length]}
             players={players}
             team={byId.get(s.rosterId)}
@@ -812,18 +814,20 @@ function TradeCard({
 }
 
 const RESULT = {
-  won: { label: 'Winning', color: 'var(--color-up)' },
-  lost: { label: 'Losing', color: 'var(--color-down)' },
-  even: { label: 'Level', color: 'var(--color-muted)' },
+  won: { label: 'Winning', final: 'Won', color: 'var(--color-up)' },
+  lost: { label: 'Losing', final: 'Lost', color: 'var(--color-down)' },
+  even: { label: 'Level', final: 'Level', color: 'var(--color-muted)' },
 }
 
 function SideBlock({
-  side, result, ungraded, color, players, team, name,
+  side, result, ungraded, over, color, players, team, name,
 }: {
   side: TradeSide
   result: keyof typeof RESULT
   /** Part of the deal has no number, so this side's net is only its players. */
   ungraded: boolean
+  /** Every week is played. */
+  over: boolean
   color: string
   players: Map<string, Player>
   team: Team | undefined
@@ -857,7 +861,7 @@ function SideBlock({
         </span>
         <span className="shrink-0 text-right leading-tight">
           <span className="block text-[9.5px] font-bold uppercase tracking-wider" style={{ color: r.color }}>
-            {ungraded ? 'Players only' : r.label}
+            {ungraded ? 'Players only' : over ? r.final : r.label}
           </span>
           <span className="tabular block text-[15px] font-bold" style={{ color: result === 'even' ? 'var(--color-ink)' : r.color }}>
             {signed(side.nowNet, 1)}
