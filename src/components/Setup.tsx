@@ -236,7 +236,7 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
 
   return (
     <div className="mx-auto max-w-xl pt-6 sm:pt-14">
-      <h1 className="text-[52px] leading-[0.95] sm:text-[72px]">
+      <h1 className="text-[42px] leading-[1.02] sm:text-[60px]">
         Set your <span className="text-brand">best lineup.</span>
       </h1>
       <p className="mt-3 text-[15px] leading-relaxed text-muted">
@@ -397,7 +397,7 @@ function WeekLines({ line, last, week, players }: { line: LeagueLine | 'failed' 
 function ScoreLine({ s, old }: { s: LeagueScore; old: boolean }) {
   const to = ([us, them]: [number, number]) => `${fmt1(us)} to ${fmt1(them)}`
   const result = s.win > 0.5 ? 'Won' : s.win < 0.5 ? 'Lost' : 'Tied'
-  const tone = s.win >= 0.55 ? 'text-up' : s.win <= 0.45 ? 'text-te' : 'text-ink'
+  const tone = s.win >= 0.55 ? 'text-up' : s.win <= 0.45 ? 'text-warn' : 'text-ink'
   // Behind and still the favourite, or the other way round: the projection says why.
   const turns = (s.now[0] - s.now[1]) * (s.win - 0.5) < 0
   const chance = <span className={`font-semibold ${tone}`}>{s.over ? result : `${winLabel(s.win)} to win`}</span>

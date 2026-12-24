@@ -7,7 +7,7 @@ const GRADE_COLOR: Record<TraderGrade, string> = {
   A: 'var(--color-up)',
   B: 'color-mix(in srgb, var(--color-up) 45%, var(--color-ink))',
   C: 'var(--color-ink)',
-  D: 'var(--color-te)',
+  D: 'var(--color-warn)',
   F: 'var(--color-down)',
 }
 

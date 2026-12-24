@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { LogoMark } from './components/LogoMark'
+import { LogoMark, Wordmark } from './components/LogoMark'
 import { TabBar, type Tab } from './components/TabBar'
 import { InstallButton, InstallSheet, useInstall } from './components/InstallApp'
 import { Lab, type LabState } from './components/Lab'
@@ -451,7 +451,7 @@ export default function App() {
         <div className="mx-auto flex min-h-14 max-w-6xl items-center gap-3 px-4 py-2">
           <button type="button" onClick={leave} className="flex shrink-0 items-center gap-2.5" aria-label="Lineup Lab home">
             <Logo />
-            <span className={`text-[16px] font-bold ${loaded ? 'hidden sm:inline' : ''}`}>Lineup Lab</span>
+            <Wordmark className={`h-[18px] w-auto ${loaded ? 'hidden sm:block' : ''}`} />
           </button>
           {!install.installed && (
             <div className={loaded ? 'order-last hidden sm:block' : 'ml-auto'}>
@@ -462,7 +462,7 @@ export default function App() {
             <div className="ml-auto flex min-w-0 items-center gap-2.5">
               <TeamAvatar url={leagueAvatar(loaded.league.avatar)} name={loaded.league.name} size={28} />
               <div className="min-w-0 leading-tight">
-                <h1 className="break-words text-[13px] font-semibold">{loaded.league.name}</h1>
+                <h1 className="break-words font-sans text-[13px] font-semibold">{loaded.league.name}</h1>
                 <div className="break-words text-[11px] text-muted">
                   {chopped && !over ? `${stillIn.length} of ${loaded.teams.length} teams left` : `${loaded.teams.length} teams`} · {scoringLabel(loaded.league.scoring_settings)} ·{' '}
                   {over ? `${loaded.league.season}, finished` : waiting ? `${loaded.league.season}, not started` : loaded.league.replay ? `Week ${loaded.currentWeek} of ${loaded.league.season}, replayed` : `Week ${loaded.currentWeek}`}
@@ -696,5 +696,5 @@ function safeSet(key: string, value: string | null) {
 const rememberLeague = (leagueId: string) => leagueId !== DEMO_ID && safeSet(LAST_KEY, leagueId)
 
 function Logo() {
-  return <LogoMark size={28} />
+  return <LogoMark size={34} />
 }

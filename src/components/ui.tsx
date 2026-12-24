@@ -27,7 +27,7 @@ const TIERS: Record<string, [strong: number, solid: number, thin: number]> = {
   K: [10, 8, 6],
   DEF: [10, 7, 5],
 }
-export const TIER_HINT = 'Colored by tier for the position: green strong, white solid, orange thin, gray empty'
+export const TIER_HINT = 'Colored by tier for the position: green strong, white solid, yellow thin, gray empty'
 
 export function tierColor(pos: string, pts: number, bye = false): string {
   if (bye || pts <= 0.05) return 'var(--color-faint)'
@@ -36,7 +36,7 @@ export function tierColor(pos: string, pts: number, bye = false): string {
   if (pts >= t[0]) return 'var(--color-up)'
   if (pts >= t[1]) return 'var(--color-ink)'
   if (pts >= t[2]) return 'color-mix(in srgb, var(--color-ink) 72%, var(--color-bg))'
-  return 'var(--color-te)'
+  return 'var(--color-warn)'
 }
 export const fmt1 = (n: number) => n.toFixed(1)
 /** Rounded to the hundredth first, so the same change reads the same however it was added up. */

@@ -197,7 +197,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
                   <div className="text-[11px] text-faint">
                     {n.source} · {timeAgo(n.published)}
                   </div>
-                  <h3 className="text-[14px] leading-snug font-semibold">{n.title}</h3>
+                  <h3 className="font-sans text-[14px] leading-snug font-semibold">{n.title}</h3>
                   {n.description && n.description !== n.title && <Blurb text={n.description} />}
                   {n.analysis && (
                     <>
@@ -263,7 +263,7 @@ const ACTION_TONE = {
 function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
-      <h3 className="mb-2 text-[12px] font-semibold text-muted">{title}</h3>
+      <h3 className="mb-2 font-sans text-[12px] font-semibold text-muted">{title}</h3>
       {children}
     </section>
   )

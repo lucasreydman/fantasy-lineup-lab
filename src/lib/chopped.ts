@@ -43,7 +43,7 @@ export function lowestChances(totals: Pick<LiveTotal, 'live' | 'variance'>[]): n
 export const chopLabel = (chance: number, over: boolean, of: number) => (!over ? winLabel(chance) : chance === 1 ? 'Out' : chance ? 'Tied' : of === 2 ? 'Won' : 'Safe')
 
 /** Its color, against an equal chance for each of `of` teams. */
-export const chopTone = (chance: number, of: number) => (chance * of >= 1.25 ? 'text-te' : chance * of <= 0.75 ? 'text-up' : 'text-ink')
+export const chopTone = (chance: number, of: number) => (chance * of >= 1.25 ? 'text-warn' : chance * of <= 0.75 ? 'text-up' : 'text-ink')
 
 export interface Chop {
   /** The teams still in at the start of the week, lowest projected finish first. */

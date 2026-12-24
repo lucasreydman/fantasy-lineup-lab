@@ -471,7 +471,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
 
 function RankChip({ pos, rank, of }: { pos: string; rank: number; of: number }) {
   const third = Math.max(1, Math.round(of / 3))
-  const color = rank <= third ? 'var(--color-up)' : rank > of - third ? 'var(--color-te)' : 'var(--color-muted)'
+  const color = rank <= third ? 'var(--color-up)' : rank > of - third ? 'var(--color-warn)' : 'var(--color-muted)'
   return (
     <span
       className="tabular inline-flex items-baseline gap-1 rounded-md bg-panel-3 px-1.5 py-1 text-[11px] font-semibold"

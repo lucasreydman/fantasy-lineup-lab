@@ -44,8 +44,8 @@ export default defineConfig({
         scope: '/',
         display: 'standalone',
         orientation: 'portrait',
-        background_color: '#0d2b20',
-        theme_color: '#0d2b20',
+        background_color: '#0b1533',
+        theme_color: '#0b1533',
         categories: ['sports', 'utilities'],
         icons: [
           { src: '/pwa-192.png', sizes: '192x192', type: 'image/png' },

@@ -1,53 +1,66 @@
 @import 'tailwindcss';
 
-/* Archivo (SIL Open Font License): one file, with its width as well as its weight. */
+/* Figtree for reading, Alfa Slab One for headings and scores (both SIL Open Font License). */
 @font-face {
-  font-family: 'Archivo';
+  font-family: 'Figtree';
   font-weight: 400 800;
-  font-stretch: 62% 125%;
   font-display: swap;
-  src: url('./assets/archivo-latin-ext.woff2') format('woff2');
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+  src: url('./assets/figtree-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 @font-face {
-  font-family: 'Archivo';
+  font-family: 'Figtree';
   font-weight: 400 800;
-  font-stretch: 62% 125%;
   font-display: swap;
-  src: url('./assets/archivo-latin.woff2') format('woff2');
+  src: url('./assets/figtree-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Alfa Slab One';
+  font-weight: 400;
+  font-display: swap;
+  src: url('./assets/alfa-slab-one-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Alfa Slab One';
+  font-weight: 400;
+  font-display: swap;
+  src: url('./assets/alfa-slab-one-latin.woff2') format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-/* The brand: turf, chalk, and one accent that no position uses. README has the kit. */
+/* The brand, "Night game": navy, white, and one accent, orange, that no position uses. README has the kit. */
 @theme {
-  --color-bg: #0d2b20;
-  --color-panel: #143829;
-  --color-panel-2: #1b4534;
-  --color-panel-3: #265542;
-  --color-line: #2f614c;
-  --color-ink: #f4f6ec;
-  --color-muted: #c0d2c5;
+  --color-bg: #0b1533;
+  --color-panel: #152247;
+  --color-panel-2: #1d2d5a;
+  --color-panel-3: #283b72;
+  --color-line: #364a85;
+  --color-ink: #ffffff;
+  --color-muted: #c3cde9;
   /* The dimmest text: still 4.5:1 on every panel and tint. */
-  --color-faint: #adc2b3;
-  --color-brand: #d6f25c;
+  --color-faint: #aab6da;
+  --color-brand: #ff8a33;
   --color-up: #45e3a0;
   --color-down: #ff9095;
-  --color-warn: #ffc94d;
+  --color-warn: #ffd24d;
   --color-qb: #ff8db3;
   --color-rb: #1fd3c0;
   --color-wr: #7dbcff;
-  --color-te: #ffae58;
+  --color-te: #ffd0a0;
   --color-k: #d6a4ff;
-  --color-def: #e6b289;
+  --color-def: #b9c58c;
   --color-idp: #f0d264;
-  --font-sans: 'Archivo', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Figtree', ui-sans-serif, system-ui, sans-serif;
+  --font-slab: 'Alfa Slab One', 'Figtree', ui-serif, serif;
 }
 
-/* Headings and scores: the same face, narrower and heavier. */
+/* Headings and scores. The slab has one weight: never let the browser fake a bolder one. */
 @utility display {
-  font-stretch: 78%;
-  font-weight: 750;
-  word-spacing: 0.08em;
+  font-family: var(--font-slab);
+  font-weight: 400;
+  font-synthesis: none;
 }
 
 html,
@@ -62,9 +75,13 @@ body {
   h1,
   h2,
   h3 {
-    font-stretch: 82%;
-    word-spacing: 0.08em;
-    font-weight: 750;
+    font-family: var(--font-slab);
+    font-weight: 400;
+    font-synthesis: none;
+  }
+  /* A pill beside a heading stays in the reading face. */
+  :is(h1, h2, h3) .rounded-full {
+    font-family: var(--font-sans);
   }
   /* Keyboard focus. Inputs draw their own ring. */
   :focus-visible {

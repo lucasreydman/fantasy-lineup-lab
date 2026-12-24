@@ -112,7 +112,7 @@ const KIND_COLOR: Record<TradeKind, string> = {
 const PAGE = 10
 const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
 const OTHERS = ['var(--color-wr)', 'var(--color-te)', 'var(--color-k)', 'var(--color-qb)']
-/** One color a side. Lime is only ever you. */
+/** One color a side. Orange is only ever you. */
 const sideColors = (trade: TradeEval, me: number | null) => {
   let k = 0
   return trade.sides.map((s) => (s.rosterId === me ? 'var(--color-brand)' : OTHERS[k++ % OTHERS.length]))
@@ -582,7 +582,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
           {shown.slice(0, limit).map((t, i) => (
             <Fragment key={t.id}>
                 {split && (i === 0 || i === yours) && (
-                  <h3 className="text-[12px] font-semibold text-muted lg:col-span-2">{i === 0 ? 'Your trades' : 'Everyone else'}</h3>
+                  <h3 className="font-sans text-[12px] font-semibold text-muted lg:col-span-2">{i === 0 ? 'Your trades' : 'Everyone else'}</h3>
                 )}
                 <TradeCard
                   trade={t}

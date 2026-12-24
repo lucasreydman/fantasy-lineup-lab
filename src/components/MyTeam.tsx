@@ -255,7 +255,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
   const n = teams.length
   const { restWeeks } = leagueView
   const weeksLabel = restWeeks.length > 1 ? `Weeks ${restWeeks[0]}–${restWeeks[restWeeks.length - 1]}` : `Week ${restWeeks[0]}`
-  const rankTone = (rank: number) => (rank <= Math.max(1, Math.round(n / 3)) ? 'text-up' : rank > n - Math.max(1, Math.round(n / 3)) ? 'text-te' : 'text-ink')
+  const rankTone = (rank: number) => (rank <= Math.max(1, Math.round(n / 3)) ? 'text-up' : rank > n - Math.max(1, Math.round(n / 3)) ? 'text-warn' : 'text-ink')
   const playedThisSeason = team.record.wins + team.record.losses + team.record.ties > 0
   const [us, them] = game?.sides ?? []
   const best = game && bestNote(game)
@@ -369,7 +369,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
   /** When a step has to be done by, marked when it's the first to lock. `claim`: it's a waiver run. */
   const lockNote = (by: number | null, claim = false) =>
     by && (
-      <span className={by === nextLock ? 'font-semibold text-brand' : 'text-muted'}>
+      <span className={by === nextLock ? 'font-semibold text-warn' : 'text-muted'}>
         {by === nextLock && !claim && 'locks next, '}
         {claim && 'claim '}
         <span className="whitespace-nowrap">by {kickLabel(by)}</span>
@@ -763,7 +763,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
                   : `${us.total.actual || them.total.actual ? `${fmt1(us.total.actual)} to ${fmt1(them.total.actual)} now · ` : ''}${fmt1(us.total.live)} to ${fmt1(them.total.live)} ${bestBall ? 'on pace' : 'as set'}${week.roundWeeks.length > 1 ? ', over two weeks' : ''}${best ? ` · ${best}` : ''} →`
             }
             win={game && !game.over ? game.win : undefined}
-            tone={game ? (game.win >= 0.55 ? 'text-up' : game.win <= 0.45 ? 'text-te' : 'text-ink') : 'text-muted'}
+            tone={game ? (game.win >= 0.55 ? 'text-up' : game.win <= 0.45 ? 'text-warn' : 'text-ink') : 'text-muted'}
             onClick={game ? () => onNavigate('matchup') : undefined}
           />
         )}
@@ -932,7 +932,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
                   <span className="w-7 text-[12px]"><PosText pos={s.pos} /></span>
                   <span className="relative h-2 flex-1 rounded-full bg-panel-3">
                     <span
-                      className={`block h-full rounded-full ${s.rank <= Math.max(1, Math.round(n / 3)) ? 'bg-up' : s.rank > n - Math.max(1, Math.round(n / 3)) ? 'bg-te' : 'bg-muted'}`}
+                      className={`block h-full rounded-full ${s.rank <= Math.max(1, Math.round(n / 3)) ? 'bg-up' : s.rank > n - Math.max(1, Math.round(n / 3)) ? 'bg-warn' : 'bg-muted'}`}
                       style={{ width: `${s.best > 0 ? (100 * s.value) / s.best : 0}%` }}
                     />
                     <span
