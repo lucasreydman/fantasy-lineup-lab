@@ -25,9 +25,11 @@ describe('the chance of being the lowest score', () => {
   })
 
   it('is a chance until everyone has played, then what became of the team', () => {
-    expect([1, 0.5, 0].map((p) => chopLabel(p, false))).toEqual(['>99%', '50%', '<1%'])
-    expect(lowestChances([t(80), t(90), t(80)]).map((p) => chopLabel(p, true))).toEqual(['Tied', 'Safe', 'Tied'])
-    expect(lowestChances([t(80), t(90)]).map((p) => chopLabel(p, true))).toEqual(['Out', 'Safe'])
+    expect([1, 0.5, 0].map((p) => chopLabel(p, false, 3))).toEqual(['>99%', '50%', '<1%'])
+    expect(lowestChances([t(80), t(90), t(80)]).map((p) => chopLabel(p, true, 3))).toEqual(['Tied', 'Safe', 'Tied'])
+    expect(lowestChances([t(80), t(90)]).map((p) => chopLabel(p, true, 3))).toEqual(['Out', 'Safe'])
+    // The last two: nobody is left to play the winner.
+    expect([1, 0].map((p) => chopLabel(p, true, 2))).toEqual(['Out', 'Won'])
   })
 
   it('is settled once everyone has played, and shared on a tie', () => {

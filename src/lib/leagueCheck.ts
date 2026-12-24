@@ -182,6 +182,7 @@ export function checkLeague({ season, week, players, absences }: Shared, blend: 
     noGame: sitsOut(status),
     live: now,
     chopped: mine?.chance,
+    field: chop?.teams.length,
   })
   const oppId = pairings.find((p) => p.includes(rosterId))?.find((id) => id !== rosterId)
   const opp = teams.find((t) => t.rosterId === oppId)

@@ -418,7 +418,7 @@ function ScoreLine({ s, old }: { s: LeagueScore; old: boolean }) {
 
 /** The same in a chopped league: your chance of the lowest score, then whether you're out. */
 function ChopLine({ s, old }: { s: LeagueChop; old: boolean }) {
-  const word = chopLabel(s.chance, s.over)
+  const word = chopLabel(s.chance, s.over, s.of)
   const chance = <span className={`font-semibold ${chopTone(s.chance, s.of)}`}>{s.over ? word : `${word} chance of the lowest score`}</span>
   return (
     <div className="tabular mt-1.5 text-[12px] leading-snug text-muted">

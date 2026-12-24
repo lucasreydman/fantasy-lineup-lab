@@ -39,8 +39,8 @@ export function lowestChances(totals: Pick<LiveTotal, 'live' | 'variance'>[]): n
   return raw.map((p) => p / all)
 }
 
-/** A team's chance in words; once everyone has played, what became of it. */
-export const chopLabel = (chance: number, over: boolean) => (!over ? winLabel(chance) : chance === 1 ? 'Out' : chance === 0 ? 'Safe' : 'Tied')
+/** A team's chance in words; once everyone has played, what became of it. Outlasting the only other team left wins the league. */
+export const chopLabel = (chance: number, over: boolean, of: number) => (!over ? winLabel(chance) : chance === 1 ? 'Out' : chance ? 'Tied' : of === 2 ? 'Won' : 'Safe')
 
 /** Its color, against an equal chance for each of `of` teams. */
 export const chopTone = (chance: number, of: number) => (chance * of >= 1.25 ? 'text-te' : chance * of <= 0.75 ? 'text-up' : 'text-ink')

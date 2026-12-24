@@ -355,7 +355,7 @@ function ChopList({ chop, me }: { chop: Chop; me: number }) {
               </div>
             </div>
             <span className={`tabular shrink-0 text-[20px] font-bold ${chopTone(chance, chop.teams.length)}`}>
-              {chopLabel(chance, chop.over)}
+              {chopLabel(chance, chop.over, chop.teams.length)}
             </span>
           </div>
         ))}

@@ -117,9 +117,9 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
   const mine = useMemo(
     () =>
       board && leagueView
-        ? teamNow({ league, team, teams, players, currentWeek, rosWeeks, slots, bestBall, board, leagueView, pairings, week, brackets, status, seeds, noGame, live, chopped })
+        ? teamNow({ league, team, teams, players, currentWeek, rosWeeks, slots, bestBall, board, leagueView, pairings, week, brackets, status, seeds, noGame, live, chopped, field: chop?.teams.length })
         : null,
-    [board, leagueView, team, teams, players, currentWeek, rosWeeks, slots, league, pairings, week, brackets, status, seeds, noGame, live, bestBall, chopped],
+    [board, leagueView, team, teams, players, currentWeek, rosWeeks, slots, league, pairings, week, brackets, status, seeds, noGame, live, bestBall, chopped, chop?.teams.length],
   )
 
   // Once the week is final the page opens on the next one.
@@ -708,7 +708,7 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
           <Tile
             wide
             label={chop.over ? 'This week' : 'Est. chance of the lowest score'}
-            value={chopLabel(atRisk.chance, chop.over)}
+            value={chopLabel(atRisk.chance, chop.over, chop.teams.length)}
             unit={`the lowest of ${chop.teams.length} is out`}
             note={`${chop.over ? `${fmt1(atRisk.side.total.actual)} final` : `${atRisk.side.total.actual ? `${fmt1(atRisk.side.total.actual)} so far · ` : ''}${fmt1(atRisk.side.total.live)} projected as set`}, ${!chopAt ? 'lowest' : chopAt === chop.teams.length - 1 ? 'highest' : `${ordinal(chopAt + 1)} lowest`} →`}
             tone={chopTone(atRisk.chance, chop.teams.length)}

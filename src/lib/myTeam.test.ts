@@ -34,10 +34,11 @@ interface Setup {
   missing?: boolean
   slots?: string[]
   chopped?: number
+  field?: number
 }
 
 /** Roster 1's week in a four-team league: semifinals in Week 16, the final in Week 17. */
-function run({ points, active, reserve = [], week = 16, states = ['final', 'final'], brackets = semis(), type = 0, score = [100, 90], missing, slots = ['RB', 'BN'], chopped, kickoff }: Setup) {
+function run({ points, active, reserve = [], week = 16, states = ['final', 'final'], brackets = semis(), type = 0, score = [100, 90], missing, slots = ['RB', 'BN'], chopped, field, kickoff }: Setup) {
   const league = {
     league_id: 'L', season: '2026', roster_positions: slots, scoring_settings: { rush_yd: 0.1 },
     settings: { playoff_week_start: 16, playoff_teams: 4, type, reserve_slots: 1 },
@@ -62,7 +63,7 @@ function run({ points, active, reserve = [], week = 16, states = ['final', 'fina
   const now = teamNow({
     ...ctx, team: teams[0], leagueView: leagueNumbers({ ...ctx, rankWeeks: rosWeeks }), pairings: pairRows(rows),
     week: { rows, roundWeeks: [week], earlier: new Map(), factorOf: () => 1 },
-    brackets, status, seeds: null, noGame: sitsOut(status), live, chopped,
+    brackets, status, seeds: null, noGame: sitsOut(status), live, chopped, field,
   })
   return { ...now, line: lineOf(now.todo, now.weighted), final: weekFinal(live, week, projections) }
 }
@@ -116,6 +117,13 @@ describe('once the week is final', () => {
     expect(run({ points, active, chopped: 0 }).todo.add?.id).toBe('rb5')
     // Not before the week is over, however bad it looks.
     expect(run({ points, active, chopped: 1, states: ['final', 'live'] }).liveWeeks).toContain(17)
+  })
+
+  it('has nothing to plan for the winner of a chopped league', () => {
+    expect(run({ points, active, chopped: 0, field: 2 }).todo).toMatchObject({ forWeek: null, add: null, moves: [] })
+    expect(run({ points, active, chopped: 0, field: 3 }).todo.add?.id).toBe('rb5')
+    // Before the last two have played, only this week counts.
+    expect(run({ points, active, chopped: 0.5, field: 2, states: ['pre', 'pre'] }).liveWeeks).toEqual([16])
   })
 
   it('waits for every game: one live, still to come or missing from the scoreboard', () => {
