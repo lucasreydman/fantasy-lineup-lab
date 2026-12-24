@@ -1,4 +1,4 @@
-import { Children, isValidElement, useState, type ReactNode } from 'react'
+import { Children, isValidElement, useState, type ReactNode, type SyntheticEvent } from 'react'
 import { tagOf } from '../lib/flags'
 import type { Player } from '../lib/types'
 import { SLOT_ELIGIBILITY, SLOT_LABEL } from '../lib/lineup'
@@ -111,6 +111,12 @@ export function PosText({ pos }: { pos: string }) {
   )
 }
 
+const show = (e: SyntheticEvent<HTMLImageElement>) => e.currentTarget.classList.remove('waiting')
+/** Already on the phone: there from the first frame, with no fade. */
+const here = (img: HTMLImageElement | null) => {
+  if (img?.complete && img.naturalWidth) img.classList.remove('waiting')
+}
+
 export function PlayerAvatar({ id, pos, size = 36 }: { id: string; pos: string; size?: number }) {
   const [failed, setFailed] = useState(false)
   const isDef = pos === 'DEF'
@@ -119,9 +125,9 @@ export function PlayerAvatar({ id, pos, size = 36 }: { id: string; pos: string; 
       className="relative block shrink-0 overflow-hidden rounded-full bg-panel-3"
       style={{ width: size, height: size, boxShadow: `inset 0 0 0 1.5px color-mix(in srgb, ${posColor(pos)} 55%, transparent)` }}
     >
-      {/* No photo to show. */}
-      {failed && (
-        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden className="h-full w-full text-faint/60">
+      {/* Until the photo's here, or when there's none. */}
+      {!isDef && (
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden className="absolute inset-0 h-full w-full text-faint/40">
           <path d="M12 12.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 24c.4-5.6 3.6-9 8-9s7.6 3.4 8 9z" />
         </svg>
       )}
@@ -131,9 +137,12 @@ export function PlayerAvatar({ id, pos, size = 36 }: { id: string; pos: string; 
           crossOrigin="anonymous"
           alt=""
           loading="lazy"
+          decoding="async"
           draggable={false}
+          ref={here}
+          onLoad={show}
           onError={() => setFailed(true)}
-          className={isDef ? 'h-full w-full object-contain p-1' : 'h-full w-full object-cover object-top'}
+          className={`photo waiting relative h-full w-full ${isDef ? 'object-contain p-1' : 'bg-panel-3 object-cover object-top'}`}
         />
       )}
     </span>
@@ -153,8 +162,11 @@ export function TeamAvatar({ url, name, size = 40 }: { url: string | null; name:
     <img
       src={url}
       alt=""
+      decoding="async"
+      ref={here}
+      onLoad={show}
       onError={() => setFailed(true)}
-      className="shrink-0 rounded-full object-cover"
+      className="photo waiting shrink-0 rounded-full object-cover"
       style={{ width: size, height: size }}
     />
   ) : (

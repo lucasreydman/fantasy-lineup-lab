@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import type { Account } from '../lib/account'
 import { plainError, readEntry } from '../lib/links'
 import { getLeague, getUser } from '../lib/sleeper'
@@ -16,6 +16,9 @@ const WHAT: { title: string; body: string; icon: ReactNode }[] = [
   { title: 'Your chance of winning', body: "This week's matchup, updated during the games.", icon: <path d="M12 4v16M8.5 8L4 12l4.5 4M15.5 8L20 12l-4.5 4" /> },
   { title: 'Trades, before you offer them', body: 'What a deal does to both lineups, week by week.', icon: <path d="M4 8.5h14.5M15 5l3.5 3.5L15 12M20 15.5H5.5M9 12l-3.5 3.5L9 19" /> },
 ]
+
+/** Its place in the line as the page arrives. */
+const line = (i: number) => ({ '--i': i }) as CSSProperties
 
 /** The first page: what this is, and the one thing to type. */
 export function SignIn({ onSignIn, onLeague, onDemo, onGuide }: Props) {
@@ -50,14 +53,14 @@ export function SignIn({ onSignIn, onLeague, onDemo, onGuide }: Props) {
 
   return (
     <div className="mx-auto max-w-xl pt-6 sm:pt-12">
-      <h1 className="text-[42px] leading-[1.02] sm:text-[60px]">
+      <h1 className="rise text-[42px] leading-[1.02] sm:text-[60px]">
         Set your <span className="text-brand">best lineup.</span>
       </h1>
-      <p className="mt-3 text-[15px] leading-relaxed text-muted">
+      <p style={line(1)} className="rise mt-3 text-[15px] leading-relaxed text-muted">
         Lineup Lab reads your Sleeper fantasy football leagues and tells you what to do each week to win.
       </p>
 
-      <form onSubmit={submit} noValidate className="mt-6 rounded-2xl bg-panel p-4 sm:p-5">
+      <form onSubmit={submit} noValidate style={line(2)} className="rise mt-6 rounded-2xl bg-panel p-4 sm:p-5">
         <label htmlFor="username" className="text-[15px] font-semibold">
           Your Sleeper username
         </label>
@@ -99,13 +102,13 @@ export function SignIn({ onSignIn, onLeague, onDemo, onGuide }: Props) {
         </button>
       </form>
 
-      <button type="button" onClick={onDemo} className="mt-3 w-full rounded-xl bg-panel-3 px-4 py-3.5 text-[14px] font-semibold transition hover:bg-line">
+      <button type="button" onClick={onDemo} style={line(4)} className="rise mt-3 w-full rounded-xl bg-panel-3 px-4 py-3.5 text-[14px] font-semibold transition hover:bg-line">
         Try a demo league first
       </button>
 
       <ul className="mt-8 space-y-4">
-        {WHAT.map((w) => (
-          <li key={w.title} className="flex gap-3.5">
+        {WHAT.map((w, i) => (
+          <li key={w.title} style={line(5 + i)} className="rise flex gap-3.5">
             <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand/15 text-brand">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="size-5">
                 {w.icon}
@@ -119,7 +122,7 @@ export function SignIn({ onSignIn, onLeague, onDemo, onGuide }: Props) {
         ))}
       </ul>
 
-      <p className="mt-6 text-[13px] leading-relaxed text-muted">
+      <p style={line(8)} className="rise mt-6 text-[13px] leading-relaxed text-muted">
         It only reads your leagues. It can't change your team, and it never asks for your Sleeper password.{' '}
         <button type="button" onClick={onGuide} className="font-semibold text-brand hover:underline">
           How it works

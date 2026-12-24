@@ -11,10 +11,11 @@ import type { League, Player, Team } from '../lib/types'
 import { useLeagueBoard, type LeagueBoard } from '../lib/useProjections'
 import type { SharedPickups } from '../lib/trade'
 import { BoardSheet, opponentOf } from './BoardSheet'
+import { Loader } from './Loader'
 import { shortName } from './PlayerRow'
 import { ProjectionToggle } from './ProjectionToggle'
-import { LostForGood, Who } from './MyTeam'
-import { Dots, fmt1, gainOf, GradeChip, InjuryTag, PlayerAvatar, plainError, posColor, PosText, PracticeNote, signed, Spinner, TeamAvatar } from './ui'
+import { LostForGood, Who } from './bits'
+import { Dots, fmt1, gainOf, GradeChip, InjuryTag, PlayerAvatar, plainError, posColor, PosText, PracticeNote, signed, TeamAvatar } from './ui'
 
 interface Props {
   league: League
@@ -56,10 +57,14 @@ function gradeBands(m: PositionMath, teams: number) {
 
 const pct = (x: number) => (x >= 1 ? '100%' : x >= 0.995 ? '>99%' : x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
 
-const Ranking = () => (
-  <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-transparent">
-    <Spinner label="Ranking every player…" />
-  </div>
+const Ranking = ({ loaded = false }: { loaded?: boolean }) => (
+  <Loader
+    bones={8}
+    steps={[
+      { says: ["Loading everyone's projections…", 'Every week left, every player…'], done: loaded },
+      { says: ["Scoring them by your league's rules…", 'Comparing each player with his replacement…', 'Sorting everyone into tiers…'], done: false },
+    ]}
+  />
 )
 
 /** The tab answers the tap first, then builds the board in the background: together they'd freeze a phone. */
@@ -158,7 +163,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
         </button>
       </div>
     )
-  if (!board || !rankings) return <Ranking />
+  if (!board || !rankings) return <Ranking loaded={!!board} />
 
   const all = pos === 'ALL'
   const q = query.trim().toLowerCase()
@@ -332,7 +337,8 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
         </section>
       )}
 
-      <div data-tour="players" className="flex flex-wrap items-center gap-2">
+      <div data-tour="players" className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
         <Seg
           value={win}
           onChange={setWin}
@@ -406,6 +412,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
           onOpen={setCard}
         />
       )}
+      </div>
 
       {card && (
         <BoardSheet id={card} board={board} players={players} currentWeek={currentWeek} rosWeeks={rosWeeks} tradeLink={tradeLink(card)} note={standing(card)} onClose={closeCard} />
@@ -569,7 +576,7 @@ function RankList({
             <button
               type="button"
               onClick={() => onOpen(r.id)}
-              className={`${GRID} w-full border-b border-line/60 px-3 py-2 text-left transition last:border-b-0 hover:bg-panel-2 sm:px-4 ${me ? 'bg-brand/[0.06]' : ''}`}
+              className={`${GRID} ${whole ? 'lazy-row' : ''} w-full border-b border-line/60 px-3 py-2 text-left transition last:border-b-0 hover:bg-panel-2 sm:px-4 ${me ? 'bg-brand/[0.06]' : ''}`}
               style={{ boxShadow: tier ? `inset 3px 0 0 ${tierColor(tier)}` : undefined }}
             >
               <span className="tabular text-[13px] font-semibold text-muted">{all ? r.rank : r.posRank}</span>

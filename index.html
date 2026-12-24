@@ -5,6 +5,11 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <link rel="preconnect" href="https://api.sleeper.app" crossorigin />
+    <link rel="preconnect" href="https://api.sleeper.com" crossorigin />
+    <link rel="preconnect" href="https://sleepercdn.com" crossorigin />
+    <link rel="preload" href="/src/assets/figtree-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/src/assets/alfa-slab-one-latin.woff2" as="font" type="font/woff2" crossorigin />
     <meta name="theme-color" content="#0b1533" />
     <meta name="description" content="For your Sleeper league: who to start, who to pick up, and whether a trade helps." />
     <!-- What a chat shows for a pasted link. The image has to be a full address. -->
@@ -21,10 +26,21 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Lineup Lab" />
+    <!-- On screen before any code has arrived: the header, and the bar the app picks up from (Loader.tsx). -->
+    <style>
+      html, body { margin: 0; background: #0b1533; }
+      .splash header { box-sizing: border-box; min-height: calc(57px + env(safe-area-inset-top)); padding: calc(env(safe-area-inset-top) + 11px) 16px 0; border-bottom: 1px solid #364a85; }
+      .splash header div { max-width: 1120px; margin: 0 auto; }
+      .splash section { box-sizing: border-box; max-width: 1120px; height: 156px; margin: 20px auto 0; border-radius: 16px; background: #152247; padding: 71px 20px 0; }
+      .splash .outer { padding: 0 16px; }
+      .splash p { position: relative; max-width: 448px; height: 12px; margin: 0 auto; border-radius: 4px; background: #283b72; overflow: hidden; }
+      .splash i { position: absolute; inset: 0; background: #ff8a33; transform: translateX(-100%); animation: splash 5s cubic-bezier(0.1, 0.6, 0.3, 1) forwards; }
+      @keyframes splash { to { transform: translateX(-90%); } }
+    </style>
     <title>Lineup Lab</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="splash" aria-hidden="true"><header><div><img src="/favicon.svg" width="34" height="34" alt="" /></div></header><div class="outer"><section><p><i></i></p></section></div></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

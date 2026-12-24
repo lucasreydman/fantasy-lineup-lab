@@ -1,4 +1,4 @@
-import { DEMO_ID } from './demo'
+import { DEMO_ID } from './demoId'
 import { starterSlots } from './lineup'
 import type { StatRow } from './sleeper'
 import type { League, NflState, Team } from './types'

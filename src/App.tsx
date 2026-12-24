@@ -1,36 +1,27 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, startTransition, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { LogoMark, Wordmark } from './components/LogoMark'
 import { UpdateNote } from './components/UpdateNote'
 import { TabBar, type Tab } from './components/TabBar'
 import { InstallButton, InstallSheet, useInstall } from './components/InstallApp'
-import { Guide } from './components/Guide'
-import { Lab, type LabState } from './components/Lab'
-import { LeagueSheet } from './components/LeagueSheet'
-import { Matchup } from './components/Matchup'
-import { MyTeam } from './components/MyTeam'
-import { NotStarted } from './components/NotStarted'
-import { Players } from './components/Players'
-import { Rankings } from './components/Rankings'
-import { SeasonOver } from './components/SeasonOver'
-import { Setup } from './components/Setup'
-import { SignIn } from './components/SignIn'
-import { Tour } from './components/Tour'
-import { TradeHistory } from './components/TradeHistory'
-import { WhichTeam } from './components/WhichTeam'
-import { Dots, solid, Spinner, TeamAvatar } from './components/ui'
-import { forgetAccount, lastLeague, leaguesOf, readAccount, rememberLeague, saveAccount, updateAccount, type Account } from './lib/account'
-import { asReplayed, buildDemo, DEMO_ID } from './lib/demo'
+import type { LabState } from './components/Lab'
+import { Loader } from './components/Loader'
+import { Dots, solid, TeamAvatar } from './components/ui'
+import { forgetAccount, leaguesOf, readAccount, rememberLeague, saveAccount, updateAccount, type Account } from './lib/account'
+import { DEMO_ID } from './lib/demoId'
+import { firstState, firstUser, leagueBundle, openingLeague } from './lib/early'
+import { lazily, whenIdle } from './lib/lazy'
 import { labFromLink, plainError } from './lib/links'
 import { gameLabel, useLive, type LiveWeek } from './lib/live'
 import { withLineups } from './lib/liveMatchup'
 import type { SharedPickups } from './lib/trade'
-import { buildTeams, getLeague, getLeagueUsers, getMatchupRows, getPlayers, getRosters, getState, getUser, getWeekProjections, leagueAvatar, NoProjections, olderPlayers, preloadAdvice, scoringLabel, startsDefenders } from './lib/sleeper'
+import { buildTeams, getLeague, getMatchupRows, getPlayers, getRosters, getState, getWeekProjections, leagueAvatar, NoProjections, olderPlayers, preloadAdvice, preloadProjections, scoringLabel, startsDefenders } from './lib/sleeper'
 import { withCurrentInjuries } from './lib/reports'
 import type { ProjectionMode } from './lib/scoring'
 import { markTourSeen, tourSeen } from './lib/tour'
 import { onTabChange, VERSION } from './lib/update'
+import { useStable } from './lib/useStable'
 import { beforeSeason, choppedWeek, finalWeek, isChopped, playoffWeeks, seasonOver, undrafted, weekFor } from './lib/season'
-import type { League, LeagueUser, MatchupRow, NflState, Player, Team } from './lib/types'
+import type { League, LeagueUser, MatchupRow, NflState, Player, Roster, Team } from './lib/types'
 
 interface Loaded {
   league: League
@@ -56,6 +47,23 @@ const VIEWS: Tab<View>[] = [
   { id: 'history', label: 'Trade history', short: 'History', icon: 'history' },
 ]
 
+// Each page's code comes on its own: the one you're opening first, the rest once the phone is idle.
+const Guide = lazily(() => import('./components/Guide').then((m) => m.Guide))
+const Lab = lazily(() => import('./components/Lab').then((m) => memo(m.Lab)))
+const LeagueSheet = lazily(() => import('./components/LeagueSheet').then((m) => m.LeagueSheet))
+const Matchup = lazily(() => import('./components/Matchup').then((m) => memo(m.Matchup)))
+const MyTeam = lazily(() => import('./components/MyTeam').then((m) => memo(m.MyTeam)))
+const NotStarted = lazily(() => import('./components/NotStarted').then((m) => m.NotStarted))
+const Players = lazily(() => import('./components/Players').then((m) => memo(m.Players)))
+const Rankings = lazily(() => import('./components/Rankings').then((m) => memo(m.Rankings)))
+const SeasonOver = lazily(() => import('./components/SeasonOver').then((m) => m.SeasonOver))
+const Setup = lazily(() => import('./components/Setup').then((m) => m.Setup))
+const SignIn = lazily(() => import('./components/SignIn').then((m) => m.SignIn))
+const Tour = lazily(() => import('./components/Tour').then((m) => m.Tour))
+const TradeHistory = lazily(() => import('./components/TradeHistory').then((m) => memo(m.TradeHistory)))
+const WhichTeam = lazily(() => import('./components/WhichTeam').then((m) => m.WhichTeam))
+const PAGE: Record<View, { preload: () => void }> = { team: MyTeam, matchup: Matchup, trade: Lab, players: Players, power: Rankings, history: TradeHistory }
+
 /** Lineup Lab projections unless Sleeper's were chosen. (A new key: the old one recorded Sleeper as everyone's default.) */
 const MODE_KEY = 'projMode:v2'
 /** Your answer to "Which team is yours?" in a league. */
@@ -80,6 +88,13 @@ function readParams() {
   }
 }
 
+// Before React has drawn anything: the page this visit opens on.
+if (typeof window !== 'undefined') {
+  if (openingLeague()) PAGE[readParams().view].preload()
+  else if (readAccount()) Setup.preload()
+  else SignIn.preload()
+}
+
 export default function App() {
   const [state, setState] = useState<NflState | null>(null)
   // Your pickups as My team worked them out, shown again on the Players tab.
@@ -92,10 +107,12 @@ export default function App() {
   /** Your Sleeper profile, once you've signed in. */
   const [account, setAccount] = useState(readAccount)
   const [loaded, setLoaded] = useState<Loaded | null>(null)
-  const [loading, setLoading] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+  /** What's in so far of the league being opened. */
+  const [got, setGot] = useState<Got>(NOTHING)
   const [error, setError] = useState<string | null>(null)
   // `pick` marks the address "/" as the picker you asked for, so a refresh there stays there.
-  const [leagueParam, setLeagueParam] = useState(() => readParams().league ?? (history.state?.pick ? null : lastLeague()))
+  const [leagueParam, setLeagueParam] = useState(openingLeague)
   const [sheet, setSheet] = useState<'install' | 'leagues' | 'guide' | 'tour' | null>(null)
   const closeSheet = () => setSheet(null)
   const [view, setView] = useState<View>(() => readParams().view)
@@ -106,7 +123,7 @@ export default function App() {
   const labState = useRef<LabState | null>(null)
   const install = useInstall()
 
-  const loadState = () => getState().then(setState, (e) => setError(plainError(e)))
+  const loadState = () => firstState().then(setState, (e) => setError(plainError(e)))
   /** Sleeper's week again: it moves on while the app sits open. A failed look keeps the one we have. */
   const recheckState = useCallback(
     () =>
@@ -127,7 +144,9 @@ export default function App() {
     async (leagueId: string) => {
       if (!state) return
       const turn = ++opening.current
-      setLoading('Loading league…')
+      setLoading(true)
+      setGot(NOTHING)
+      const tick = (part: 'league' | 'players' | 'reports') => turn === opening.current && setGot((g) => ({ ...g, [part]: true }))
       setError(null)
       try {
         const params = readParams()
@@ -140,17 +159,22 @@ export default function App() {
         const older = olderPlayers()
         const [{ league, users, rosters, meId }, known] = await Promise.all([
           leagueId === DEMO_ID
-            ? buildDemo(state.season, state.season_type === 'regular' ? weekFor(state, state.season) : null)
-            : Promise.all([getLeague(leagueId), getRosters(leagueId), getLeagueUsers(leagueId)]).then(
-                ([league, rosters, users]) => ({ league, rosters, users, meId: accountId }),
-              ),
-          (older ? Promise.resolve(older) : getPlayers()).then(withReports),
-        ])
+            ? import('./lib/demo').then((demo) => demo.buildDemo(state.season, state.season_type === 'regular' ? weekFor(state, state.season) : null, (weeks, of) => turn === opening.current && setGot((g) => ({ ...g, weeks, of }))))
+            : leagueBundle(leagueId).then((all) => {
+                // The lineup's own downloads, started while the players are still coming.
+                if (!beforeSeason(all.league, state) && !seasonOver(all.league, state)) preloadProjections(all.league, weekFor(state, all.league.season)).catch(() => undefined)
+                return { ...all, meId: accountId }
+              }),
+          (older ? Promise.resolve(older) : getPlayers()).then((all) => {
+            tick('players')
+            return withReports(all).finally(() => tick('reports'))
+          }),
+        ].map((p, i) => (i ? p : p.finally(() => tick('league')))) as [Promise<Opened>, Promise<Map<string, Player>>])
         // Someone on a roster is newer than the stored list: he'd be missing, so wait for the new one.
         const missing = !!older && rosters.some((r) => r.players?.some((id) => !older.has(id)))
         const today = missing ? await getPlayers().then(withReports) : known
         // The offseason demo is a past week: everyone as he was then, today's injuries left out.
-        const asOf = (all: Map<string, Player>) => (league.replay ? asReplayed(all, league.season, league.replay) : Promise.resolve(all))
+        const asOf = (all: Map<string, Player>) => (league.replay ? import('./lib/demo').then((demo) => demo.asReplayed(all, league.season, league.replay!)) : Promise.resolve(all))
         const players = await asOf(today)
         const teams = buildTeams(rosters, users)
         if (teams.length < 2) throw new Error('This league needs at least two rosters.')
@@ -187,7 +211,7 @@ export default function App() {
         // The address stays as it was, so Retry (or a refresh) still has the league and the trade.
         if (turn === opening.current) setError(plainError(e))
       } finally {
-        if (turn === opening.current) setLoading(null)
+        if (turn === opening.current) setLoading(false)
       }
     },
     [state, accountId],
@@ -220,7 +244,7 @@ export default function App() {
   // The name or picture may have changed in Sleeper since you signed in.
   useEffect(() => {
     if (!accountId) return
-    getUser(accountId).then(
+    firstUser(accountId).then(
       (u) =>
         setAccount((cur) => {
           if (!cur || cur.id !== u.user_id || (cur.name === u.display_name && cur.avatar === u.avatar)) return cur
@@ -429,10 +453,23 @@ export default function App() {
     [writeUrl, view, mode],
   )
 
+  /** How far down each tab was left. */
+  const places = useRef<Partial<Record<View, number>>>({})
   const turnTo = (v: View) => {
-    setView(v)
-    setVisited((prev) => (prev.has(v) ? prev : new Set(prev).add(v)))
+    if (v === view) return
+    places.current[view] = window.scrollY
+    const at = (x: View) => VIEWS.findIndex((t) => t.id === x)
+    document.documentElement.dataset.dir = at(v) > at(view) ? 'next' : 'back'
+    PAGE[v].preload()
+    // The bar has already moved: a page that takes a moment to draw mustn't hold it up.
+    startTransition(() => {
+      setView(v)
+      setVisited((prev) => (prev.has(v) ? prev : new Set(prev).add(v)))
+    })
   }
+  useLayoutEffect(() => {
+    window.scrollTo(0, places.current[view] ?? 0)
+  }, [view])
   /** Each tab is its own history entry, so Back returns to the one before. */
   const show = (v: View) => {
     if (v === view) return
@@ -443,13 +480,16 @@ export default function App() {
   /** Put down the league on screen, for the picker (null) or another one. */
   const goTo = (leagueId: string | null, v: View = 'team') => {
     opening.current++
-    setLoading(null)
+    places.current = {}
+    delete document.documentElement.dataset.dir
+    setLoading(false)
     setError(null)
     setLoaded(null)
     setView(v)
     setVisited(new Set<View>([v]))
     labState.current = null
     setLeagueParam(leagueId)
+    window.scrollTo(0, 0)
   }
   const leave = () => {
     history.pushState({ pick: true }, '', location.pathname)
@@ -516,12 +556,32 @@ export default function App() {
     safeSet(MODE_KEY, m)
   }
 
+  const onNavigate = useStable(show)
+  const onMode = useStable(chooseMode)
+  const onLab = useStable(syncUrl)
+
+  // With this page up, the code for everywhere else you might go next.
+  const settledIn = !!loaded && loaded.mine !== null
+  useEffect(() => {
+    if (!settledIn) return
+    return whenIdle([...VIEWS.map((v) => PAGE[v.id].preload), LeagueSheet.preload, Guide.preload, Tour.preload], 2500)
+  }, [settledIn])
+  useEffect(() => {
+    if (account && !settledIn) return whenIdle([MyTeam.preload, WhichTeam.preload])
+  }, [account, settledIn])
+
   // The first league you open comes with a look around. Not when a link brought you to a trade, or to someone else's league.
   const canTour = !!loaded && loaded.mine !== null && !over && !out && !waiting
   const demo = loaded?.league.league_id === DEMO_ID
   useEffect(() => {
     if (!canTour || !(account || demo) || tourSeen() || labState.current?.send.length || labState.current?.receive.length) return
-    setSheet((cur) => cur ?? 'tour')
+    // Once there's something to show: over a loading page it would be the first thing anyone saw.
+    const timer = window.setInterval(() => {
+      if (!document.querySelector('[data-tour="lineup"], [data-tour="trade"], [data-tour="players"], [data-tour="matchup"], [data-tour="power"], [data-tour="history"]')) return
+      window.clearInterval(timer)
+      setSheet((cur) => cur ?? 'tour')
+    }, 300)
+    return () => window.clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canTour, leagueId])
   const endTour = () => {
@@ -531,8 +591,9 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen">
-      <header className="safe-top sticky top-0 z-20 border-b border-line bg-bg/85 backdrop-blur">
+    // Things slide in from the side: none of it may widen the page.
+    <div className="min-h-screen overflow-x-clip">
+      <header className="safe-top sticky top-0 z-20 border-b border-line bg-bg">
         <div className="mx-auto flex min-h-14 max-w-6xl items-center gap-3 px-4 py-2">
           <button type="button" onClick={leave} className="flex shrink-0 items-center gap-2.5" aria-label="Lineup Lab home">
             <Logo />
@@ -595,17 +656,35 @@ export default function App() {
           </div>
         )}
         {error && !loaded ? null : loading || !state || (leagueParam && !loaded) ? (
-          <div className="flex justify-center pt-24">
-            <Spinner label={loading ?? 'Connecting to Sleeper…'} />
-          </div>
+          <Loader
+            bones={leagueParam ? 6 : 0}
+            steps={[
+              { says: ['Connecting to Sleeper…'], done: !!state },
+              ...(leagueParam
+                ? [
+                    leagueParam === DEMO_ID
+                      ? {
+                          says: [got.of && got.weeks < got.of ? `Loading real stats: week ${got.weeks} of ${got.of}` : got.of ? 'Drafting a demo league…' : 'Making a league from real players…'],
+                          done: got.league || (got.of ? (got.weeks / got.of) * 0.9 : 0),
+                        }
+                      : { says: ["Reading your league's rules and rosters…"], done: got.league },
+                    { says: ['Loading every NFL player…', 'The big one: next time today is quicker'], done: got.players },
+                    { says: ["Checking who's hurt…", 'Reading the practice reports…'], done: got.reports },
+                  ]
+                : []),
+            ]}
+          />
         ) : loaded && loaded.mine === null ? (
-          <WhichTeam teams={loaded.teams} onPick={claim} />
+          <Suspense fallback={<Opening />}>
+            <WhichTeam teams={loaded.teams} onPick={claim} />
+          </Suspense>
         ) : loaded && loaded.mine !== null ? (
           <>
             <TabBar tabs={VIEWS} current={view} onPick={show} />
             {/* Views mount on first visit and then stay, so a trade in progress survives a look elsewhere. */}
             {/* The Players tab shows My team's pickups, so My team runs whenever either has been opened. */}
             {(over || out) && view !== 'history' && (
+              <Pane on>
               <SeasonOver
                 key={`over:${loaded.league.league_id}`}
                 league={loaded.league}
@@ -618,8 +697,10 @@ export default function App() {
                 view={view}
                 refresh={refresh}
               />
+              </Pane>
             )}
             {standIn && (
+              <Pane on>
               <NotStarted
                 league={loaded.league}
                 team={me!}
@@ -629,9 +710,10 @@ export default function App() {
                 title={VIEWS.find((v) => v.id === view)!.label}
                 onPlayers={loaded.noProjections ? undefined : () => show('players')}
               />
+              </Pane>
             )}
             {!over && !out && !waiting && (visited.has('team') || visited.has('players')) && (
-              <div className={view === 'team' ? '' : 'hidden'}>
+              <Pane on={view === 'team'}>
                 <MyTeam
                   key={loaded.league.league_id}
                   league={loaded.league}
@@ -641,17 +723,17 @@ export default function App() {
                   currentWeek={loaded.currentWeek}
                   meRosterId={loaded.mine}
                   mode={mode}
-                  onMode={chooseMode}
-                  onNavigate={show}
+                  onMode={onMode}
+                  onNavigate={onNavigate}
                   active={view === 'team'}
                   onMyPickups={shareMyPickups}
                   live={live}
                   refresh={refresh}
                 />
-              </div>
+              </Pane>
             )}
             {!waiting && visited.has('matchup') && (
-              <div className={view === 'matchup' ? '' : 'hidden'}>
+              <Pane on={view === 'matchup'}>
                 <Matchup
                   key={loaded.league.league_id}
                   league={loaded.league}
@@ -661,15 +743,15 @@ export default function App() {
                   over={over}
                   meRosterId={loaded.mine}
                   mode={mode}
-                  onMode={chooseMode}
+                  onMode={onMode}
                   active={view === 'matchup'}
                   live={live}
                   refresh={refresh}
                 />
-              </div>
+              </Pane>
             )}
             {!over && !out && !waiting && visited.has('trade') && (
-              <div className={view === 'trade' ? '' : 'hidden'}>
+              <Pane on={view === 'trade'}>
                 <Lab
                   key={loaded.league.league_id}
                   league={loaded.league}
@@ -678,15 +760,15 @@ export default function App() {
                   currentWeek={loaded.currentWeek}
                   initial={loaded.initial}
                   mode={mode}
-                  onMode={chooseMode}
-                  onStateChange={syncUrl}
+                  onMode={onMode}
+                  onStateChange={onLab}
                   live={live}
                   refresh={refresh}
                 />
-              </div>
+              </Pane>
             )}
             {!over && !loaded.noProjections && visited.has('players') && (
-              <div className={view === 'players' ? '' : 'hidden'}>
+              <Pane on={view === 'players'}>
                 <Players
                   key={loaded.league.league_id}
                   league={loaded.league}
@@ -695,16 +777,16 @@ export default function App() {
                   currentWeek={loaded.currentWeek}
                   meRosterId={loaded.mine}
                   mode={mode}
-                  onMode={chooseMode}
+                  onMode={onMode}
                   live={live}
                   refresh={refresh}
                   undrafted={waiting === 'draft'}
                   pickups={myPickups && myPickups.leagueId === loaded.league.league_id ? myPickups : null}
                 />
-              </div>
+              </Pane>
             )}
             {!over && !waiting && visited.has('power') && (
-              <div className={view === 'power' ? '' : 'hidden'}>
+              <Pane on={view === 'power'}>
                 <Rankings
                   key={loaded.league.league_id}
                   league={loaded.league}
@@ -716,10 +798,10 @@ export default function App() {
                   live={live}
                   refresh={refresh}
                 />
-              </div>
+              </Pane>
             )}
             {!loaded.noProjections && visited.has('history') && (
-              <div className={view === 'history' ? '' : 'hidden'}>
+              <Pane on={view === 'history'}>
                 <TradeHistory
                   key={loaded.league.league_id}
                   league={loaded.league}
@@ -732,11 +814,12 @@ export default function App() {
                   live={live}
                   refresh={refresh}
                 />
-              </div>
+              </Pane>
             )}
           </>
         ) : (
-          account ? (
+          <Suspense fallback={<Opening />}>
+          {account ? (
             <Setup
               key={account.id}
               state={state}
@@ -752,11 +835,12 @@ export default function App() {
             />
           ) : (
             <SignIn onSignIn={signIn} onLeague={(id) => pick(id)} onDemo={() => pick(DEMO_ID)} onGuide={() => setSheet('guide')} />
-          )
+          )}
+          </Suspense>
         )}
       </main>
 
-      <footer className={`mx-auto max-w-6xl px-4 ${loaded && loaded.mine !== null ? 'pb-[calc(env(safe-area-inset-bottom)+6.5rem)] sm:pb-10' : 'pb-[calc(env(safe-area-inset-bottom)+2.5rem)]'} text-[11px] leading-relaxed text-faint`}>
+      <footer className={`mx-auto max-w-6xl px-4 ${loaded && loaded.mine !== null ? 'pb-[calc(var(--bar-h)+2rem)] sm:pb-10' : 'pb-[calc(env(safe-area-inset-bottom)+2.5rem)]'} text-[11px] leading-relaxed text-faint`}>
         {!over && !standIn && <>Scored with your league's exact settings.</>} Not affiliated with Sleeper. {VERSION && <span className="whitespace-nowrap">{VERSION}</span>}
         {loaded && !install.installed && (
           <button type="button" onClick={() => setSheet('install')} className="mt-1.5 block py-2.5 text-[12px] font-semibold text-brand sm:hidden">
@@ -766,6 +850,7 @@ export default function App() {
       </footer>
       <UpdateNote />
       {sheet === 'install' && <InstallSheet onClose={closeSheet} />}
+      <Suspense fallback={null}>
       {sheet === 'guide' && <Guide onClose={closeSheet} onTour={canTour ? () => setSheet('tour') : undefined} />}
       {sheet === 'leagues' && loaded && (
         <LeagueSheet
@@ -790,6 +875,7 @@ export default function App() {
         <Tour
           league={{ name: loaded.league.name, chopped, bestBall: loaded.league.settings.best_ball === 1 }}
           onView={turnTo}
+          onAhead={(v) => setVisited((prev) => (prev.has(v) ? prev : new Set(prev).add(v)))}
           onInstall={
             install.installed
               ? undefined
@@ -801,9 +887,31 @@ export default function App() {
           onClose={endTour}
         />
       )}
+      </Suspense>
     </div>
   )
 }
+
+interface Got {
+  league: boolean
+  players: boolean
+  reports: boolean
+  /** The demo's made from real games: weeks of stats in, of how many. */
+  weeks: number
+  of: number
+}
+const NOTHING: Got = { league: false, players: false, reports: false, weeks: 0, of: 0 }
+
+type Opened = { league: League; rosters: Roster[]; users: LeagueUser[]; meId: string | null }
+
+/** One tab's page: kept once visited, only shown while it's on. */
+const Pane = ({ on, children }: { on: boolean; children: ReactNode }) => (
+  <div className={on ? 'view' : 'hidden'}>
+    <Suspense fallback={<Opening />}>{children}</Suspense>
+  </div>
+)
+
+const Opening = () => <Loader bones={6} steps={[{ says: ['Opening the page…'], done: false }]} />
 
 /** Projections and sportsbook lines are fetched again this often. */
 const SLOW_BEAT = 5 * 60_000

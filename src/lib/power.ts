@@ -154,6 +154,8 @@ export interface PowerInput {
   seed?: number
   /** Stop early after this many milliseconds (never before 1,000 seasons). */
   budget?: number
+  /** Told how far along it is, 0 to 1, now and then. */
+  onShare?: (share: number) => void
 }
 
 export interface PositionStrength {
@@ -428,6 +430,8 @@ export function powerRankings(input: PowerInput): PowerResult {
       sims = s
       break
     }
+    // Whichever ends it first: the seasons asked for, or the time allowed.
+    if (input.onShare && s % 250 === 0) input.onShare(Math.max(s / sims, input.budget ? 1 - (stopAt - performance.now()) / input.budget : 0))
     for (let t = 0; t < T; t++) {
       const roster = rosters[t]
       const avail = roster.map(() => true)

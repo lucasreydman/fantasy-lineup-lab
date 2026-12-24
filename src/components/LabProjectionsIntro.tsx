@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
+import { Overlay } from './Overlay'
 import type { BlendCtx } from '../lib/blend'
-import { useDialog } from '../lib/dialog'
 
 const STEPS: { title: string; body: ReactNode }[] = [
   {
@@ -26,25 +26,11 @@ const STEPS: { title: string; body: ReactNode }[] = [
 ]
 
 export function LabProjectionsIntro({ ctx, onClose }: { ctx: BlendCtx | null; onClose: () => void }) {
-  const dialog = useDialog(onClose)
-
   return (
-    <div
-      ref={dialog}
-      tabIndex={-1}
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 outline-none backdrop-blur-sm sm:items-center sm:p-4"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="lab-intro-title"
-    >
-      {/* The button sits outside the scroll area: on a phone the explanation scrolls, and the
+    <Overlay onClose={onClose} aria-labelledby="lab-intro-title" className="flex max-h-[92dvh] max-w-lg flex-col">
+        {/* The button sits outside the scroll area: on a phone the explanation scrolls, and the
           live counts loading in must never shift it under a thumb. */}
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="pop-in safe-bottom flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-3xl bg-panel ring-1 ring-transparent sm:rounded-3xl"
-      >
-        <div tabIndex={0} className="min-h-0 flex-1 overflow-y-auto pb-4 focus-visible:-outline-offset-2">
+        <div tabIndex={0} className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain pb-4 focus-visible:-outline-offset-2">
         <div className="px-6 pt-6 pb-2">
           <div className="text-[12px] font-semibold text-brand">Projections</div>
           <h2 id="lab-intro-title" className="mt-1 text-[22px] font-bold">
@@ -91,7 +77,6 @@ export function LabProjectionsIntro({ ctx, onClose }: { ctx: BlendCtx | null; on
             Got it
           </button>
         </div>
-      </div>
-    </div>
+    </Overlay>
   )
 }

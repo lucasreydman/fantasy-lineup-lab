@@ -54,6 +54,18 @@
   --color-idp: #f0d264;
   --font-sans: 'Figtree', ui-sans-serif, system-ui, sans-serif;
   --font-slab: 'Alfa Slab One', 'Figtree', ui-serif, serif;
+  /* One feel for everything that moves: quick off the mark, soft landing. */
+  --ease-glide: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --default-transition-duration: 200ms;
+  --default-transition-timing-function: var(--ease-glide);
+}
+
+:root {
+  /* A phone's tab bar. iOS asks for 34px under it on phones without a home button; the home indicator itself needs
+     only the first 13, so the bar sits lower than that. 0 where there's no indicator. */
+  --bar-pad: min(env(safe-area-inset-bottom), 16px);
+  --bar-h: calc(54px + var(--bar-pad));
 }
 
 /* Headings and scores. The slab has one weight: never let the browser fake a bolder one. */
@@ -117,24 +129,172 @@ label:has(> select:focus-visible) {
     0 0 32px -6px color-mix(in srgb, var(--color-brand) 60%, transparent);
 }
 
-@keyframes pop-in {
+/* ── motion ────────────────────────────────────────────────────────────────
+   Only transform, scale and opacity move, so the phone's graphics chip does the work and nothing is laid out again. */
+@keyframes rise {
   from {
     opacity: 0;
-    transform: translateY(4px);
+    transform: translate3d(0, 10px, 0);
   }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--from, 0), 0, 0);
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translate3d(0, 100%, 0);
+  }
+}
+@keyframes sheet-out {
   to {
-    opacity: 1;
-    transform: none;
+    transform: translate3d(0, 100%, 0);
+  }
+}
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.97);
+  }
+}
+@keyframes card-out {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+.pop-in {
+  animation: rise 280ms var(--ease-glide) backwards;
+}
+.card-in {
+  animation: card-in 420ms var(--ease-glide) backwards;
+}
+.step-in {
+  animation: view-in 320ms var(--ease-glide) backwards;
+}
+.fade-in {
+  animation: fade 320ms ease-out backwards;
+}
+/* A page's parts arriving one after the other: --i is the part's place in line. */
+.rise {
+  animation: rise 520ms var(--ease-glide) backwards;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+/* A tab coming on screen, from the side it sits on in the bar. Runs again each time it stops being hidden. */
+.view > * {
+  animation: view-in 280ms var(--ease-glide) backwards;
+}
+/* One loading bar taking over from another: nothing to announce. */
+.view > [data-carried] {
+  animation: none;
+}
+html[data-dir='next'] .view > * {
+  --from: 18px;
+}
+html[data-dir='back'] .view > * {
+  --from: -18px;
+}
+/* What a fold opens onto. */
+details[open] > :not(summary) {
+  animation: rise 300ms var(--ease-glide) backwards;
+}
+
+/* Dialogs: up from the bottom of a phone, a card in the middle of anything wider. `leaving` is the copy that plays the way out. */
+.scrim {
+  animation: fade 240ms ease-out backwards;
+}
+.sheet {
+  animation: sheet-in 420ms var(--ease-glide) backwards;
+}
+.leaving {
+  pointer-events: none;
+}
+/* The copy is already where it was: only the way out plays. */
+.leaving,
+.leaving * {
+  animation: none;
+}
+.leaving .scrim,
+.leaving.fades,
+.leaving .fades {
+  animation: fade-out 240ms ease-in both;
+}
+.leaving .sheet {
+  animation: sheet-out 260ms cubic-bezier(0.4, 0, 0.9, 0.5) both;
+}
+@media (min-width: 640px) {
+  .sheet {
+    animation: card-in 300ms var(--ease-glide) backwards;
+  }
+  .leaving .sheet {
+    animation: card-out 180ms ease-in both;
   }
 }
 
-.pop-in {
-  animation: pop-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+/* Anything you can press gives a little under the thumb. */
+@layer base {
+  button,
+  a[href],
+  summary {
+    transition: scale 240ms var(--ease-glide);
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:not(:disabled):active {
+    scale: 0.96;
+    transition-duration: 80ms;
+  }
+  button.w-full:not(:disabled):active {
+    scale: 0.985;
+  }
+}
+
+/* A photo fades in over its outline once it's here. */
+.photo {
+  transition: opacity 260ms ease-out;
+}
+.photo.waiting {
+  opacity: 0;
+}
+
+/* Grey stand-ins for rows on their way. */
+@keyframes breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+.bone {
+  border-radius: 6px;
+  background: var(--color-panel-3);
+  animation: breathe 1.6s ease-in-out infinite;
+}
+
+/* Rows far off screen aren't drawn until they're near. */
+.lazy-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 58px;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pop-in {
-    animation: none;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
   }
 }
 
@@ -202,8 +362,16 @@ select optgroup {
   }
 }
 
-.tab-bar {
-  padding-bottom: env(safe-area-inset-bottom);
+@media (width < 640px) {
+  .tab-bar {
+    height: var(--bar-h);
+    padding-bottom: var(--bar-pad);
+    transition: translate 260ms var(--ease-glide);
+  }
+  /* The keyboard is up: the bar gets out of its way. */
+  html.typing .tab-bar {
+    translate: 0 100%;
+  }
 }
 
 .safe-bottom {
@@ -284,40 +452,13 @@ body.dragging .dock-zone::after {
 }
 body.dragging .drop-dock {
   display: flex;
-  animation: dock-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: sheet-in 300ms var(--ease-glide);
 }
 @media (min-width: 1024px) {
   body.dragging .drop-dock {
     display: none;
   }
 }
-@keyframes dock-in {
-  from {
-    transform: translateY(100%);
-  }
-  to {
-    transform: none;
-  }
-}
-
-@keyframes sheet-in {
-  from {
-    transform: translateY(100%);
-  }
-  to {
-    transform: none;
-  }
-}
-.sheet-in {
-  animation: sheet-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-@media (prefers-reduced-motion: reduce) {
-  .sheet-in,
-  body.dragging .drop-dock {
-    animation: none;
-  }
-}
-
 /* "RB PIT · CAR · Sun 1:00 p.m.": each part stays whole, and the dot between two is clipped where the line breaks. */
 .dots {
   display: flex;

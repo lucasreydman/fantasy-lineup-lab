@@ -1,3 +1,4 @@
+import { DEMO_ID } from './demoId'
 import { optimizeLineup, starterSlots } from './lineup'
 import { mulberry32 } from './power'
 import { scoreStats } from './scoring'
@@ -5,7 +6,7 @@ import { roundRobin } from './season'
 import { fetchWeekStats, getWeekRows, getWeekStats, type StatRow } from './sleeper'
 import type { BracketMatch, League, LeagueUser, MatchupRow, Player, RawTrade, Roster } from './types'
 
-export const DEMO_ID = 'demo'
+export { DEMO_ID }
 
 const PPR: Record<string, number> = {
   pass_yd: 0.04, pass_td: 4, pass_int: -1, pass_2pt: 2,
@@ -56,16 +57,19 @@ interface Demo {
 
 let built: Promise<Demo> | null = null
 
+/** Told how many weeks of stats are in, of how many. */
+export type WeeksIn = (got: number, of: number) => void
+
 /** The demo league for a week, built from the NFL's real players, projections and scores. No week (the season isn't on): a replay. */
-export function buildDemo(season: string, week: number | null): Promise<Demo> {
-  built = week === null ? replayLast(season) : build(season, week)
+export function buildDemo(season: string, week: number | null, onWeek?: WeeksIn): Promise<Demo> {
+  built = week === null ? replayLast(season, onWeek) : build(season, week, false, onWeek)
   return built
 }
 
 /** Week 10 again, from this season if it got that far, else the one before. */
-async function replayLast(season: string): Promise<Demo> {
+async function replayLast(season: string, onWeek?: WeeksIn): Promise<Demo> {
   const played = await getWeekStats(season, [REPLAY_WEEK]).catch(() => null)
-  return build(played?.size ? season : String(Number(season) - 1), REPLAY_WEEK, true)
+  return build(played?.size ? season : String(Number(season) - 1), REPLAY_WEEK, true, onWeek)
 }
 
 /** The players as they stood in a replayed week: on that week's teams, without today's injuries and news. */
@@ -100,10 +104,11 @@ export async function demoReply(path: string): Promise<unknown> {
  * the new season's ADP is out, it's a replay of last season: that week's scores and today's
  * injury tags are left out.
  */
-async function build(season: string, week: number, replay = false): Promise<Demo> {
+async function build(season: string, week: number, replay = false, onWeek?: WeeksIn): Promise<Demo> {
   const load = (w: number) => getWeekRows(season, w).catch(() => [] as StatRow[])
   const played = range(1, week - 1)
-  const [now, stats, ...before] = await Promise.all([load(week), getWeekStats(season, played), ...played.slice(-2).reverse().map(load)])
+  let got = 0
+  const [now, stats, ...before] = await Promise.all([load(week), getWeekStats(season, played, false, () => onWeek?.(++got, played.length)), ...played.slice(-2).reverse().map(load)])
   const drafted = new Map<string, StatRow>()
   const finished = before.flat()
   for (const r of finished.length ? finished : now) {
@@ -117,7 +122,7 @@ async function build(season: string, week: number, replay = false): Promise<Demo
     .sort((a, b) => adpOf(a) - adpOf(b))
   if (skill.length < NAMES.length * ROUNDS) {
     if (replay) throw new Error('Could not load demo projections')
-    return build(String(Number(season) - 1), REPLAY_WEEK, true)
+    return build(String(Number(season) - 1), REPLAY_WEEK, true, onWeek)
   }
 
   const picks: string[][] = NAMES.map(() => [])

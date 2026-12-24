@@ -1,7 +1,8 @@
-import { Fragment, useEffect, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useState, type CSSProperties, type FormEvent } from 'react'
 import type { Account } from '../lib/account'
+import { Loader } from './Loader'
 import { LogoMark } from './LogoMark'
-import { Who } from './MyTeam'
+import { Who } from './bits'
 import { chopLabel, chopTone } from '../lib/chopped'
 import { inPlayoffs, myLeagueStatus, TONE_CLASS, type MyLeagueStatus } from '../lib/bracket'
 import { getBrackets, getLeague, getLeagueUsers, getRosters, leagueAvatar, NoProjections, scoringLabel } from '../lib/sleeper'
@@ -10,8 +11,9 @@ import { winLabel } from '../lib/liveMatchup'
 import { plainError, readEntry } from '../lib/links'
 import type { ProjectionMode } from '../lib/scoring'
 import { beforeSeason, seasonOver, weekFor } from '../lib/season'
+import { useFlip } from '../lib/useFlip'
 import type { League, LeagueUser, NflState, Player, Roster } from '../lib/types'
-import { Dots, fmt1, gainOf, glue, kickLabel, solid, Spinner, TeamAvatar } from './ui'
+import { Dots, fmt1, gainOf, glue, kickLabel, solid, TeamAvatar } from './ui'
 
 interface Props {
   /** Where the NFL is, to tell which season to list and where each league's playoffs are. */
@@ -167,6 +169,10 @@ export function Setup({ state, account, leagues, error, onRetry, mode, onPick, o
     return s && s.week === week && toCheck(l) && lines[l.league_id] !== 'failed' ? [s.at] : []
   })
 
+  const list = useFlip<HTMLDivElement>(shown.map((l) => l.league_id).join())
+  const due = all.filter(toCheck)
+  const checked = due.filter((l) => lines[l.league_id]).length
+
   return (
     <div className="mx-auto max-w-xl pt-6 sm:pt-14">
       <div className="flex flex-wrap items-center gap-3">
@@ -191,17 +197,24 @@ export function Setup({ state, account, leagues, error, onRetry, mode, onPick, o
         </div>
       )}
       {!error && !leagues && (
-        <div className="mt-10 flex justify-center">
-          <Spinner label="Finding your leagues…" />
+        <div className="mt-6">
+          <Loader bones={3} steps={[{ says: ['Finding your leagues…', "Reading this season's rosters…"], done: false }]} />
         </div>
       )}
 
       {leagues && (
-        <div className="mt-6 space-y-2">
+        <div ref={list} className="mt-6 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-[12px] font-semibold text-muted">{leagues[0]?.season ?? season} leagues</div>
-              {scored.length > 0 && <div className="tabular text-[11.5px] text-muted">Scores as of {clock(Math.min(...scored))}</div>}
+              {checked < due.length ? (
+                <div role="status" className="mt-0.5 flex items-center gap-2 text-[11.5px] text-muted">
+                  {`Checking your lineups: ${checked} of ${due.length}`}
+                  <span aria-hidden className="h-1.5 w-24 overflow-hidden rounded-full bg-panel-3">
+                    <span className="block h-full origin-left rounded-full bg-brand transition-transform duration-500" style={{ transform: `scaleX(${(checked + 0.3) / due.length})` }} />
+                  </span>
+                </div>
+              ) : scored.length > 0 && <div className="tabular text-[11.5px] text-muted">Scores as of {clock(Math.min(...scored))}</div>}
             </div>
             {canFilter && (
               <div className="flex rounded-full bg-panel-2 p-1 ring-1 ring-line">
@@ -226,7 +239,9 @@ export function Setup({ state, account, leagues, error, onRetry, mode, onPick, o
               No {season} NFL leagues on this Sleeper account. If that's wrong, sign out and check the username. If you're new to Sleeper, join a league there first.
             </p>
           )}
-          {filtering && checking && <Spinner label="Checking your playoff brackets…" />}
+          {filtering && checking && (
+            <Loader steps={[{ says: ['Checking your playoff brackets…', 'Seeing where you can still win it…'], done: started.filter((l) => statuses[l.league_id] !== undefined).length / started.length }]} />
+          )}
           {filtering && !checking && alive.length === 0 && (
             <p className="rounded-xl bg-panel px-4 py-4 text-[13px] text-muted ring-1 ring-transparent">
               None of your teams are still in the title race.
@@ -240,7 +255,9 @@ export function Setup({ state, account, leagues, error, onRetry, mode, onPick, o
             <button
               type="button"
               onClick={() => onPick(l.league_id)}
-              className="pop-in flex w-full items-center gap-3 rounded-xl bg-panel px-4 py-3 text-left ring-1 ring-transparent transition hover:bg-panel-2 hover:ring-brand"
+              data-flip={l.league_id}
+              style={{ '--i': Math.min(i, 8) } as CSSProperties}
+              className="rise flex w-full items-center gap-3 rounded-xl bg-panel px-4 py-3 text-left ring-1 ring-transparent transition hover:bg-panel-2 hover:ring-brand"
             >
               <TeamAvatar url={leagueAvatar(l.avatar)} name={l.name} />
               <div className="min-w-0 flex-1">

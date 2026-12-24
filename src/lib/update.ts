@@ -1,3 +1,5 @@
+import { isTextBox } from './typing'
+
 /**
  * Keeps an open app on the newest version with nothing to tap.
  *
@@ -39,8 +41,6 @@ let touchedAt = 0
 let untouched = true
 let checkedAt = 0
 
-const TEXT = /^(text|search|email|number|tel|url|password)$/
-const isTextBox = (el: Element | null) => el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && TEXT.test(el.type))
 const typing = () => isTextBox(document.activeElement)
 const dialog = () => !!document.querySelector('[role="dialog"]')
 

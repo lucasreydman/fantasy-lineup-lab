@@ -1,4 +1,4 @@
-import { DEMO_ID, demoReply } from './demo'
+import { DEMO_ID } from './demoId'
 import { trimPlayers, type PlayerRow, type PlayersSnapshot } from '../../shared/players'
 import { feedReady, playoffWeeks } from './season'
 import type {
@@ -22,8 +22,8 @@ const PROJ_API = 'https://api.sleeper.com/projections/nfl'
 const TIMEOUT = 20_000
 
 /** `fresh` skips the browser's own copy: for the feeds that move during a game. */
-async function get<T>(url: string, fresh = false, timeout = TIMEOUT): Promise<T> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(timeout), ...(fresh ? { cache: 'no-store' } : {}) })
+async function get<T>(url: string, fresh = false, timeout = TIMEOUT, priority?: RequestPriority): Promise<T> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeout), priority, ...(fresh ? { cache: 'no-store' } : {}) })
   if (!res.ok) throw new Error(`Sleeper request failed (${res.status})`)
   return res.json() as Promise<T>
 }
@@ -49,7 +49,7 @@ function cacheWrite(key: string, v: unknown, t = Date.now()) {
 
 /** A league's own data. The demo league's is made up on the device. */
 const ofLeague = <T>(id: string, path: string, fresh = false) =>
-  id === DEMO_ID ? (demoReply(path) as Promise<T>) : get<T>(`${API}/league/${id}/${path}`, fresh)
+  id === DEMO_ID ? import('./demo').then((demo) => demo.demoReply(path) as Promise<T>) : get<T>(`${API}/league/${id}/${path}`, fresh)
 
 export const getState = () => get<NflState>(`${API}/state/nfl`)
 
@@ -267,7 +267,7 @@ function weekRows(
   const hit = bulkCache.get(key)
   let p = hit && Date.now() - hit.at < ttl ? hit.p : undefined
   if (!p) {
-    p = get<StatRow[] | null>(weekUrl(kind, season, week, positions, settled))
+    p = get<StatRow[] | null>(weekUrl(kind, season, week, positions, settled), false, TIMEOUT, kind === 'stats' ? 'low' : undefined)
       .then((rows) => {
         if (kind === 'projections' && positions === OFFENSE && !feedReady(rows ?? [], season)) throw new NoProjections(`Sleeper's Week ${week} projections are missing or incomplete`)
         return rows ?? []
@@ -282,7 +282,7 @@ function weekRows(
 }
 
 /** The same rows for each of several weeks, with the defenders' laid on the end when they're wanted. */
-const weeksRows = (kind: 'projections' | 'stats', season: string, weeks: number[], defenders: boolean) =>
+const weeksRows = (kind: 'projections' | 'stats', season: string, weeks: number[], defenders: boolean, onWeek?: () => void) =>
   Promise.all(
     weeks.map(async (w) => {
       // Stats are only asked for once a week is over; the latest of them can still be corrected.
@@ -291,6 +291,7 @@ const weeksRows = (kind: 'projections' | 'stats', season: string, weeks: number[
         weekRows(kind, season, w, { settled }),
         defenders ? weekRows(kind, season, w, { positions: DEFENDERS, settled }) : [],
       ])
+      onWeek?.()
       return defense.length ? [...offense, ...defense] : offense
     }),
   )
@@ -383,9 +384,9 @@ export async function withLiveInjuries(players: Map<string, Player>, season: str
 
 /** What every player actually did in each of these weeks: id -> week -> stat line (only players who played). */
 export async function getWeekStats(
-  season: string, weeks: number[], defenders = false,
+  season: string, weeks: number[], defenders = false, /** Told as each week arrives. */ onWeek?: () => void,
 ): Promise<Map<string, Record<number, Record<string, number>>>> {
-  const all = await weeksRows('stats', season, weeks, defenders)
+  const all = await weeksRows('stats', season, weeks, defenders, onWeek)
   const out = new Map<string, Record<number, Record<string, number>>>()
   all.forEach((rows, i) => {
     for (const r of rows) {
@@ -398,16 +399,20 @@ export async function getWeekStats(
   return out
 }
 
+/** Every week still to play: what a lineup can't be worked out without. */
+export const preloadProjections = (league: Pick<League, 'season' | 'settings' | 'roster_positions'>, week: number) =>
+  getWeekProjections(league.season, range(week, Math.max(week, playoffWeeks(league.settings).end)), startsDefenders(league))
+
+const range = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i)
+
 /**
  * The big downloads the lineup advice waits for: every week still to play and the season so far. The
  * tabs ask for the same ones and share these requests. Settles when they're in, or can't be had.
  */
 export function preloadAdvice(league: Pick<League, 'season' | 'settings' | 'roster_positions'>, week: number): Promise<unknown> {
-  const range = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i)
-  const defenders = startsDefenders(league)
   return Promise.allSettled([
-    getWeekProjections(league.season, range(week, Math.max(week, playoffWeeks(league.settings).end)), defenders),
-    getWeekStats(league.season, range(1, week - 1), defenders),
+    preloadProjections(league, week),
+    getWeekStats(league.season, range(1, week - 1), startsDefenders(league)),
   ])
 }
 
