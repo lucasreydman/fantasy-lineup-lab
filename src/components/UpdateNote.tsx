@@ -1,0 +1,24 @@
+import { useEffect, useState } from 'react'
+import { justUpdated, VERSION } from '../lib/update'
+import { solid } from './ui'
+
+// Read once per load: the check also marks the version as seen.
+const was = typeof window === 'undefined' ? null : justUpdated()
+
+/** "Lineup Lab updated, v1.30 → v1.31", for a few seconds after a new version loads itself. */
+export function UpdateNote() {
+  const [on, setOn] = useState(!!was)
+  useEffect(() => {
+    if (!on) return
+    const t = setTimeout(() => setOn(false), 5000)
+    return () => clearTimeout(t)
+  }, [on])
+  if (!on || !was) return null
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] z-40 flex justify-center px-4 sm:bottom-6">
+      <p role="status" className="pop-in rounded-2xl bg-panel-3 px-4 py-2.5 text-center text-[13px] font-semibold shadow-lg ring-1 ring-line">
+        Lineup Lab updated <span className="font-medium text-muted">{solid(`${was} → ${VERSION}`)}</span>
+      </p>
+    </div>
+  )
+}

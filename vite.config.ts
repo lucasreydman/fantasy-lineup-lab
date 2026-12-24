@@ -1,3 +1,4 @@
+import { execSync } from 'node:child_process'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig, type Plugin } from 'vite'
@@ -27,13 +28,34 @@ function devApi(): Plugin {
   }
 }
 
+/**
+ * v1.<number of commits>. Vercel copies only the last few commits, so the rest are
+ * fetched first (the repo is public). '' rather than a wrong number if that fails.
+ */
+function version(): string {
+  const git = (args: string) => execSync(`git ${args}`, { stdio: ['ignore', 'pipe', 'ignore'], timeout: 30_000 }).toString().trim()
+  try {
+    if (git('rev-parse --is-shallow-repository') === 'true') {
+      const { VERCEL_GIT_REPO_OWNER: owner, VERCEL_GIT_REPO_SLUG: repo, VERCEL_GIT_COMMIT_SHA: sha } = process.env
+      git(`fetch --unshallow --filter=tree:0 https://github.com/${owner}/${repo}.git ${sha}`)
+    }
+    return `v1.${git('rev-list --count HEAD')}`
+  } catch {
+    console.warn('No version number: git history not available')
+    return ''
+  }
+}
+
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(version()) },
   plugins: [
     react(),
     tailwindcss(),
     devApi(),
     VitePWA({
       registerType: 'autoUpdate',
+      // Registered in src/lib/update.ts, which also reloads into a new version.
+      injectRegister: false,
       includeAssets: ['favicon.svg', 'icon.svg', 'apple-touch-icon.png'],
       manifest: {
         name: 'Lineup Lab',
