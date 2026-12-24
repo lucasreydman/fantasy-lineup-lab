@@ -396,7 +396,7 @@ export default function App() {
             <div className="ml-auto flex min-w-0 items-center gap-2.5">
               <TeamAvatar url={leagueAvatar(loaded.league.avatar)} name={loaded.league.name} size={28} />
               <div className="min-w-0 leading-tight">
-                <div className="break-words text-[13px] font-semibold">{loaded.league.name}</div>
+                <h1 className="break-words text-[13px] font-semibold">{loaded.league.name}</h1>
                 <div className="break-words text-[11px] text-muted">
                   {chopped && !over ? `${stillIn.length} of ${loaded.teams.length} teams left` : `${loaded.teams.length} teams`} · {scoringLabel(loaded.league.scoring_settings)} ·{' '}
                   {over ? `${loaded.league.season}, finished` : `Week ${loaded.currentWeek}`}

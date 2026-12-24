@@ -5,7 +5,7 @@ import { TeamAvatar } from './ui'
 export function WhichTeam({ teams, onPick }: { teams: Team[]; onPick: (rosterId: number) => void }) {
   return (
     <div className="mx-auto max-w-xl">
-      <h1 className="text-[20px] font-bold tracking-tight">Which team is yours?</h1>
+      <h2 className="text-[20px] font-bold tracking-tight">Which team is yours?</h2>
       <p className="mt-1 text-[13px] text-muted">Not in this league? Pick any team to look around.</p>
       <div className="mt-4 grid gap-2 sm:grid-cols-2">
         {teams.map((t) => (

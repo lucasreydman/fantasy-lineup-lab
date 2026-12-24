@@ -102,7 +102,7 @@ export function Impact({ me, partner, week, onWeek, hasTrade, players }: ImpactP
   return (
     <div className="rounded-2xl bg-panel p-4 ring-1 ring-line">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-[13px] font-semibold uppercase tracking-wider text-muted">Projected impact · {range}</h2>
+        <h3 className="text-[13px] font-semibold uppercase tracking-wider text-muted">Projected impact · {range}</h3>
         {hasTrade && <Verdict me={me.ev.delta} partner={partner.ev.delta} />}
       </div>
       <div className="grid gap-3 md:grid-cols-2">

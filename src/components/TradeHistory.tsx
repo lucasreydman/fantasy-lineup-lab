@@ -311,6 +311,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
   if (!trades.length)
     return (
       <div className="rounded-2xl bg-panel px-5 py-12 text-center text-[14px] text-muted ring-1 ring-line">
+        <h2 className="sr-only">Trade history</h2>
         No trades in this league yet this season.
       </div>
     )

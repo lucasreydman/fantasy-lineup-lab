@@ -366,6 +366,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
           <span className="font-semibold text-warn">{closed}</span> Anything you build here is only a what-if.
         </p>
       )}
+      <h2 className="sr-only">Trade lab</h2>
       <div className="grid gap-3 md:grid-cols-[1fr_auto_1fr] md:items-center">
         <TeamSelect
           label="Your team"
@@ -450,9 +451,9 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
           <TradeAlerts incoming={incoming} players={players} flagsFor={flagsFor} onOpen={setCard} />
 
           <div className="flex items-center justify-between pt-2">
-            <h2 className="text-[13px] font-semibold uppercase tracking-wider text-muted">
+            <h3 className="text-[13px] font-semibold uppercase tracking-wider text-muted">
               Lineups after trade · Week {viewWeek}
-            </h2>
+            </h3>
             {view.weeks.length > 1 && (
               <div className="flex items-center gap-1">
                 <WeekArrow dir={-1} disabled={weekIdx <= 0} onClick={() => setViewWeek(view.weeks[weekIdx - 1])} />

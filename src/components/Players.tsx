@@ -196,17 +196,17 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-        <h2 className="flex items-center gap-2 text-xl font-bold tracking-tight">
-          Player rankings
+        <div className="flex items-center gap-2">
+          <h2 className="text-xl font-bold tracking-tight">Player rankings</h2>
           <button
             type="button"
             onClick={() => setHelp(!help)}
             aria-expanded={help}
-            className="rounded-full px-3 py-1 text-[12px] font-semibold tracking-normal text-muted ring-1 ring-line hover:text-ink"
+            className="rounded-full px-3 py-1 text-[12px] font-semibold text-muted ring-1 ring-line hover:text-ink"
           >
             What's Value?
           </button>
-        </h2>
+        </div>
         <ProjectionToggle mode={mode} onChange={onMode} blend={board.blend} />
       </div>
 
