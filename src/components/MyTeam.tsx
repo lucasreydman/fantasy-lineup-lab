@@ -596,7 +596,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
           {listed.slice(todo.addAt)}
           {todo.noLineup && <Empty>No lineup set in Sleeper yet. The best one is below.</Empty>}
           {!noGame && !bestBall && !todo.noLineup && !swapsLeft.length && (
-            <p className="border-b border-line/60 px-4 py-2.5 text-[12.5px] text-muted last:border-b-0">Your Sleeper lineup is the best one.</p>
+            <p className="border-b border-line/60 px-4 py-2.5 text-[12.5px] text-muted last:border-b-0">{todo.moves.some((m) => m.plan) ? 'Nothing else to change in your Sleeper lineup.' : 'Your Sleeper lineup is the best one.'}</p>
           )}
           {bestBall && !noGame && (
             <p className="border-b border-line/60 px-4 py-2.5 text-[12.5px] text-muted last:border-b-0">Best ball: your best lineup counts on its own, so there's none to set.</p>
