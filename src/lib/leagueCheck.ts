@@ -39,6 +39,8 @@ export interface LeagueLine {
   tossUp: boolean
   /** The first kickoff to beat (ms). */
   lock: number | null
+  /** `lock` is the waiver run the pickup has to be claimed by. */
+  claim: boolean
   /** This week is final: the week the list is for. */
   forWeek: number | null
 }
@@ -93,7 +95,7 @@ export function lineOf(
     const { in: on, out, to, fromIr } = m.step
     first = then([...(on ? [['Activate', { id: on }]] : []), ...(out ? [[...makeRoom(out, to === 'ir'), ...(fromIr ? ['from IR'] : [])]] : [])])
   } else if (noLineup) first = ['No lineup set in Sleeper yet']
-  else if (add) first = then([['Add', { id: add.id }], ...add.toIr.map((id) => makeRoom(id, true)), ...add.drops.map((id) => makeRoom(id, false))])
+  else if (add) first = then([[todo.claim ? 'Claim' : 'Add', { id: add.id }], ...add.toIr.map((id) => makeRoom(id, true)), ...add.drops.map((id) => makeRoom(id, false))])
   else if (wait?.plan) first = ['Keep', { id: wait.plan.id }, 'in; if he\'s out,', { id: wait.plan.backup }]
   if (first && typeof first[0] === 'string') first[0] = first[0][0].toUpperCase() + first[0].slice(1)
   // The lines that start the pickup are part of it.
@@ -106,6 +108,7 @@ export function lineOf(
     expected: onlyAdd && weighted,
     tossUp: moves.some((m) => m.swap && m.swap.in !== add?.id) && tooClose(todo),
     lock: firstLock(todo),
+    claim: todo.claim && firstLock(todo) === todo.addBy,
     forWeek: todo.forWeek,
   }
 }

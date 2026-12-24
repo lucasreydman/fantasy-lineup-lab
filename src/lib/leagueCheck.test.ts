@@ -5,7 +5,7 @@ import type { League, MatchupRow, Player, Team } from './types'
 
 const none = { activations: [], toIr: [], drops: [] }
 // `addAt` past the end: the pickup comes last.
-const todo = { moves: [], after: null, add: null, addBy: null, addAt: 9, noLineup: false, addRest: 0, gain: 0, forWeek: null }
+const todo = { moves: [], after: null, add: null, addBy: null, claim: false, addAt: 9, noLineup: false, addRest: 0, gain: 0, forWeek: null }
 const swap = (over = {}) => ({ slot: 'WR', in: 'a', out: 'b', shifts: [], gain: 4, tossUp: false, by: 200, ...over })
 const step = (over = {}) => ({ in: null, out: null, to: null, fromIr: false, ...over })
 const add = { id: 'fa', net: 3, drops: ['cut'], toIr: ['hurt'] }
@@ -13,7 +13,7 @@ const add = { id: 'fa', net: 3, drops: ['cut'], toIr: ['hurt'] }
 describe('a league in one line', () => {
   it('leads with the first move, and counts the rest', () => {
     const line = lineOf({ ...todo, gain: 6, moves: [{ by: 200, swap: swap() }, { by: 100, swap: swap({ in: 'c', out: null, gain: 2 }) }], add, addBy: 300 }, true)
-    expect(line).toEqual({ first: ['Start', { id: 'a' }, 'over', { id: 'b' }], later: false, count: 3, gain: 6, expected: false, tossUp: false, lock: 100, forWeek: null })
+    expect(line).toEqual({ first: ['Start', { id: 'a' }, 'over', { id: 'b' }], later: false, count: 3, gain: 6, expected: false, tossUp: false, lock: 100, claim: false, forWeek: null })
   })
 
   it('leads with a pickup that locks first', () => {

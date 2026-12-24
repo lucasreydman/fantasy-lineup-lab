@@ -365,11 +365,12 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
   /** The total of the lineup listed below, which a plan can leave short of the projection. */
   const shownTotal = instead.length ? mine.shown.reduce((sum, s) => sum + s.points, 0) : mine.lineup.total
   const swapsLeft = todo.moves.flatMap((m) => (m.swap ? [m.swap] : []))
-  /** When a step has to be done by, marked when it's the first to lock. */
-  const lockNote = (by: number | null) =>
+  /** When a step has to be done by, marked when it's the first to lock. `claim`: it's a waiver run. */
+  const lockNote = (by: number | null, claim = false) =>
     by && (
       <span className={by === nextLock ? 'font-semibold text-teal' : 'text-muted'}>
-        {by === nextLock && 'locks next, '}
+        {by === nextLock && !claim && 'locks next, '}
+        {claim && 'claim '}
         <span className="whitespace-nowrap">by {kickLabel(by)}</span>
       </span>
     )
@@ -555,9 +556,9 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
             <span className="text-[11px] font-medium"> {mine.weighted ? 'exp. pts' : 'pts'}</span>
           </span>
         }
-        note={lockNote(todo.addBy)}
+        note={lockNote(todo.addBy, todo.claim)}
       >
-        Add <Who id={pick.id} players={players} onOpen={setCard} />
+        {todo.claim ? 'Claim' : 'Add'} <Who id={pick.id} players={players} onOpen={setCard} />
         {pick.toIr.map((id) => (
           <span key={id}>
             , move <Who id={id} players={players} onOpen={setCard} /> to IR
@@ -595,6 +596,13 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
       </Step>
     )
   }
+
+  /** Beside the pickups, or above the one in the list. */
+  const blocked = mine.ir.blocking.map((id) => (
+    <p key={id} className="border-b border-line/60 px-4 py-2 text-[12.5px] text-muted">
+      <Who id={id} players={players} onOpen={setCard} /> can't stay on IR ({players.get(id)?.injury ?? 'healthy'}): Sleeper blocks adds until you activate or drop him.
+    </p>
+  ))
 
   const listed = todo.moves.map((m) => (m.step ? irStep(m.step, m.by) : startStep(m.swap, m.plan, m.by)))
 
@@ -652,6 +660,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
           }
         >
           {listed.slice(0, todo.addAt)}
+          {todo.add && blocked}
           {todo.add && addStep(todo.add)}
           {listed.slice(todo.addAt)}
           {todo.noLineup && <Empty>No lineup set in Sleeper yet. The best one is below.</Empty>}
@@ -983,11 +992,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
                   ))}
               </div>
             )}
-            {mine.ir.blocking.map((id) => (
-              <p key={id} className="border-b border-line/60 px-4 py-2 text-[12.5px] text-muted">
-                <Who id={id} players={players} onOpen={setCard} /> can't stay on IR ({players.get(id)?.injury ?? 'healthy'}): Sleeper blocks adds until you activate or drop him.
-              </p>
-            ))}
+            {!todo.add && blocked}
             {below && <p className="border-b border-line/60 px-4 py-2.5 text-[11.5px] text-warn">{below}</p>}
             {mine.liveWeeks.length === 0 && <Empty>No games left that count, so no pickup can help now.</Empty>}
             {mine.liveWeeks.length > 0 && mine.pickups.length === 0 && (

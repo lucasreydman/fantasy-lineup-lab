@@ -449,7 +449,7 @@ function TodoLine({ line, players }: { line: LeagueLine | 'failed' | 'no project
       </span>
     ),
     line.forWeek && `for Week ${line.forWeek}`,
-    line.lock && `first lock ${kickLabel(line.lock)}`,
+    line.lock && `${line.claim ? 'claim by' : 'first lock'} ${kickLabel(line.lock)}`,
   ].filter(Boolean)
   return (
     <div className="mt-1.5 text-[12.5px] leading-6">

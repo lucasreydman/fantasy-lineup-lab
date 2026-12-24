@@ -82,6 +82,30 @@ export function swapKept(ctx: EvalContext, pos: string, id: string, out: string 
   return edgeReliability(ctx.weeks[0])(pos, week)
 }
 
+const HOUR = 3_600_000
+const PACIFIC = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', weekday: 'short', hour: 'numeric', hourCycle: 'h23' })
+const pacific = (ms: number) => {
+  const parts = PACIFIC.formatToParts(ms)
+  const of = (type: string) => parts.find((p) => p.type === type)!.value
+  return { day: of('weekday'), hour: Number(of('hour')) }
+}
+
+/**
+ * Leagues with waivers on every day: nobody can be added on the spot, only claimed at a daily run. The last run
+ * still to come that a pickup due by `deadline` can go through at, null when there's none left, and undefined
+ * where the rule isn't known to hold. The settings are undocumented (README: how it was measured), so it's
+ * kept to exactly what was seen: `daily_waivers_days` 5461, runs Wednesday to Sunday, done within the hour.
+ */
+export function claimBy(settings: Record<string, unknown>, deadline: number | null, now: number): number | null | undefined {
+  const at = settings.daily_waivers_hour
+  if (settings.daily_waivers !== 1 || settings.daily_waivers_days !== 5461 || typeof at !== 'number' || !Number.isInteger(at) || at < 0 || at > 23 || !deadline) return undefined
+  const none = ['Mon', 'Tue']
+  if (none.includes(pacific(deadline).day)) return undefined
+  let run = Math.floor(deadline / HOUR) * HOUR - HOUR
+  while (pacific(run).hour !== at) run -= HOUR
+  return run > now && !none.includes(pacific(run).day) ? run : null
+}
+
 /** How many of a position a roster can usefully hold before the next one is dead weight. */
 export function positionCaps(slots: string[]): Record<string, number> {
   const count = (pred: (s: string) => boolean) => slots.filter(pred).length

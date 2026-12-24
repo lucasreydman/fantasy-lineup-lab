@@ -321,15 +321,20 @@ export function addAt(list: Move[], add: Add, team: Team, limit: number, irSlots
   return at
 }
 
-/** The list with a pickup in it: made in time for the line that uses him, if one does. */
-export function inOrderWith(add: Add, steps: RosterStep[], swaps: Swap[], kickoff: (id: string) => number | null, plans: Plan[], team: Team, limit: number, irSlots: number): { moves: Move[]; addBy: number | null; addAt: number } {
+/**
+ * The list with a pickup in it: made in time for the line that uses him, if one does, or by the last waiver run
+ * before that (`claimBy`, null when there's none left) where he has to be claimed.
+ */
+export function inOrderWith(add: Add, steps: RosterStep[], swaps: Swap[], kickoff: (id: string) => number | null, plans: Plan[], team: Team, limit: number, irSlots: number, claimBy: (deadline: number | null) => number | null | undefined = () => undefined): { moves: Move[]; addBy: number | null; addAt: number; claim: number | null | undefined } {
+  const usesOf = (list: Move[]) => list.filter((m) => named(m).includes(add.id))
+  const deadline = firstOf([add.by, ...usesOf(inOrder([], swaps, kickoff, plans)).map((m) => m.by)])
+  const claim = claimBy(deadline)
+  const addBy = claim ?? deadline
   const build = (pickup?: string) => {
-    const usesOf = (list: Move[]) => list.filter((m) => named(m).includes(add.id))
-    const addBy = firstOf([add.by, ...usesOf(inOrder([], swaps, kickoff, plans)).map((m) => m.by)])
     const moves = inOrder(steps, swaps, kickoff, plans, pickup, addBy)
     const uses = usesOf(moves)
     const at = addAt(moves, { ...add, by: addBy }, team, limit, irSlots)
-    return { list: { moves, addBy, addAt: at }, early: moves.slice(0, at).some((m) => uses.includes(m)) }
+    return { list: { moves, addBy, addAt: at, claim }, early: moves.slice(0, at).some((m) => uses.includes(m)) }
   }
   const { list, early } = build()
   // A line that starts him can lock before the steps that make his room: then those go first.

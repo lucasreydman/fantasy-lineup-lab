@@ -30,21 +30,24 @@ interface Setup {
   brackets?: Brackets
   type?: number
   score?: [number, number]
-  /** When CCC plays; AAA plays at 1000. */
+  /** When CCC plays, and AAA. */
   kickoff?: number
+  first?: number
   /** Leaves the second game off the scoreboard. */
   missing?: boolean
   slots?: string[]
+  settings?: Record<string, unknown>
+  at?: number
   injured?: Record<string, string>
   chopped?: number
   field?: number
 }
 
 /** Roster 1's week in a four-team league: semifinals in Week 16, the final in Week 17. */
-function run({ points, active, reserve = [], week = 16, later, states = ['final', 'final'], brackets = semis(), type = 0, score = [100, 90], missing, slots = ['RB', 'BN'], chopped, field, kickoff, injured = {} }: Setup) {
+function run({ points, active, reserve = [], week = 16, later, states = ['final', 'final'], brackets = semis(), type = 0, score = [100, 90], missing, slots = ['RB', 'BN'], chopped, field, kickoff, injured = {}, settings = {}, at, first = 1000 }: Setup) {
   const league = {
     league_id: 'L', season: '2026', roster_positions: slots, scoring_settings: { rush_yd: 0.1 },
-    settings: { playoff_week_start: 16, playoff_teams: 4, type, reserve_slots: 1 },
+    settings: { playoff_week_start: 16, playoff_teams: 4, type, reserve_slots: 1, ...settings },
   } as unknown as League
   const team = (rosterId: number, ids: string[], ir: string[] = []) =>
     ({ rosterId, name: `T${rosterId}`, ownerIds: [], active: ids, reserve: ir, taxi: [], starters: [ids[0]], record: { wins: 1, losses: 1, ties: 0, pf: 1 } }) as unknown as Team
@@ -56,7 +59,7 @@ function run({ points, active, reserve = [], week = 16, later, states = ['final'
       id, Object.fromEntries([16, 17].map((w) => [w, { stats: { rush_yd: (w === 17 ? (later?.[id] ?? pts) : pts) * 10 }, opponent: teamOf(id) === 'CCC' ? 'DDD' : 'BBB', away: false }])),
     ]),
   )
-  const games = [game('AAA', 'BBB', states[0]), game('CCC', 'DDD', states[1], kickoff)]
+  const games = [game('AAA', 'BBB', states[0], first), game('CCC', 'DDD', states[1], kickoff)]
   const live = buildLive('2026', week, missing ? games.slice(0, 1) : games, [])
   const scorer = withLive(makeScorer(projections, league.scoring_settings), live, players, league.scoring_settings)
   const rosWeeks = [16, 17].filter((w) => w >= week)
@@ -66,7 +69,7 @@ function run({ points, active, reserve = [], week = 16, later, states = ['final'
   const now = teamNow({
     ...ctx, team: teams[0], leagueView: leagueNumbers({ ...ctx, rankWeeks: rosWeeks, live }), pairings: pairRows(rows),
     week: { rows, roundWeeks: [week], earlier: new Map(), factorOf: () => 1 },
-    brackets, status, seeds: null, noGame: sitsOut(status), live, chopped, field,
+    brackets, status, seeds: null, noGame: sitsOut(status), live, chopped, field, at,
   })
   return { ...now, line: lineOf(now.todo, now.weighted), final: weekFinal(live, week, projections) }
 }
@@ -193,6 +196,35 @@ describe('the pickup in the list', () => {
   it('says who he starts over where there is no lineup to set', () => {
     const bye: Brackets = { winners: [match(1, 1, 3, 4), match(2, 2, 1, null, { p: 1, t2_from: { w: 1 } })], losers: [] }
     expect(run({ points: { rb1: 5, rb2: 1, rb5: 15 }, active: ['rb1', 'rb2'], states: ['pre', 'pre'], brackets: bye }).todo).toMatchObject({ add: { id: 'rb5' }, joined: false, moves: [] })
+  })
+})
+
+describe('where every pickup is a claim', () => {
+  // Runs at 1 am Pacific. AAA plays Saturday at 4:30 pm Eastern, CCC Sunday at 1 pm.
+  const [sat, sun] = ['2026-12-26T21:30:00Z', '2026-12-27T18:00:00Z'].map((t) => Date.parse(t))
+  const run1am = (day: number) => Date.parse(`2026-12-${day}T09:00:00Z`)
+  const settings = { daily_waivers: 1, daily_waivers_days: 5461, daily_waivers_hour: 1 }
+  const week: Setup = { points: { rb1: 10, rb2: 2, rb5: 15, rb9: 14 }, active: ['rb1', 'rb2'], states: ['pre', 'pre'], first: sat, kickoff: sun, settings }
+
+  it('has him claimed by the last run before the deadline', () => {
+    const { todo, line } = run({ ...week, at: run1am(25) + 1 })
+    expect(todo).toMatchObject({ add: { id: 'rb5' }, claim: true, addBy: run1am(26), addAt: 0, moves: [{ by: sat, swap: { in: 'rb5' } }] })
+    expect(line).toMatchObject({ first: ['Claim', { id: 'rb5' }, ',', 'drop', { id: 'rb2' }], lock: run1am(26), claim: true })
+  })
+
+  it('passes over one with no run left, and one whose cut or place locks too soon', () => {
+    // After Saturday's run nobody can start over rb1 or be cut before his game; rb5 still helps next week, but his cut locks today.
+    const late = run({ ...week, at: run1am(26) + 1 })
+    expect(late.todo).toMatchObject({ add: null, claim: false, addBy: null, moves: [] })
+    expect(late.pickups.every((x) => x.weeks.every((w) => w.week === 17))).toBe(true)
+    // With a spot open and an empty chair, Sunday's back is the one to claim.
+    const open = run({ ...week, active: ['rb2'], points: { rb2: 0, rb5: 15, rb9: 14 }, slots: ['RB', 'BN', 'BN'], later: { rb2: 20 }, at: run1am(26) + 1 })
+    expect(open.todo.add?.id).not.toBe('rb5')
+  })
+
+  it('changes nothing in a league with other settings', () => {
+    for (const other of [{}, { ...settings, daily_waivers_days: 14679 }])
+      expect(run({ ...week, settings: other, at: run1am(26) + 1 }).todo).toMatchObject({ add: { id: 'rb5' }, claim: false, addBy: sat })
   })
 })
 
