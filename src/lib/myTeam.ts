@@ -322,12 +322,9 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
   const shown = bestBall ? placed : lateInWidest(placed, { positionsOf: leagueView.positionsOf, kickoff, started })
 
   const cuts = pickups.flatMap((x) => x.drops)
-  const note = [
-    env.keepers && (cuts.length || baseline?.anyway.drops.length || comingBack.some((r) => r.drop))
-      ? "Drops are judged on this season only, not on a player's value next year."
-      : '',
-    new Set(cuts).size < cuts.length ? 'Pickups that drop the same player are alternatives: choose one.' : '',
-  ].filter(Boolean).join(' ')
+  const note = env.keepers && (cuts.length || baseline?.anyway.drops.length || comingBack.some((r) => r.drop))
+    ? "Drops are judged on this season only, not on a player's value next year."
+    : ''
 
   const table = [...teams].sort(
     (a, b) => b.record.wins + b.record.ties / 2 - (a.record.wins + a.record.ties / 2) || b.record.pf - a.record.pf,
@@ -336,6 +333,8 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
     // The moves the list above makes now, with the cuts straight from IR an add needs when there is one.
     anyway: first ? (pickups.length && !first.held ? first.moves : withoutSpareIrCuts(team, first.moves, env.irSlots)) : null,
     note,
+    /** Said beside the pickups themselves: the list at the top only has one. */
+    either: new Set(cuts).size < cuts.length ? 'Pickups that drop the same player are alternatives: choose one.' : '',
     ir: { comingBack, staying, returns: (after ?? first?.ev ?? baseline)?.returns ?? [], open: irOpen, slots: env.irSlots, stashable, tags: irTags(league.settings) },
     lastGame, forGood, lineup, shown, bench, roster, laterRoster: after?.rosterAfter ?? moved, todo, pickups, now, weights, weighted, liveWeeks,
     seed: seeds?.get(team.rosterId) ?? null,

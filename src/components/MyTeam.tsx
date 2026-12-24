@@ -217,7 +217,7 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
       weights: Object.fromEntries(mine.weights),
       weighted: mine.weighted,
       anyway: mine.anyway,
-      note: mine.note,
+      note: [mine.note, mine.either].filter(Boolean).join(' '),
       forGood: mine.lastGame ? { game: mine.lastGame, ids: [...(mine.anyway?.drops ?? []), ...mine.pickups.flatMap((x) => x.drops)].filter(mine.forGood) } : null,
       list: mine.pickups.map((x) => ({ id: x.id, net: x.net, drops: x.drops, toIr: x.toIr, wait: [...new Set(x.drops.flatMap((id) => cutRisk(id, mine.liveWeeks[0]).map((p) => p.id)))] })),
     })
@@ -337,6 +337,7 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
   const { todo } = mine
   const others = mine.pickups.filter((x) => x !== todo.add)
   const noteUp = !!mine.note && (todo.moves.some((m) => m.step?.to === 'cut') || !!todo.add?.drops.length)
+  const below = [noteUp ? '' : mine.note, mine.either].filter(Boolean).join(' ')
   const waiting = todo.after
     ? [
         ...todo.after.activations.map((id) => ({ id, verb: 'activate' })),
@@ -961,7 +962,7 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
                   ))}
               </div>
             )}
-            {mine.note && !noteUp && <p className="border-b border-line/60 px-4 py-2.5 text-[11.5px] text-warn">{mine.note}</p>}
+            {below && <p className="border-b border-line/60 px-4 py-2.5 text-[11.5px] text-warn">{below}</p>}
             {mine.liveWeeks.length === 0 && <Empty>No games left that count, so no pickup can help now.</Empty>}
             {mine.liveWeeks.length > 0 && mine.pickups.length === 0 && (
               <Empty>
