@@ -1,6 +1,6 @@
 @import 'tailwindcss';
 
-/* Figtree for reading, Alfa Slab One for headings and scores (both SIL Open Font License). */
+/* Figtree for reading, Barlow Condensed for headings and scores (both SIL Open Font License). */
 @font-face {
   font-family: 'Figtree';
   font-weight: 400 800;
@@ -16,17 +16,21 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 @font-face {
-  font-family: 'Alfa Slab One';
-  font-weight: 400;
+  font-family: 'Barlow Condensed';
+  font-weight: 700;
+  /* Narrow and small for its size: drawn larger, to match Figtree beside it. */
+  size-adjust: 118%;
   font-display: swap;
-  src: url('./assets/alfa-slab-one-latin-ext.woff2') format('woff2');
+  src: url('./assets/barlow-condensed-latin-ext.woff2') format('woff2');
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 @font-face {
-  font-family: 'Alfa Slab One';
-  font-weight: 400;
+  font-family: 'Barlow Condensed';
+  font-weight: 700;
+  /* Narrow and small for its size: drawn larger, to match Figtree beside it. */
+  size-adjust: 118%;
   font-display: swap;
-  src: url('./assets/alfa-slab-one-latin.woff2') format('woff2');
+  src: url('./assets/barlow-condensed-latin.woff2') format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
@@ -55,7 +59,7 @@
   /* The other side in a chart of two. */
   --color-them: #8fb0ff;
   --font-sans: 'Figtree', ui-sans-serif, system-ui, sans-serif;
-  --font-slab: 'Alfa Slab One', 'Figtree', ui-serif, serif;
+  --font-display: 'Barlow Condensed', 'Figtree', ui-sans-serif, sans-serif;
   /* One feel for everything that moves: quick off the mark, soft landing. */
   --ease-glide: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
@@ -70,10 +74,10 @@
   --bar-h: calc(54px + var(--bar-pad));
 }
 
-/* Headings and scores. The slab has one weight: never let the browser fake a bolder one. */
+/* Headings and scores. Only the bold is loaded: never let the browser fake a bolder one. */
 @utility display {
-  font-family: var(--font-slab);
-  font-weight: 400;
+  font-family: var(--font-display);
+  font-weight: 700;
   font-synthesis: none;
 }
 
@@ -97,8 +101,8 @@ body {
   h1,
   h2,
   h3 {
-    font-family: var(--font-slab);
-    font-weight: 400;
+    font-family: var(--font-display);
+    font-weight: 700;
     font-synthesis: none;
   }
   /* A pill beside a heading stays in the reading face. */
