@@ -3,12 +3,13 @@ import { lineupAt, SLOT_LABEL, starterSlots } from '../lib/lineup'
 import { describeStatus, playoffSeeds, seasonStatus, standingOrder, TONE_CLASS } from '../lib/bracket'
 import { playerFlags, unsaid } from '../lib/flags'
 import { gameLabel, type LiveWeek } from '../lib/live'
+import { chopFor } from '../lib/chopped'
 import { bestNote, gameFor, winLabel } from '../lib/liveMatchup'
 import { tossUp, type RosterStep, type Swap } from '../lib/moves'
 import { firstLock, leagueNumbers, sitsOut, teamNow } from '../lib/myTeam'
 import type { Plan } from '../lib/plan'
 import type { ProjectionMode } from '../lib/scoring'
-import { playoffWeeks, tradesOpen } from '../lib/season'
+import { isChopped, playoffWeeks, tradesOpen } from '../lib/season'
 import { carryPairs, getMatchupRows, pairRows } from '../lib/sleeper'
 import type { League, MatchupRow, Player, Team } from '../lib/types'
 import { pointsSoFar, roundWeeksOf, useLiveWeek } from '../lib/useLiveWeek'
@@ -22,6 +23,8 @@ import { fmt1, gainOf, GradeChip, GradeStack, InjuryTag, kickLabel, PlayerAvatar
 interface Props {
   league: League
   teams: Team[]
+  /** The whole league: a chopped one's `teams` are only those still in. */
+  everyone: Team[]
   players: Map<string, Player>
   currentWeek: number
   meRosterId: number
@@ -43,7 +46,7 @@ const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a +
 const pct = (x: number) => (x >= 1 ? '100%' : x >= 0.995 ? '>99%' : x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`
 
-export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, onMode, onNavigate, live, refresh, active, onMyPickups }: Props) {
+export function MyTeam({ league, teams, everyone, players, currentWeek, meRosterId, mode, onMode, onNavigate, live, refresh, active, onMyPickups }: Props) {
   const [teamId, setTeamId] = useState(meRosterId)
   const [card, setCard] = useState<string | null>(null)
   // The week the lineup and bench show, when it isn't the one the page opens on: earlier ones as played, later ones projected.
@@ -123,6 +126,12 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
     const opp = pair && teams.find((t) => t.rosterId !== team.rosterId && pair.includes(t.rosterId))
     return board && week.rows && opp ? gameFor([team, opp], { ...week, league, players, week: currentWeek, board, rows: week.rows }) : null
   }, [board, week, pairings, team, teams, league, players, currentWeek])
+
+  // A chopped league has no game: the chance of being the lowest score, as the Matchup tab has it.
+  const chop = useMemo(
+    () => (isChopped(league) && board && week.rows ? chopFor(everyone, { ...week, league, players, week: currentWeek, board, rows: week.rows }) : null),
+    [board, week, everyone, league, players, currentWeek],
+  )
 
   // Another week's lineup: what was started and scored for one already played, the best projected one for one to come.
   const other = useMemo(() => {
@@ -233,6 +242,8 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
   const playedThisSeason = team.record.wins + team.record.losses + team.record.ties > 0
   const [us, them] = game?.sides ?? []
   const best = game && bestNote(game)
+  const chopAt = chop ? chop.teams.findIndex((x) => x.side.team.rosterId === team.rosterId) : -1
+  const atRisk = chop?.teams[chopAt]
   // Every starter's game is over: the number on the board is the week's score.
   const weekDone = mine.now.started && mine.now.toPlay === 0 && mine.now.playing === 0
   const leftNote = (s: { toPlay: number; playing: number }) =>
@@ -690,6 +701,16 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
             value={status.kind === 'bye' ? 'Bye' : status.kind === 'finished' ? statusText.pill : 'Out'}
             note={status.kind === 'bye' ? `Next: ${statusText.detail}` : status.kind === 'missed' ? 'Missed the playoffs · season over' : statusText.detail}
             tone={status.kind === 'bye' ? 'text-teal' : status.kind === 'finished' && status.place === 1 ? 'text-warn' : 'text-muted'}
+            onClick={() => onNavigate('matchup')}
+          />
+        ) : chop && atRisk ? (
+          <Tile
+            wide
+            label="Est. chance of the lowest score"
+            value={winLabel(atRisk.chance, chop.over)}
+            unit={`the lowest of ${chop.teams.length} is out`}
+            note={`${chop.over ? `${fmt1(atRisk.side.total.actual)} final` : `${atRisk.side.total.actual ? `${fmt1(atRisk.side.total.actual)} so far · ` : ''}${fmt1(atRisk.side.total.live)} projected as set`}, ${chopAt ? `${ordinal(chopAt + 1)} lowest` : 'lowest'} →`}
+            tone={atRisk.chance * chop.teams.length >= 1.25 ? 'text-te' : atRisk.chance * chop.teams.length <= 0.75 ? 'text-up' : 'text-ink'}
             onClick={() => onNavigate('matchup')}
           />
         ) : (

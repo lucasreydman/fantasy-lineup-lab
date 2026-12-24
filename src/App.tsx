@@ -505,6 +505,7 @@ export default function App() {
                   key={loaded.league.league_id}
                   league={loaded.league}
                   teams={stillIn}
+                  everyone={loaded.teams}
                   players={loaded.players}
                   currentWeek={loaded.currentWeek}
                   meRosterId={loaded.mine}

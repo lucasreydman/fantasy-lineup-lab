@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import { describeStatus, matchName, playoffSeeds, roundOfWeek, seasonStatus, sidesOf, standingOrder, TONE_CLASS, type SeasonStatus } from '../lib/bracket'
+import { chopFor, type Chop } from '../lib/chopped'
 import { bestNote, gameFor, lastPlayers, winLabel, type LastPlayers, type LiveLine, type Side } from '../lib/liveMatchup'
 import { playoffRounds } from '../lib/power'
 import type { ProjectionMode } from '../lib/scoring'
@@ -122,6 +123,11 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
     return gameFor([asPlayed(pair[0]), asPlayed(pair[1])], { ...ctx, board: { ...board, scorer: { ...board.scorer, points, proj: points } } })
   }, [board, rows, selected, byId, players, league, currentWeek, live, seasonOver])
   const sides = game?.sides
+  const chopped = isChopped(league) && !seasonOver
+  const chop = useMemo(
+    () => (chopped && board && rows ? chopFor(teams, { ...live, league, players, week: currentWeek, board, rows }) : null),
+    [chopped, board, rows, teams, live, league, players, currentWeek],
+  )
 
   if (error || loadError)
     return (
@@ -158,7 +164,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold tracking-tight">
-            Week {currentWeek} {seasonOver ? 'results' : 'matchup'}
+            Week {currentWeek} {seasonOver ? 'results' : chop ? 'survival' : 'matchup'}
             {!seasonOver && myStatus && status?.kind !== 'regular' && (
               <span className={`ml-2 align-middle rounded-full px-2.5 py-0.5 text-[11px] font-bold ${TONE_CLASS[myStatus.tone]}`}>{myStatus.pill}</span>
             )}
@@ -197,7 +203,9 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
         </div>
       )}
 
-      {pairings.length === 0 ? (
+      {chop ? (
+        <ChopList chop={chop} me={meRosterId} />
+      ) : pairings.length === 0 ? (
         <div className="rounded-2xl bg-panel px-5 py-10 text-center text-[13px] text-muted ring-1 ring-line">
           {isChopped(league) ? 'A chopped league has no head-to-head games: the lowest score each week is out.' : `No games on the schedule in Week ${currentWeek}.`}
         </div>
@@ -320,6 +328,45 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
 
       {card && <BoardSheet id={card} board={board} players={players} currentWeek={currentWeek} rosWeeks={[currentWeek]} onClose={closeCard} />}
     </div>
+  )
+}
+
+/** A chopped league's week: every team still in, the likeliest to go first. */
+function ChopList({ chop, me }: { chop: Chop; me: number }) {
+  const scored = chop.over || chop.teams.some((x) => x.side.total.actual)
+  return (
+    <>
+      <section className="overflow-hidden rounded-2xl bg-panel ring-1 ring-line">
+        <header className="flex justify-between gap-3 border-b border-line px-4 py-2 text-[10.5px] font-semibold uppercase tracking-wider text-muted">
+          <span>The lowest score is out</span>
+          <span className="text-right">Chance of being lowest</span>
+        </header>
+        {chop.teams.map(({ side: { team, total }, chance }) => (
+          <div
+            key={team.rosterId}
+            className={`flex items-center gap-3 border-b border-line/60 px-4 py-2.5 last:border-b-0 ${team.rosterId === me ? 'bg-teal/[0.07]' : ''}`}
+          >
+            <TeamAvatar url={team.avatarUrl} name={team.name} size={32} />
+            <div className="min-w-0 flex-1">
+              <div className={`break-words text-[14px] font-semibold ${team.rosterId === me ? 'text-teal' : ''}`}>{team.name}</div>
+              <div className="tabular text-[12px] text-muted">
+                {scored && <span className="font-semibold text-ink">{fmt1(total.actual)}</span>}
+                {chop.over ? ' final' : `${scored ? ' so far · ' : ''}${fmt1(total.live)} projected · ${total.yetToPlay ? `${total.yetToPlay} left` : 'all done'}`}
+              </div>
+            </div>
+            <span className={`tabular shrink-0 text-[20px] font-bold ${chance * chop.teams.length >= 1.25 ? 'text-te' : 'text-ink'}`}>
+              {winLabel(chance, chop.over)}
+            </span>
+          </div>
+        ))}
+      </section>
+      {!chop.over && (
+        <p className="text-[11.5px] leading-relaxed text-faint">
+          Estimated from each team's points so far, its projection for what's left, and how far those projections typically miss. Lineups are
+          the ones set in Sleeper. A tie for lowest splits the chance. Players hurt mid-game still count in full.
+        </p>
+      )}
+    </>
   )
 }
 
