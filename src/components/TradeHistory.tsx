@@ -638,9 +638,11 @@ function story(
         detail: `${nameOf(now!)} had the edge the day it was made (+${fmt1(trade.marginThen)}) and ${
           trade.marginNow > trade.marginThen * 1.25 ? 'has stretched it' : 'still has it'
         } (+${fmt1(trade.marginNow)}). ${
-          trade.marginThen < Math.max(20, 4 * trade.weeks.length)
+          trade.notFleece === 'small'
             ? "It wasn't lopsided when it was made, so not a fleece."
-            : "It doesn't stand as lopsided once the injuries are taken out, so not a fleece."
+            : trade.notFleece === 'shrank'
+              ? "The gap has closed since, so not a fleece."
+              : "It isn't lopsided once the injuries are taken out, so not a fleece."
         }${why}`,
       }
     case 'flipped':

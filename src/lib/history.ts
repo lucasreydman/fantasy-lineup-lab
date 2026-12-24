@@ -129,6 +129,11 @@ export interface TradeEval {
   flipped: boolean
   /** How the deal reads with hindsight. */
   kind: TradeKind
+  /**
+   * Why a deal the same side still leads ('held') isn't a fleece: the lead was 'small' on
+   * the day, it 'shrank' since, or it's only this big because of 'injuries'. Null otherwise.
+   */
+  notFleece: 'small' | 'shrank' | 'injuries' | null
   /** How far the result has moved from the day's read, from the current winner's side. */
   swing: number
   /**
@@ -416,6 +421,15 @@ export function gradeTrade(trade: RawTrade, ctx: HistoryCtx, all: RawTrade[] = [
   // What the current winner's lead is with the injuries taken out: a fleece has to stand without them.
   const winnerSide = sides.find((s) => s.rosterId === now.winner)
   const sharpLead = winnerSide ? winnerSide.nowNet - winnerSide.injury : 0
+  const kind: TradeKind = ungraded
+    ? 'ungraded'
+    : then.winner === null
+      ? now.winner === null ? 'even' : 'aged'
+      : now.winner === null
+        ? 'fizzled'
+        : then.winner !== now.winner
+          ? 'flipped'
+          : Math.min(then.margin, now.margin, sharpLead) >= lopsided ? 'robbery' : 'held'
   return {
     id: trade.transaction_id,
     when: trade.status_updated || trade.created,
@@ -428,15 +442,8 @@ export function gradeTrade(trade: RawTrade, ctx: HistoryCtx, all: RawTrade[] = [
     marginNow: now.margin,
     flipped: then.winner !== null && now.winner !== null && then.winner !== now.winner,
     ungraded,
-    kind: ungraded
-      ? 'ungraded'
-      : then.winner === null
-        ? now.winner === null ? 'even' : 'aged'
-        : now.winner === null
-          ? 'fizzled'
-          : then.winner !== now.winner
-            ? 'flipped'
-            : Math.min(then.margin, now.margin, sharpLead) >= lopsided ? 'robbery' : 'held',
+    kind,
+    notFleece: kind !== 'held' ? null : then.margin < lopsided ? 'small' : now.margin < lopsided ? 'shrank' : 'injuries',
     // A deal one side is running away with isn't a win-win (or a lose-lose), whatever the hauls did.
     mood:
       ungraded || now.margin >= lopsided

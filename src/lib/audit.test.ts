@@ -125,7 +125,22 @@ describe('verdicts only where they can be backed', () => {
     expect(e.winnerThen).toBe(1)
     expect(e.winnerNow).toBe(1)
     expect(e.sides[0].injury).toBe(48)
-    expect(e.kind).toBe('held')
+    expect(e).toMatchObject({ kind: 'held', notFleece: 'injuries' })
+  })
+
+  it("doesn't blame injuries for a lead that has simply shrunk", () => {
+    // +60 on the day over six weeks (lopsided is 24); `a` has scored 9 a week since, nobody missed a game.
+    const shrank: HistoryCtx = { ...base, currentWeek: 9, projected: (id) => (id === 'a' ? 18 : 8), actual: (id) => (id === 'a' ? 9 : 8) }
+    expect(gradeTrade(trade({}), shrank)).toMatchObject({ kind: 'held', marginThen: 60, marginNow: 6, notFleece: 'shrank' })
+    // The winner's own player missing games cut the lead: that isn't injuries making it either.
+    const hurt: HistoryCtx = { ...shrank, actual: (id, w) => (id === 'a' ? (w < 5 ? 18 : null) : 8) }
+    const e = gradeTrade(trade({}), hurt)
+    expect(e.sides[0].injury).toBe(-40)
+    expect(e).toMatchObject({ kind: 'held', marginNow: 20, notFleece: 'shrank' })
+    // And one that was never lopsided.
+    const small: HistoryCtx = { ...shrank, projected: (id) => (id === 'a' ? 10 : 8), actual: (id) => (id === 'a' ? 10 : 8) }
+    expect(gradeTrade(trade({}), small)).toMatchObject({ kind: 'held', notFleece: 'small' })
+    expect(gradeTrade(trade({}), star).notFleece).toBeNull()
   })
 
   it('judges each side of a three-team deal on its own net', () => {
