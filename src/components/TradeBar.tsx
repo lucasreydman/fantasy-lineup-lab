@@ -56,7 +56,7 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
   return (
     <div className="min-w-0 flex-1">
       <div className="mb-2 flex items-baseline gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">{title}</span>
+        <span className="text-[12px] font-semibold text-muted">{title}</span>
         <span className="break-words text-[11px] text-faint">{subtitle}</span>
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -64,7 +64,7 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
           const p = players.get(id)
           const worst = flagsFor(id)[0]
           return (
-            <span key={id} className="pop-in flex items-center gap-2 rounded-full bg-panel-3 py-1 pr-1 pl-1 text-[13px]">
+            <span key={id} className="pop-in flex items-center gap-2 rounded-full bg-panel-2 py-1 pr-1 pl-1 text-[13px]">
               <button
                 type="button"
                 onClick={() => onOpen(id)}
@@ -95,12 +95,12 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
           <button
             type="button"
             onClick={() => setOpen((o) => !o)}
-            className="flex h-8 items-center gap-1.5 rounded-full border border-dashed border-line px-3 text-[13px] text-muted transition hover:border-teal hover:text-teal"
+            className="flex h-8 items-center gap-1.5 rounded-full border border-dashed border-line px-3 text-[13px] text-muted transition hover:border-brand hover:text-brand"
           >
             <span className="text-base leading-none">+</span> Add player
           </button>
           {open && (
-            <div className="pop-in absolute top-10 left-0 z-30 w-72 overflow-hidden rounded-xl bg-panel-2 shadow-2xl ring-1 ring-line">
+            <div className="pop-in absolute top-10 left-0 z-10 w-72 overflow-hidden rounded-xl bg-panel-2 shadow-2xl ring-1 ring-line">
               <div className="flex items-center border-b border-line">
                 <input
                   autoFocus
@@ -109,12 +109,12 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
                   placeholder="Search roster…"
                   className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-[13px] outline-none placeholder:text-faint"
                 />
-                <button type="button" onClick={() => setOpen(false)} className="px-3 py-2.5 text-[13px] font-semibold text-teal hover:underline">
+                <button type="button" onClick={() => setOpen(false)} className="px-3 py-2.5 text-[13px] font-semibold text-brand hover:underline">
                   Done
                 </button>
               </div>
               <div className="px-3 pt-2 pb-1 text-right text-[11px] text-faint">Proj pts, {span}</div>
-              <div className="max-h-72 overflow-y-auto">
+              <div className="max-h-56 overflow-y-auto">
                 {options.length === 0 && <div className="px-3 py-3 text-[12px] text-faint">No players</div>}
                 {options.map(({ id, p, pts }) => (
                   <button
@@ -167,7 +167,7 @@ interface Props {
 export function TradeBar(props: Props) {
   const empty = props.send.length === 0 && props.receive.length === 0
   return (
-    <div className="relative rounded-2xl bg-panel p-4 ring-1 ring-line">
+    <div className="relative rounded-2xl bg-panel p-4 ring-1 ring-transparent">
       <ResetButton disabled={!props.dirty} onClick={props.onReset} />
       <div className="flex flex-col gap-4 pr-24 md:flex-row md:items-start md:pr-28">
         <TradeSide

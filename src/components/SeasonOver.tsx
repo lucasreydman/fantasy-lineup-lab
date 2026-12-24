@@ -44,9 +44,9 @@ export function SeasonOver(props: Props) {
   return (
     <>
       {renewal && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl bg-teal/[0.07] px-4 py-3 text-[13px] ring-1 ring-teal/30">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl bg-brand/[0.07] px-4 py-3 text-[13px] ring-1 ring-brand/30">
           <span className="font-semibold">The {renewal.season} league is open.</span>
-          <button type="button" onClick={() => onRenewal(renewal.league_id)} className="rounded-full bg-teal px-4 py-2 font-semibold text-bg hover:brightness-110">
+          <button type="button" onClick={() => onRenewal(renewal.league_id)} className="rounded-full bg-brand px-4 py-2 font-semibold text-bg hover:brightness-110">
             Go to the {renewal.season} league
           </button>
         </div>
@@ -99,7 +99,7 @@ function Ending({ league, teams, players, meRosterId, over, view, refresh }: Pro
   }
   if (!winners)
     return (
-      <div className="mb-4 rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-line">
+      <div className="mb-4 rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
         {failed ? (
           <>
             <p className="text-[13px] text-down">Couldn't load how the season ended.</p>
@@ -143,14 +143,14 @@ function Banner({ team, title, won = false, children }: { team: Team; title: str
     <div className={`flex items-center gap-3 rounded-2xl px-4 py-3.5 ring-1 ${won ? 'bg-warn/[0.08] ring-warn/40' : 'bg-panel ring-line'}`}>
       <TeamAvatar url={team.avatarUrl} name={team.name} size={44} />
       <div className="min-w-0">
-        <h2 className={`text-[17px] font-bold tracking-tight ${won ? 'text-warn' : ''}`}>{title}</h2>
+        <h2 className={`text-[17px] font-bold ${won ? 'text-warn' : ''}`}>{title}</h2>
         <div className="mt-0.5 text-[12.5px] text-muted">{children}</div>
       </div>
     </div>
   )
 }
 
-const Note = ({ children }: { children: ReactNode }) => <p className="rounded-2xl bg-panel px-4 py-4 text-[13px] text-muted ring-1 ring-line">{children}</p>
+const Note = ({ children }: { children: ReactNode }) => <p className="rounded-2xl bg-panel px-4 py-4 text-[13px] text-muted ring-1 ring-transparent">{children}</p>
 
 /** Your lineup week by week, as played. */
 function PlayedLineups({ league, teams, players, team, last }: { league: League; teams: Team[]; players: Map<string, Player>; team: Team; last: number }) {

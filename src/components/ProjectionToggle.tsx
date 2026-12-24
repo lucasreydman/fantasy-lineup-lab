@@ -20,7 +20,7 @@ export function ProjectionToggle({
   const [intro, setIntro] = useState(false)
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">Projections</span>
+      <span className="text-[12px] font-semibold text-muted">Projections</span>
       <div className="flex rounded-full bg-panel-2 p-1 ring-1 ring-line">
         {OPTIONS.map((o) => (
           <button
@@ -29,7 +29,7 @@ export function ProjectionToggle({
             onClick={() => onChange(o.m)}
             aria-pressed={mode === o.m}
             className={`rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition ${
-              mode === o.m ? (o.m === 'lab' ? 'bg-wr text-bg' : 'bg-teal text-bg') : 'text-muted hover:text-ink'
+              mode === o.m ? 'bg-brand text-bg' : 'text-muted hover:text-ink'
             }`}
           >
             {o.label}

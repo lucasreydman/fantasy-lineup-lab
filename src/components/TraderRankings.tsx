@@ -5,9 +5,9 @@ import { fmt1, signed, TeamAvatar } from './ui'
 
 const GRADE_COLOR: Record<TraderGrade, string> = {
   A: 'var(--color-up)',
-  B: 'var(--color-teal)',
+  B: 'color-mix(in srgb, var(--color-up) 45%, var(--color-ink))',
   C: 'var(--color-ink)',
-  D: 'var(--color-te)',
+  D: 'var(--color-warn)',
   F: 'var(--color-down)',
 }
 
@@ -50,7 +50,7 @@ const GRID =
 function Stat({ label, children, title }: { label: string; children: React.ReactNode; title?: string }) {
   return (
     <span className="min-w-0" title={title}>
-      <span className="block text-[9.5px] font-semibold uppercase tracking-wider text-faint lg:hidden">{label}</span>
+      <span className="block text-[9.5px] font-semibold text-faint lg:hidden">{label}</span>
       <span className="tabular block text-[13px] whitespace-nowrap">{children}</span>
     </span>
   )
@@ -77,9 +77,9 @@ export function TraderRankings({
     <Fold
       title="Who makes the best deals?"
       note="Points per deal, with injuries taken out: being busy or unlucky doesn't rank you"
-      answer={ranks.length > 0 && <>1. {nameOf(ranks[0].rosterId)}{mine && mine.rank > 1 && <span className="text-teal"> · You're {mine.rank} of {ranks.length}</span>}</>}
+      answer={ranks.length > 0 && <>1. {nameOf(ranks[0].rosterId)}{mine && mine.rank > 1 && <span className="text-brand"> · You're {mine.rank} of {ranks.length}</span>}</>}
     >
-      <div className={`${GRID} hidden border-b border-line pb-2 text-[10px] font-semibold uppercase tracking-wider whitespace-nowrap text-faint lg:grid`}>
+      <div className={`${GRID} hidden border-b border-line pb-2 text-[12px] font-semibold whitespace-nowrap text-faint lg:grid`}>
         <span className="w-[4.25rem]">Rank</span>
         <span>Manager</span>
         <span title="Deals ahead, behind and level as things stand">Now</span>
@@ -112,12 +112,12 @@ export function TraderRankings({
                 type="button"
                 onClick={() => onPick(on ? null : r.rosterId)}
                 aria-pressed={on}
-                className={`-mx-1.5 flex min-w-0 items-start gap-2 rounded-lg px-1.5 py-1 text-left transition hover:bg-panel-2 ${on ? 'bg-panel-2 ring-1 ring-teal' : ''}`}
+                className={`-mx-1.5 flex min-w-0 items-start gap-2 rounded-lg px-1.5 py-1 text-left transition hover:bg-panel-2 ${on ? 'bg-panel-2 ring-1 ring-brand' : ''}`}
                 title="Show only this manager's trades"
               >
                 <TeamAvatar url={team?.avatarUrl ?? null} name={name} size={26} />
                 <span className="min-w-0">
-                  <span className={`block break-words text-[13.5px] font-semibold ${r.rosterId === meRosterId ? 'text-teal' : ''}`}>{name}</span>
+                  <span className={`block break-words text-[13.5px] font-semibold ${r.rosterId === meRosterId ? 'text-brand' : ''}`}>{name}</span>
                   <span className="block text-[11.5px] leading-snug text-muted">{verdict(r)}</span>
                 </span>
               </button>

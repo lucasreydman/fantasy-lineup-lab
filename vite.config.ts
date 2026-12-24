@@ -44,8 +44,8 @@ export default defineConfig({
         scope: '/',
         display: 'standalone',
         orientation: 'portrait',
-        background_color: '#10131c',
-        theme_color: '#10131c',
+        background_color: '#0b1533',
+        theme_color: '#0b1533',
         categories: ['sports', 'utilities'],
         icons: [
           { src: '/pwa-192.png', sizes: '192x192', type: 'image/png' },
@@ -54,6 +54,7 @@ export default defineConfig({
         ],
       },
       workbox: {
+        globPatterns: ['**/*.{js,css,html,woff2}'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
@@ -92,11 +93,6 @@ export default defineConfig({
             urlPattern: /^https:\/\/sleepercdn\.com\//,
             handler: 'CacheFirst',
             options: { cacheName: 'sleeper-images', expiration: { maxEntries: 800, maxAgeSeconds: 30 * 86400 } },
-          },
-          {
-            urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\//,
-            handler: 'StaleWhileRevalidate',
-            options: { cacheName: 'fonts' },
           },
         ],
       },

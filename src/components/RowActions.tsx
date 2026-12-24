@@ -6,7 +6,7 @@ export interface RowAction {
   label: string
   /** Desktop shows this compact icon instead of the label when given. */
   icon?: ReactNode
-  tone?: 'muted' | 'down' | 'teal' | 'wr'
+  tone?: 'muted' | 'down' | 'brand' | 'wr'
   /** A lone primary action stays inline on phones too (e.g. Add). */
   primary?: boolean
   onClick: () => void
@@ -15,7 +15,7 @@ export interface RowAction {
 const TONE = {
   muted: { icon: 'hover:bg-panel-3 hover:text-ink', text: 'bg-panel-3 text-ink hover:bg-line', sheet: 'bg-panel-3 text-ink' },
   down: { icon: 'hover:bg-down/15 hover:text-down', text: 'bg-down/10 text-down hover:bg-down/20', sheet: 'bg-down/12 text-down' },
-  teal: { icon: 'hover:bg-teal/15 hover:text-teal', text: 'bg-teal/15 text-teal hover:bg-teal/25', sheet: 'bg-teal/15 text-teal' },
+  brand: { icon: 'hover:bg-brand/15 hover:text-brand', text: 'bg-brand/15 text-brand hover:bg-brand/25', sheet: 'bg-brand/15 text-brand' },
   wr: { icon: 'hover:bg-wr/15 hover:text-wr', text: 'bg-wr/15 text-wr hover:bg-wr/25', sheet: 'bg-wr/15 text-wr' },
 }
 
@@ -35,7 +35,7 @@ export function RowActionsInline({ actions, onMore }: { actions: RowAction[]; on
               onClick={a.onClick}
               title={a.label}
               aria-label={a.label}
-              className={`flex h-8 w-8 items-center justify-center rounded-full text-[10px] font-bold text-muted ring-1 ring-line/70 transition active:scale-90 focus-visible:outline-2 focus-visible:outline-teal ${TONE[a.tone ?? 'muted'].icon}`}
+              className={`flex h-8 w-8 items-center justify-center rounded-full text-[10px] font-bold text-muted ring-1 ring-line/70 transition active:scale-90 focus-visible:outline-2 focus-visible:outline-brand ${TONE[a.tone ?? 'muted'].icon}`}
             >
               {a.icon}
             </button>
@@ -71,7 +71,7 @@ function TextButton({ action: a }: { action: RowAction }) {
     <button
       type="button"
       onClick={a.onClick}
-      className={`shrink-0 rounded-full px-3 py-1.5 text-[11.5px] font-semibold transition active:scale-95 focus-visible:outline-2 focus-visible:outline-teal ${TONE[a.tone ?? 'muted'].text}`}
+      className={`shrink-0 rounded-full px-3 py-1.5 text-[11.5px] font-semibold transition active:scale-95 focus-visible:outline-2 focus-visible:outline-brand ${TONE[a.tone ?? 'muted'].text}`}
     >
       {a.label}
     </button>

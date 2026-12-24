@@ -98,7 +98,7 @@ export function TeamPanel(props: Props) {
     key: 'trade',
     label: ev.outgoing.includes(id) || ev.incoming.includes(id) ? 'Undo this trade piece' : `Trade to ${props.otherTeamName}`,
     icon: ICON.trade,
-    tone: 'teal',
+    tone: 'brand',
     onClick: () => props.onMoveAcross(id),
   })
 
@@ -149,11 +149,11 @@ export function TeamPanel(props: Props) {
   const taxi = team.taxi.filter((id) => !ev.outgoing.includes(id))
 
   return (
-    <section {...bind} className={`min-w-0 rounded-2xl bg-panel transition-shadow ${over ? 'drop-glow drop-over' : 'ring-1 ring-line'}`}>
+    <section {...bind} className={`min-w-0 rounded-2xl bg-panel transition-shadow ${over ? 'drop-glow drop-over' : ''}`}>
       <header className="flex items-center gap-3 border-b border-line px-4 py-3">
         <TeamAvatar url={team.avatarUrl} name={team.name} />
         <div className="min-w-0 flex-1">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">{label}</div>
+          <div className="text-[12px] font-semibold text-muted">{label}</div>
           <div className="break-words text-[15px] font-semibold">{team.name}</div>
         </div>
         {wr && (
@@ -323,7 +323,7 @@ function Section({ title, children, tone }: { title: string; children: ReactNode
   return (
     <div>
       <div
-        className={`border-b border-line/60 px-4 pt-4 pb-1.5 text-[11px] font-semibold uppercase tracking-wider ${
+        className={`border-b border-line/60 px-4 pt-4 pb-1.5 text-[12px] font-semibold ${
           tone === 'down' ? 'text-down' : tone === 'wr' ? 'text-wr' : 'text-muted'
         }`}
       >

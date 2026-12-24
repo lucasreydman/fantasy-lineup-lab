@@ -1,3 +1,4 @@
+import { FieldBar } from './FieldBar'
 import { useCallback, useMemo, useState } from 'react'
 import { describeStatus, matchName, playoffSeeds, roundOfWeek, seasonStatus, sidesOf, standingOrder, TONE_CLASS, type SeasonStatus } from '../lib/bracket'
 import { chopFor, chopLabel, chopTone, type Chop } from '../lib/chopped'
@@ -131,7 +132,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
 
   if (error || loadError)
     return (
-      <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-line">
+      <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
         <p className="text-[13px] text-down">Couldn't load the matchup: {error ?? loadError}</p>
         <button
           type="button"
@@ -147,7 +148,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
     )
   if (!board || !rows)
     return (
-      <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-line">
+      <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-transparent">
         <Spinner label="Loading the matchup…" />
       </div>
     )
@@ -163,7 +164,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold tracking-tight">
+          <h2 className="text-xl font-bold">
             Week {currentWeek} {seasonOver ? 'results' : chop ? 'survival' : 'matchup'}
             {!seasonOver && myStatus && status?.kind !== 'regular' && (
               <span className={`ml-2 align-middle rounded-full px-2.5 py-0.5 text-[11px] font-bold ${TONE_CLASS[myStatus.tone]}`}>{myStatus.pill}</span>
@@ -172,7 +173,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
           {!seasonOver && <p className="mt-0.5 text-[12.5px] text-muted">
             Live from Sleeper{updated && ` · updated ${new Date(updated).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`}
             {live.error ? <span className="text-down"> · couldn't refresh</span> : anyLive && active && ' · refreshes every minute while games are on'}
-            <button type="button" onClick={live.refresh} className="relative ml-2 font-semibold text-teal after:absolute after:-inset-3 after:content-[''] hover:underline">
+            <button type="button" onClick={live.refresh} className="relative ml-2 font-semibold text-brand after:absolute after:-inset-3 after:content-[''] hover:underline">
               Refresh
             </button>
           </p>}
@@ -181,7 +182,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
       </div>
 
       {!seasonOver && status && status.kind !== 'regular' && !playing && myStatus && (
-        <div className={`rounded-2xl px-4 py-3 text-[13px] ring-1 ${status.kind === 'bye' ? 'bg-teal/[0.07] ring-teal/30' : 'bg-panel ring-line'}`}>
+        <div className={`rounded-2xl px-4 py-3 text-[13px] ring-1 ${status.kind === 'bye' ? 'bg-brand/[0.07] ring-brand/30' : 'bg-panel ring-line'}`}>
           <div className="font-semibold">
             {status.kind === 'bye'
               ? `You're on a bye in Week ${currentWeek}.`
@@ -206,7 +207,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
       {chop ? (
         <ChopList chop={chop} me={meRosterId} />
       ) : pairings.length === 0 ? (
-        <div className="rounded-2xl bg-panel px-5 py-10 text-center text-[13px] text-muted ring-1 ring-line">
+        <div className="rounded-2xl bg-panel px-5 py-10 text-center text-[13px] text-muted ring-1 ring-transparent">
           {isChopped(league) ? 'A chopped league has no head-to-head games: the lowest score each week is out.' : `No games on the schedule in Week ${currentWeek}.`}
         </div>
       ) : (
@@ -226,10 +227,10 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                   aria-selected={on}
                   onClick={() => setPick(pairKey(p))}
                   className={`w-52 shrink-0 snap-start rounded-xl px-3 py-2 text-left transition ${
-                    on ? 'bg-panel-2 ring-2 ring-teal' : 'bg-panel ring-1 ring-line hover:bg-panel-2'
+                    on ? 'bg-panel-2 ring-2 ring-brand' : 'bg-panel ring-1 ring-transparent hover:bg-panel-2'
                   }`}
                 >
-                  <div className={`mb-1.5 text-[10.5px] font-semibold ${mine ? 'text-teal' : 'text-muted'}`}>
+                  <div className={`mb-1.5 text-[10.5px] font-semibold ${mine ? 'text-brand' : 'text-muted'}`}>
                     {mine ? `Your game · ${labelOf(p)}` : labelOf(p)}
                   </div>
                   {p.map((id) => (
@@ -237,7 +238,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                       <TeamAvatar url={byId.get(id)?.avatarUrl ?? null} name={nameOf(id)} size={18} />
                       <span
                         className={`min-w-0 flex-1 break-words text-[12.5px] ${id === lead ? 'font-semibold text-ink' : 'text-muted'} ${
-                          id === meRosterId ? 'text-teal' : ''
+                          id === meRosterId ? 'text-brand' : ''
                         }`}
                       >
                         {nameOf(id)}
@@ -252,8 +253,8 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
 
           {sides && (
             <>
-              <section className="overflow-hidden rounded-2xl bg-panel ring-1 ring-line">
-                <div className="border-b border-line px-4 py-2 text-center text-[10.5px] font-semibold uppercase tracking-wider text-muted">
+              <section className="overflow-hidden rounded-2xl bg-panel">
+                <div className="border-b border-line px-4 py-2 text-center text-[12px] font-semibold text-muted">
                   {labelOf(selected!)}
                   {labelOf(selected!) !== `Week ${currentWeek}` && ` · Week ${currentWeek}`}
                 </div>
@@ -263,13 +264,10 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                   <Score side={sides[1]} me={sides[1].team.rosterId === meRosterId} seed={seeds?.get(sides[1].team.rosterId) ?? null} played={seasonOver} right />
                 </div>
                 {!seasonOver && <div className="px-4 pb-4">
-                  <div className="flex h-2 overflow-hidden rounded-full bg-panel-3">
-                    <span className="h-full bg-teal transition-all" style={{ width: `${win * 100}%` }} />
-                    <span className="h-full flex-1 bg-te/70" />
-                  </div>
-                  <div className="mt-1.5 flex justify-between text-[11.5px]">
-                    <span className="tabular font-semibold text-teal">{winLabel(win, over)} to win</span>
-                    <span className="tabular font-semibold text-te">{winLabel(1 - win, over)}</span>
+                  <FieldBar win={win} />
+                  <div className="mt-2.5 flex justify-between text-[13px]">
+                    <span className="tabular font-semibold text-brand">{winLabel(win, over)} to win</span>
+                    <span className="tabular font-semibold text-muted">{winLabel(1 - win, over)}</span>
                   </div>
                   {last && <LastWord last={last} sides={game.sides} me={meRosterId} players={players} />}
                   {best && <p className="tabular mt-1 text-[11.5px] text-muted">With lineups as set. {best}.</p>}
@@ -277,8 +275,8 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                 </div>}
               </section>
 
-              <section className="overflow-hidden rounded-2xl bg-panel ring-1 ring-line">
-                <header className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-line px-3 py-2 text-[10.5px] font-semibold uppercase tracking-wider text-muted sm:px-4">
+              <section className="overflow-hidden rounded-2xl bg-panel">
+                <header className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-line px-3 py-2 text-[12px] font-semibold text-muted sm:px-4">
                   <span>Starters</span>
                   <span className="w-9 sm:w-11" />
                   <span className="text-right">{seasonOver ? 'pts' : 'pts · proj'}</span>
@@ -292,12 +290,12 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                 ))}
               </section>
 
-              <section className="overflow-hidden rounded-2xl bg-panel ring-1 ring-line">
+              <section className="overflow-hidden rounded-2xl bg-panel">
                 <button
                   type="button"
                   onClick={() => setShowBench((b) => !b)}
                   aria-expanded={showBench}
-                  className="flex w-full items-center justify-between px-4 py-2.5 text-[12px] font-semibold uppercase tracking-wider text-muted hover:text-ink"
+                  className="flex w-full items-center justify-between px-4 py-2.5 text-[12px] font-semibold text-muted hover:text-ink"
                 >
                   Bench
                   <span className="text-[11.5px] normal-case tracking-normal">
@@ -336,19 +334,19 @@ function ChopList({ chop, me }: { chop: Chop; me: number }) {
   const scored = chop.over || chop.teams.some((x) => x.side.total.actual)
   return (
     <>
-      <section className="overflow-hidden rounded-2xl bg-panel ring-1 ring-line">
-        <header className="flex justify-between gap-3 border-b border-line px-4 py-2 text-[10.5px] font-semibold uppercase tracking-wider text-muted">
+      <section className="overflow-hidden rounded-2xl bg-panel">
+        <header className="flex justify-between gap-3 border-b border-line px-4 py-2 text-[12px] font-semibold text-muted">
           <span>The lowest score is out</span>
           {!chop.over && <span className="text-right">Chance of being lowest</span>}
         </header>
         {chop.teams.map(({ side: { team, total }, chance }) => (
           <div
             key={team.rosterId}
-            className={`flex items-center gap-3 border-b border-line/60 px-4 py-2.5 last:border-b-0 ${team.rosterId === me ? 'bg-teal/[0.07]' : ''}`}
+            className={`flex items-center gap-3 border-b border-line/60 px-4 py-2.5 last:border-b-0 ${team.rosterId === me ? 'bg-brand/[0.07]' : ''}`}
           >
             <TeamAvatar url={team.avatarUrl} name={team.name} size={32} />
             <div className="min-w-0 flex-1">
-              <div className={`break-words text-[14px] font-semibold ${team.rosterId === me ? 'text-teal' : ''}`}>{team.name}</div>
+              <div className={`break-words text-[14px] font-semibold ${team.rosterId === me ? 'text-brand' : ''}`}>{team.name}</div>
               <div className="tabular text-[12px] text-muted">
                 {scored && <span className="font-semibold text-ink">{fmt1(total.actual)}</span>}
                 {chop.over ? ' final' : `${scored ? ' so far · ' : ''}${fmt1(total.live)} projected · ${total.yetToPlay ? `${total.yetToPlay} left` : 'all done'}`}
@@ -412,7 +410,7 @@ function Score({ side, me, right, seed, played }: { side: Side; me: boolean; rig
       <div className={`flex min-w-0 items-center gap-2 ${right ? 'flex-row-reverse' : ''}`}>
         <TeamAvatar url={team.avatarUrl} name={team.name} size={36} />
         <div className="min-w-0">
-          <div className={`break-words text-[14px] font-bold ${me ? 'text-teal' : ''}`}>{team.name}</div>
+          <div className={`break-words text-[14px] font-bold ${me ? 'text-brand' : ''}`}>{team.name}</div>
           <div className="break-words text-[11px] text-muted">
             {team.record.wins}-{team.record.losses}
             {team.record.ties ? `-${team.record.ties}` : ''}
@@ -420,7 +418,7 @@ function Score({ side, me, right, seed, played }: { side: Side; me: boolean; rig
           </div>
         </div>
       </div>
-      <div className="tabular text-[34px] leading-none font-bold tracking-tight">{fmt1(total.actual)}</div>
+      <div className="tabular display text-[46px] leading-none">{fmt1(total.actual)}</div>
       <div className="text-[11.5px] text-muted">
         {played ? 'Final' : (
           <>

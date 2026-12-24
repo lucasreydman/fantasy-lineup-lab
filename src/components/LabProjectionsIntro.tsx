@@ -42,12 +42,12 @@ export function LabProjectionsIntro({ ctx, onClose }: { ctx: BlendCtx | null; on
           live counts loading in must never shift it under a thumb. */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className="pop-in safe-bottom flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-3xl bg-panel ring-1 ring-line sm:rounded-3xl"
+        className="pop-in safe-bottom flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-3xl bg-panel ring-1 ring-transparent sm:rounded-3xl"
       >
         <div tabIndex={0} className="min-h-0 flex-1 overflow-y-auto pb-4 focus-visible:-outline-offset-2">
         <div className="px-6 pt-6 pb-2">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-wr">Projections</div>
-          <h2 id="lab-intro-title" className="mt-1 text-[22px] font-bold tracking-tight">
+          <div className="text-[12px] font-semibold text-brand">Projections</div>
+          <h2 id="lab-intro-title" className="mt-1 text-[22px] font-bold">
             What are Lineup Lab projections?
           </h2>
           <p className="mt-2 text-[14px] leading-relaxed text-muted">
@@ -58,7 +58,7 @@ export function LabProjectionsIntro({ ctx, onClose }: { ctx: BlendCtx | null; on
         <ol className="space-y-3 px-6 py-3">
           {STEPS.map((s, i) => (
             <li key={s.title} className="flex gap-3">
-              <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-wr/15 text-[12px] font-bold text-wr">
+              <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand/15 text-[12px] font-bold text-brand">
                 {i + 1}
               </span>
               <div>
@@ -86,7 +86,7 @@ export function LabProjectionsIntro({ ctx, onClose }: { ctx: BlendCtx | null; on
           <button
             type="button"
             onClick={onClose}
-            className="w-full rounded-xl bg-wr px-4 py-3 text-[14px] font-semibold text-bg transition hover:brightness-110 active:scale-[0.98]"
+            className="w-full rounded-xl bg-brand px-4 py-3 text-[14px] font-semibold text-bg transition hover:brightness-110 active:scale-[0.98]"
           >
             Got it
           </button>

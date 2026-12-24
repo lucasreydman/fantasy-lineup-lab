@@ -421,7 +421,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
       </div>
 
       {missing > 0 && tried === wanted ? (
-        <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-line">
+        <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
           <p className="text-[13px] text-down">
             Couldn't load every player's projection, so there are no lineups to show.
           </p>
@@ -434,7 +434,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
           </button>
         </div>
       ) : missing > 0 ? (
-        <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-line">
+        <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-transparent">
           <Spinner label="Loading projections…" />
         </div>
       ) : (
@@ -451,7 +451,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
           <TradeAlerts incoming={incoming} players={players} flagsFor={flagsFor} onOpen={setCard} />
 
           <div className="flex items-center justify-between pt-2">
-            <h3 className="text-[13px] font-semibold uppercase tracking-wider text-muted">
+            <h3 className="text-[16px]">
               Lineups after trade · Week {viewWeek}
             </h3>
             {view.weeks.length > 1 && (
@@ -484,7 +484,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
         />
       )}
       {undo && (
-        <div className="safe-bottom pop-in fixed inset-x-0 bottom-4 z-40 flex justify-center px-4" role="status">
+        <div className="pop-in fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+5rem)] sm:bottom-4 z-40 flex justify-center px-4" role="status">
           <div className="flex items-center gap-3 rounded-full bg-panel-3 py-2 pr-2 pl-4 text-[13px] shadow-2xl ring-1 ring-line">
             Everything reset
             <button
@@ -495,7 +495,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
                 setMoves(undo.moves)
                 setUndo(null)
               }}
-              className="rounded-full bg-teal px-3 py-1.5 text-[12px] font-semibold text-bg transition hover:brightness-110 active:scale-95"
+              className="rounded-full bg-brand px-3 py-1.5 text-[12px] font-semibold text-bg transition hover:brightness-110 active:scale-95"
             >
               Undo
             </button>
@@ -511,10 +511,10 @@ function TeamSelect({
 }: { label: string; teams: Team[]; value: number; exclude: number; onChange: (id: number) => void }) {
   const t = teams.find((x) => x.rosterId === value)!
   return (
-    <label className="relative flex cursor-pointer items-center gap-3 rounded-2xl bg-panel px-4 py-3 ring-1 ring-line transition hover:ring-faint">
+    <label className="relative flex cursor-pointer items-center gap-3 rounded-2xl bg-panel px-4 py-3 ring-1 ring-transparent transition hover:ring-faint">
       <TeamAvatar url={t.avatarUrl} name={t.name} />
       <div className="min-w-0 flex-1">
-        <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">{label}</div>
+        <div className="text-[12px] font-semibold text-muted">{label}</div>
         <div className="break-words text-[15px] font-semibold">{t.name}</div>
         {t.ownerName !== t.name && <div className="break-words text-[11.5px] text-faint">@{t.ownerName}</div>}
       </div>
@@ -546,7 +546,7 @@ function WeekArrow({ dir, disabled, onClick }: { dir: 1 | -1; disabled: boolean;
       disabled={disabled}
       onClick={onClick}
       aria-label={dir < 0 ? 'Previous week' : 'Next week'}
-      className="flex h-8 w-8 items-center justify-center rounded-full bg-panel text-muted ring-1 ring-line transition hover:text-ink disabled:opacity-30"
+      className="flex h-8 w-8 items-center justify-center rounded-full bg-panel text-muted ring-1 ring-transparent transition hover:text-ink disabled:opacity-30"
     >
       <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
         <path d={dir < 0 ? 'M7.5 2.5L4 6l3.5 3.5' : 'M4.5 2.5L8 6l-3.5 3.5'} />

@@ -1,27 +1,66 @@
 @import 'tailwindcss';
 
+/* Figtree for reading, Alfa Slab One for headings and scores (both SIL Open Font License). */
+@font-face {
+  font-family: 'Figtree';
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('./assets/figtree-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Figtree';
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('./assets/figtree-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Alfa Slab One';
+  font-weight: 400;
+  font-display: swap;
+  src: url('./assets/alfa-slab-one-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Alfa Slab One';
+  font-weight: 400;
+  font-display: swap;
+  src: url('./assets/alfa-slab-one-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* The brand, "Night game": navy, white, and one accent, orange, that no position uses. README has the kit. */
 @theme {
-  --color-bg: #10131c;
-  --color-panel: #181c28;
-  --color-panel-2: #1f2433;
-  --color-panel-3: #272d3f;
-  --color-line: #2b3245;
-  --color-ink: #f2f4fa;
-  --color-muted: #aeb6c9;
+  --color-bg: #0b1533;
+  --color-panel: #152247;
+  --color-panel-2: #1d2d5a;
+  --color-panel-3: #283b72;
+  --color-line: #364a85;
+  --color-ink: #ffffff;
+  --color-muted: #c3cde9;
   /* The dimmest text: still 4.5:1 on every panel and tint. */
-  --color-faint: #929bb0;
-  --color-teal: #00ceb8;
-  --color-up: #1ee3a0;
-  --color-down: #ff6b84;
-  --color-warn: #ffc94d;
-  --color-qb: #ff5f96;
-  --color-rb: #00ceb8;
-  --color-wr: #58a7ff;
-  --color-te: #ffae58;
-  --color-k: #c77dff;
-  --color-def: #d89a6a;
+  --color-faint: #aab6da;
+  --color-brand: #ff8a33;
+  --color-up: #45e3a0;
+  --color-down: #ff9095;
+  --color-warn: #ffd24d;
+  --color-qb: #ff8db3;
+  --color-rb: #1fd3c0;
+  --color-wr: #7dbcff;
+  --color-te: #ffd0a0;
+  --color-k: #d6a4ff;
+  --color-def: #b9c58c;
   --color-idp: #f0d264;
-  --font-sans: 'Poppins', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Figtree', ui-sans-serif, system-ui, sans-serif;
+  --font-slab: 'Alfa Slab One', 'Figtree', ui-serif, serif;
+}
+
+/* Headings and scores. The slab has one weight: never let the browser fake a bolder one. */
+@utility display {
+  font-family: var(--font-slab);
+  font-weight: 400;
+  font-synthesis: none;
 }
 
 html,
@@ -33,9 +72,20 @@ body {
 }
 
 @layer base {
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-slab);
+    font-weight: 400;
+    font-synthesis: none;
+  }
+  /* A pill beside a heading stays in the reading face. */
+  :is(h1, h2, h3) .rounded-full {
+    font-family: var(--font-sans);
+  }
   /* Keyboard focus. Inputs draw their own ring. */
   :focus-visible {
-    outline: 2px solid var(--color-teal);
+    outline: 2px solid var(--color-brand);
     outline-offset: 2px;
   }
 }
@@ -45,7 +95,7 @@ body {
 }
 /* Team pickers are an invisible select over the team's name. */
 label:has(> select:focus-visible) {
-  outline: 2px solid var(--color-teal);
+  outline: 2px solid var(--color-brand);
   outline-offset: 2px;
 }
 
@@ -55,8 +105,8 @@ label:has(> select:focus-visible) {
 
 .drop-glow {
   box-shadow:
-    0 0 0 2px var(--color-teal),
-    0 0 32px -6px color-mix(in srgb, var(--color-teal) 60%, transparent);
+    0 0 0 2px var(--color-brand),
+    0 0 32px -6px color-mix(in srgb, var(--color-brand) 60%, transparent);
 }
 
 @keyframes pop-in {
@@ -115,7 +165,7 @@ select optgroup {
   pointer-events: none;
   padding: 8px 14px;
   border-radius: 999px;
-  background: var(--color-teal);
+  background: var(--color-brand);
   color: var(--color-bg);
   font: 600 13px var(--font-sans);
   box-shadow: 0 10px 30px -6px rgb(0 0 0 / 0.6);
@@ -134,6 +184,10 @@ select optgroup {
   }
 }
 
+.tab-bar {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
 .safe-bottom {
   padding-bottom: env(safe-area-inset-bottom);
 }
@@ -141,10 +195,10 @@ select optgroup {
 /* ── drag affordance ─────────────────────────────────────────────────────── */
 .drag-row[draggable='true']:hover {
   background: var(--color-panel-2);
-  box-shadow: inset 3px 0 0 var(--color-teal);
+  box-shadow: inset 3px 0 0 var(--color-brand);
 }
 .drag-row[draggable='true']:hover .grip {
-  color: var(--color-teal);
+  color: var(--color-brand);
 }
 .drag-row.is-source {
   opacity: 0.35;
@@ -159,9 +213,9 @@ body.dragging [data-drop-side]::after {
   position: absolute;
   inset: 0;
   z-index: 5;
-  border: 2px dashed color-mix(in srgb, var(--color-teal) 55%, transparent);
+  border: 2px dashed color-mix(in srgb, var(--color-brand) 55%, transparent);
   border-radius: 16px;
-  background: color-mix(in srgb, var(--color-teal) 5%, transparent);
+  background: color-mix(in srgb, var(--color-brand) 5%, transparent);
   pointer-events: none;
 }
 /* The label: a solid pill near the top of the panel. */
@@ -177,7 +231,7 @@ body.dragging [data-drop-side]::before {
   padding: 7px 14px;
   border-radius: 18px;
   background: var(--color-panel-3);
-  color: var(--color-teal);
+  color: var(--color-brand);
   box-shadow: 0 6px 20px -4px rgb(0 0 0 / 0.6);
   font: 600 12.5px var(--font-sans);
   text-align: center;
@@ -185,11 +239,11 @@ body.dragging [data-drop-side]::before {
 }
 body.dragging [data-drop-side].drop-over::after {
   border-style: solid;
-  border-color: var(--color-teal);
-  background: color-mix(in srgb, var(--color-teal) 12%, transparent);
+  border-color: var(--color-brand);
+  background: color-mix(in srgb, var(--color-brand) 12%, transparent);
 }
 body.dragging [data-drop-side].drop-over::before {
-  background: var(--color-teal);
+  background: var(--color-brand);
   color: var(--color-bg);
 }
 body.dragging[data-drag-kind='add'] [data-drop-side]::before {
@@ -203,6 +257,11 @@ body.dragging[data-drag-kind='player'] [data-drop-side]:has(.is-source)::before 
 
 /* Phone drop dock: only while dragging, only when the rosters are stacked. */
 .drop-dock {
+  display: none;
+}
+/* The dock's zones have their own outline and label. */
+body.dragging .dock-zone::before,
+body.dragging .dock-zone::after {
   display: none;
 }
 body.dragging .drop-dock {

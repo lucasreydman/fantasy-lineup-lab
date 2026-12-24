@@ -14,7 +14,7 @@ export type RowTag =
   | 'added' | 'autoadd' | 'activated' | 'autoactivated' | 'stashed' | 'autoir' | 'returned'
 
 const TAG: Record<RowTag, { label: string; className: string }> = {
-  acquired: { label: 'NEW', className: 'bg-teal/15 text-teal' },
+  acquired: { label: 'NEW', className: 'bg-brand/15 text-brand' },
   elevated: { label: '▲ START', className: 'bg-up/15 text-up' },
   benched: { label: '▼ BENCH', className: 'bg-panel-3 text-muted' },
   drop: { label: 'DROP', className: 'bg-down/15 text-down' },
@@ -89,7 +89,7 @@ function PointsCell({ blend, children }: { blend: BlendResult | null; children: 
       </button>
       {open && (
         <div className="pop-in absolute top-full right-0 z-30 mt-1 w-56 rounded-xl bg-panel-3 p-3 text-[12px] shadow-2xl ring-1 ring-line">
-          <div className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-muted">How we got here</div>
+          <div className="mb-1.5 text-[12px] font-semibold text-muted">How we got here</div>
           <Line label="Sleeper" value={fmt(blend.sleeper)} />
           {parts.map(([k, v]) => (
             <Line key={k} label={BLEND_LABEL[k]} value={signed(v)} tone={v > 0 ? 'up' : 'down'} />

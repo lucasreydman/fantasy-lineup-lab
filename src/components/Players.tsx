@@ -42,7 +42,7 @@ const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a +
 
 const TIER_COLORS = [
   'var(--color-warn)', 'var(--color-up)', 'var(--color-wr)', 'var(--color-k)',
-  'var(--color-te)', 'var(--color-qb)', 'var(--color-teal)', 'var(--color-def)',
+  'var(--color-te)', 'var(--color-qb)', 'var(--color-rb)', 'var(--color-def)',
 ]
 const tierColor = (tier: number) => TIER_COLORS[tier - 1] ?? 'var(--color-faint)'
 
@@ -57,7 +57,7 @@ function gradeBands(m: PositionMath, teams: number) {
 const pct = (x: number) => (x >= 1 ? '100%' : x >= 0.995 ? '>99%' : x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
 
 const Ranking = () => (
-  <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-line">
+  <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-transparent">
     <Spinner label="Ranking every player…" />
   </div>
 )
@@ -151,7 +151,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
 
   if (error)
     return (
-      <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-line">
+      <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
         <p className="text-[13px] text-down">Couldn't build the rankings: {error}</p>
         <button type="button" onClick={retry} className="mt-3 rounded-full bg-panel-3 px-4 py-2 text-[13px] font-semibold hover:bg-line">
           Try again
@@ -223,7 +223,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="flex items-center gap-2">
-          <h2 className="text-xl font-bold tracking-tight">Player rankings</h2>
+          <h2 className="text-xl font-bold">Player rankings</h2>
           <button
             type="button"
             onClick={() => setHelp(!help)}
@@ -239,15 +239,15 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
       {help && <Help rankings={rankings} unit={unit} />}
 
       {myTeam && (
-        <section className="overflow-hidden rounded-2xl bg-panel ring-1 ring-line">
+        <section className="overflow-hidden rounded-2xl bg-panel">
           <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-line px-4 py-2.5">
-            <h3 className="text-[12px] font-semibold uppercase tracking-wider text-muted">Suggested pickups</h3>
+            <h3 className="text-[16px]">Suggested pickups</h3>
             {pickups && pickups.length > 2 && (
               <button
                 type="button"
                 onClick={() => setAllPickups(!allPickups)}
                 aria-expanded={allPickups}
-                className="text-[12px] font-semibold text-teal sm:hidden"
+                className="text-[12px] font-semibold text-brand sm:hidden"
               >
                 {allPickups ? 'Show 2' : `Show all ${pickups.length}`}
               </button>
@@ -370,12 +370,12 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Find a player"
           aria-label="Find a player"
-          className="h-9 min-w-0 flex-1 rounded-full bg-panel-2 px-4 text-[13px] ring-1 ring-line outline-none placeholder:text-faint focus:ring-teal sm:max-w-56"
+          className="h-9 min-w-0 flex-1 rounded-full bg-panel-2 px-4 text-[13px] ring-1 ring-line outline-none placeholder:text-faint focus:ring-brand sm:max-w-56"
         />
       </div>
 
       {rows.length === 0 ? (
-        <div className="rounded-2xl bg-panel px-5 py-10 text-center text-[13px] text-muted ring-1 ring-line">
+        <div className="rounded-2xl bg-panel px-5 py-10 text-center text-[13px] text-muted ring-1 ring-transparent">
           No players match. {q ? 'Check the spelling, or clear the filters.' : 'Try a different filter.'}
         </div>
       ) : layout === 'board' ? (
@@ -418,7 +418,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
 function Help({ rankings, unit }: { rankings: PlayerRankings; unit: string }) {
   const { teams, positions } = rankings
   return (
-    <section className="space-y-3 rounded-2xl bg-panel p-4 text-[12.5px] leading-relaxed text-muted ring-1 ring-line">
+    <section className="space-y-3 rounded-2xl bg-panel p-4 text-[12.5px] leading-relaxed text-muted ring-1 ring-transparent">
       <p>
         Value is projected points above replacement {unit}, with your league's lineup slots and scoring. That's what makes a top
         back worth more than a quarterback who outscores him. Replacement is the best player at the position who doesn't start
@@ -480,7 +480,7 @@ function Seg<T extends string>({ value, onChange, options }: { value: T; onChang
 function Owner({ team, me }: { team: Team | undefined; me: boolean }) {
   if (!team) return <span className="font-semibold text-up">Free agent</span>
   return (
-    <span className={`flex min-w-0 items-center gap-1.5 ${me ? 'font-semibold text-teal' : ''}`}>
+    <span className={`flex min-w-0 items-center gap-1.5 ${me ? 'font-semibold text-brand' : ''}`}>
       <TeamAvatar url={team.avatarUrl} name={team.name} size={16} />
       <span className="break-words">{me ? 'You' : team.name}</span>
     </span>
@@ -521,8 +521,8 @@ function RankList({
   const lineAt = all ? -1 : rows.findIndex((r) => r.posRank > (math.get(r.pos)?.starters ?? Infinity))
 
   return (
-    <div className="overflow-hidden rounded-2xl bg-panel ring-1 ring-line">
-      <div className={`${GRID} border-b border-line px-3 py-2.5 text-[10.5px] font-semibold uppercase tracking-wider whitespace-nowrap text-muted sm:px-4`}>
+    <div className="overflow-hidden rounded-2xl bg-panel">
+      <div className={`${GRID} border-b border-line px-3 py-2.5 text-[12px] font-semibold whitespace-nowrap text-muted sm:px-4`}>
         <span>#</span>
         <span>Player</span>
         <span title="The band he's in at his position, in bands the size of the league, and which third of it">Grade</span>
@@ -569,7 +569,7 @@ function RankList({
             <button
               type="button"
               onClick={() => onOpen(r.id)}
-              className={`${GRID} w-full border-b border-line/60 px-3 py-2 text-left transition last:border-b-0 hover:bg-panel-2 sm:px-4 ${me ? 'bg-teal/[0.06]' : ''}`}
+              className={`${GRID} w-full border-b border-line/60 px-3 py-2 text-left transition last:border-b-0 hover:bg-panel-2 sm:px-4 ${me ? 'bg-brand/[0.06]' : ''}`}
               style={{ boxShadow: tier ? `inset 3px 0 0 ${tierColor(tier)}` : undefined }}
             >
               <span className="tabular text-[13px] font-semibold text-muted">{all ? r.rank : r.posRank}</span>
@@ -598,7 +598,7 @@ function RankList({
                     )}
                     <span className="lg:hidden">
                       {' '}
-                      · {team ? (me ? <span className="text-teal">You</span> : team.name) : <span className="text-up">Free agent</span>}
+                      · {team ? (me ? <span className="text-brand">You</span> : team.name) : <span className="text-up">Free agent</span>}
                     </span>
                   </span>
                 </span>
@@ -664,7 +664,7 @@ function TierBoard({
           const list = rows.filter((r) => r.pos === m.pos && r.posTier !== null && r.posRank <= m.starters + teams)
           const tiers = [...new Set(list.map((r) => r.posTier!))]
           return (
-            <section key={m.pos} className="overflow-hidden rounded-2xl bg-panel ring-1 ring-line">
+            <section key={m.pos} className="overflow-hidden rounded-2xl bg-panel">
               <header className="flex items-baseline justify-between border-b border-line px-3.5 py-2.5" style={{ boxShadow: `inset 0 3px 0 ${posColor(m.pos)}` }}>
                 <span className="text-[14px]"><PosText pos={m.pos} /></span>
                 <span className="tabular text-[11px] text-muted">{m.starters} start · repl. {fmt1(m.replacement)}</span>
@@ -692,7 +692,7 @@ function TierBoard({
                             >
                               <span className="tabular w-5 shrink-0 text-right text-[11px] text-faint">{r.posRank}</span>
                               <PlayerAvatar id={r.id} pos={r.pos} size={22} />
-                              <span className={`min-w-0 flex-1 break-words ${me ? 'font-semibold text-teal' : ''}`}>
+                              <span className={`min-w-0 flex-1 break-words ${me ? 'font-semibold text-brand' : ''}`}>
                                 {shortName(p, r.id)}
                                 <InjuryTag player={p} />
                               </span>
@@ -715,7 +715,7 @@ function TierBoard({
         })}
       </div>
       <p className="text-[11.5px] text-faint">
-        <span className="font-semibold text-teal">Teal</span> is yours, <span className="font-semibold text-up">FA</span> is on waivers
+        <span className="font-semibold text-brand">Orange</span> is yours, <span className="font-semibold text-up">FA</span> is on waivers
         {backs.length > 0 && <>, <span className="font-semibold text-warn">WK {backs[0]}</span> means out now and likely back that week</>}.
         Numbers are points over replacement{perGame ? ' a game' : ''}.
       </p>

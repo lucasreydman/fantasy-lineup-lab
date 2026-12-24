@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { LogoMark } from './components/LogoMark'
+import { LogoMark, Wordmark } from './components/LogoMark'
+import { TabBar, type Tab } from './components/TabBar'
 import { InstallButton, InstallSheet, useInstall } from './components/InstallApp'
 import { Lab, type LabState } from './components/Lab'
 import { Matchup } from './components/Matchup'
@@ -38,13 +39,13 @@ interface Loaded {
 
 type View = 'team' | 'matchup' | 'trade' | 'players' | 'power' | 'history'
 /** `short` is the label on a phone, where six tabs share the width. */
-const VIEWS: { id: View; label: string; short?: string }[] = [
-  { id: 'team', label: 'My team', short: 'Team' },
-  { id: 'matchup', label: 'Matchup' },
-  { id: 'trade', label: 'Trade lab', short: 'Trade' },
-  { id: 'players', label: 'Player rankings', short: 'Players' },
-  { id: 'power', label: 'Power rankings', short: 'Power' },
-  { id: 'history', label: 'Trade history', short: 'History' },
+const VIEWS: Tab<View>[] = [
+  { id: 'team', label: 'My team', short: 'Team', icon: 'lineup' },
+  { id: 'matchup', label: 'Matchup', icon: 'matchup' },
+  { id: 'trade', label: 'Trade lab', short: 'Trade', icon: 'trade' },
+  { id: 'players', label: 'Player rankings', short: 'Players', icon: 'player' },
+  { id: 'power', label: 'Power rankings', short: 'Power', icon: 'power' },
+  { id: 'history', label: 'Trade history', short: 'History', icon: 'history' },
 ]
 
 /** Lineup Lab projections unless Sleeper's were chosen. (A new key: the old one recorded Sleeper as everyone's default.) */
@@ -450,7 +451,7 @@ export default function App() {
         <div className="mx-auto flex min-h-14 max-w-6xl items-center gap-3 px-4 py-2">
           <button type="button" onClick={leave} className="flex shrink-0 items-center gap-2.5" aria-label="Lineup Lab home">
             <Logo />
-            <span className={`text-[16px] font-bold tracking-tight ${loaded ? 'hidden sm:inline' : ''}`}>Lineup Lab</span>
+            <Wordmark className={`h-[18px] w-auto ${loaded ? 'hidden sm:block' : ''}`} />
           </button>
           {!install.installed && (
             <div className={loaded ? 'order-last hidden sm:block' : 'ml-auto'}>
@@ -461,7 +462,7 @@ export default function App() {
             <div className="ml-auto flex min-w-0 items-center gap-2.5">
               <TeamAvatar url={leagueAvatar(loaded.league.avatar)} name={loaded.league.name} size={28} />
               <div className="min-w-0 leading-tight">
-                <h1 className="break-words text-[13px] font-semibold">{loaded.league.name}</h1>
+                <h1 className="break-words font-sans text-[13px] font-semibold">{loaded.league.name}</h1>
                 <div className="break-words text-[11px] text-muted">
                   {chopped && !over ? `${stillIn.length} of ${loaded.teams.length} teams left` : `${loaded.teams.length} teams`} · {scoringLabel(loaded.league.scoring_settings)} ·{' '}
                   {over ? `${loaded.league.season}, finished` : waiting ? `${loaded.league.season}, not started` : loaded.league.replay ? `Week ${loaded.currentWeek} of ${loaded.league.season}, replayed` : `Week ${loaded.currentWeek}`}
@@ -484,7 +485,7 @@ export default function App() {
         {error && (
           <div role="alert" className="mb-4 flex flex-wrap items-center gap-2 rounded-xl bg-down/10 px-4 py-3 text-[13px] text-down ring-1 ring-down/30">
             <span className="mr-auto">{error}</span>
-            <button type="button" onClick={retry} className="rounded-full bg-teal px-4 py-1.5 font-semibold text-bg hover:brightness-110">
+            <button type="button" onClick={retry} className="rounded-full bg-brand px-4 py-1.5 font-semibold text-bg hover:brightness-110">
               Retry
             </button>
             {leagueParam && !loaded && (
@@ -502,22 +503,7 @@ export default function App() {
           <WhichTeam teams={loaded.teams} onPick={claim} />
         ) : loaded && loaded.mine !== null ? (
           <>
-            <nav className="mb-5 flex gap-0.5 overflow-x-auto rounded-full bg-panel-2 p-1 ring-1 ring-line sm:inline-flex" aria-label="Views">
-              {VIEWS.map((v) => (
-                <button
-                  key={v.id}
-                  type="button"
-                  onClick={() => show(v.id)}
-                  aria-current={view === v.id ? 'page' : undefined}
-                  className={`flex-1 rounded-full px-1 py-[11px] text-[12px] sm:py-2 font-semibold whitespace-nowrap sm:px-4 sm:text-[13px] transition sm:flex-none ${
-                    view === v.id ? 'bg-teal text-bg' : 'text-muted hover:text-ink'
-                  }`}
-                >
-                  <span className="sm:hidden">{v.short ?? v.label}</span>
-                  <span className="hidden sm:inline">{v.label}</span>
-                </button>
-              ))}
-            </nav>
+            <TabBar tabs={VIEWS} current={view} onPick={show} />
             {/* Views mount on first visit and then stay, so a trade in progress survives a look elsewhere. */}
             {/* The Players tab shows My team's pickups, so My team runs whenever either has been opened. */}
             {(over || out) && view !== 'history' && (
@@ -655,10 +641,10 @@ export default function App() {
         )}
       </main>
 
-      <footer className="mx-auto max-w-6xl px-4 pb-[calc(env(safe-area-inset-bottom)+2.5rem)] text-[11px] leading-relaxed text-faint">
+      <footer className={`mx-auto max-w-6xl px-4 ${loaded && loaded.mine !== null ? 'pb-[calc(env(safe-area-inset-bottom)+6.5rem)] sm:pb-10' : 'pb-[calc(env(safe-area-inset-bottom)+2.5rem)]'} text-[11px] leading-relaxed text-faint`}>
         {!over && !standIn && <>Scored with your league's exact settings.</>} Not affiliated with Sleeper.
         {loaded && !install.installed && (
-          <button type="button" onClick={() => setShowInstall(true)} className="mt-3 block text-[12px] font-semibold text-teal sm:hidden">
+          <button type="button" onClick={() => setShowInstall(true)} className="mt-3 block text-[12px] font-semibold text-brand sm:hidden">
             Get the app
           </button>
         )}
@@ -710,5 +696,5 @@ function safeSet(key: string, value: string | null) {
 const rememberLeague = (leagueId: string) => leagueId !== DEMO_ID && safeSet(LAST_KEY, leagueId)
 
 function Logo() {
-  return <LogoMark size={28} />
+  return <LogoMark size={34} />
 }

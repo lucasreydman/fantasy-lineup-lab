@@ -57,7 +57,7 @@ describe('seasonStatus', () => {
     const bye = seasonStatus(1, week15, settings, 15)
     expect(bye).toEqual({ kind: 'bye', label: 'Semifinal', nextWeek: 16, opponent: null, feeder: 2 })
     const names = (id: number) => `T${id}`
-    expect(describeStatus(bye, names, week15)).toEqual({ pill: 'Bye', tone: 'teal', detail: 'Semifinal in Week 16 vs the winner of T5 and T7' })
+    expect(describeStatus(bye, names, week15)).toEqual({ pill: 'Bye', tone: 'brand', detail: 'Semifinal in Week 16 vs the winner of T5 and T7' })
     expect(seasonStatus(10, week15, settings, 15)).toMatchObject({ kind: 'game', title: true, label: 'Quarterfinal', opponent: 3 })
     expect(seasonStatus(2, week15, settings, 15)).toMatchObject({ kind: 'game', bracket: 'losers', title: false, opponent: 4 })
     expect(describeStatus(seasonStatus(2, week15, settings, 15), names).pill).toBe('Missed playoffs')

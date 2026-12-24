@@ -114,7 +114,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="sheet-in safe-bottom flex max-h-[90dvh] w-full max-w-lg flex-col rounded-t-3xl bg-panel ring-1 ring-line sm:rounded-3xl"
+        className="sheet-in safe-bottom flex max-h-[90dvh] w-full max-w-lg flex-col rounded-t-3xl bg-panel ring-1 ring-transparent sm:rounded-3xl"
       >
         <div className="flex items-center gap-3 border-b border-line px-5 pt-5 pb-4">
           <PlayerAvatar id={id} pos={pos} size={52} />
@@ -197,14 +197,14 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
                   <div className="text-[11px] text-faint">
                     {n.source} · {timeAgo(n.published)}
                   </div>
-                  <h3 className="text-[14px] leading-snug font-semibold">{n.title}</h3>
+                  <h3 className="font-sans text-[14px] leading-snug font-semibold">{n.title}</h3>
                   {n.description && n.description !== n.title && <Blurb text={n.description} />}
                   {n.analysis && (
                     <>
                       {open === i ? (
                         <p className="rounded-lg bg-panel-2 px-3 py-2 text-[13px] leading-relaxed text-ink">{n.analysis}</p>
                       ) : (
-                        <button type="button" onClick={() => setOpen(i)} className="text-[12px] font-semibold text-teal hover:underline">
+                        <button type="button" onClick={() => setOpen(i)} className="text-[12px] font-semibold text-brand hover:underline">
                           Read the analysis
                         </button>
                       )}
@@ -223,7 +223,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
 
         {tradeLink && (
           <div className="shrink-0 border-t border-line px-5 pt-3 pb-4">
-            <a href={tradeLink} className={`block rounded-2xl px-4 py-3 text-center text-[14px] font-semibold transition active:scale-[0.98] ${ACTION_TONE.teal}`}>
+            <a href={tradeLink} className={`block rounded-2xl px-4 py-3 text-center text-[14px] font-semibold transition active:scale-[0.98] ${ACTION_TONE.brand}`}>
               Build a trade
             </a>
           </div>
@@ -256,14 +256,14 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
 const ACTION_TONE = {
   muted: 'bg-panel-3 text-ink hover:bg-line',
   down: 'bg-down/12 text-down hover:bg-down/20',
-  teal: 'bg-teal/15 text-teal hover:bg-teal/25',
+  brand: 'bg-brand/15 text-brand hover:bg-brand/25',
   wr: 'bg-wr/15 text-wr hover:bg-wr/25',
 }
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
-      <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted">{title}</h3>
+      <h3 className="mb-2 font-sans text-[12px] font-semibold text-muted">{title}</h3>
       {children}
     </section>
   )

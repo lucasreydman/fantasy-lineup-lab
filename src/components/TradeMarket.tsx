@@ -35,7 +35,7 @@ function Bar({
   const color = luck ? 'var(--color-warn)' : value > 0 ? 'var(--color-up)' : 'var(--color-down)'
   return (
     <span className="min-w-0" title={title}>
-      {label && <span className="mb-0.5 block text-[9.5px] font-semibold uppercase tracking-wider text-faint sm:hidden">{label}</span>}
+      {label && <span className="mb-0.5 block text-[9.5px] font-semibold text-faint sm:hidden">{label}</span>}
       <span className="flex items-center gap-2">
         {/* On a phone the three parts are too narrow for a bar to mean anything: a marker and the number. */}
         {!strong && <span className="h-2 w-2 shrink-0 rounded-[2px] sm:hidden" style={{ background: flat ? 'var(--color-panel-3)' : color }} />}
@@ -76,7 +76,7 @@ export function TradeMarket({
     <Fold
       title="Who has gained the most from trades?"
       note="All of a manager's deals added up, good and bad luck included"
-      answer={board.length > 0 && <>1. {nameOf(board[0].rosterId)}{mine > 0 && <span className="text-teal"> · You're {mine + 1} of {board.length}</span>}</>}
+      answer={board.length > 0 && <>1. {nameOf(board[0].rosterId)}{mine > 0 && <span className="text-brand"> · You're {mine + 1} of {board.length}</span>}</>}
     >
       <p className="text-[12px] leading-relaxed text-muted">
         <span className="hidden sm:inline">Bars to the right are points gained, to the left points lost, all on one scale. </span>
@@ -84,7 +84,7 @@ export function TradeMarket({
       </p>
 
       <div className={`${GRID} mt-4 hidden border-b border-line pb-2 sm:grid`}>
-        <span className="self-end text-[10px] font-semibold uppercase tracking-wider text-faint">Manager</span>
+        <span className="self-end text-[12px] font-semibold text-faint">Manager</span>
         <span>
           <span className="block text-[12px] font-bold">Result</span>
           <span className="block text-[10.5px] leading-tight text-faint">where their deals stand now</span>
@@ -111,13 +111,13 @@ export function TradeMarket({
                 type="button"
                 onClick={() => onPick(on ? null : b.rosterId)}
                 aria-pressed={on}
-                className={`${GRID} w-full items-center rounded-lg px-1.5 py-2.5 text-left transition hover:bg-panel-2 sm:py-2 ${on ? 'bg-panel-2 ring-1 ring-teal' : ''}`}
+                className={`${GRID} w-full items-center rounded-lg px-1.5 py-2.5 text-left transition hover:bg-panel-2 sm:py-2 ${on ? 'bg-panel-2 ring-1 ring-brand' : ''}`}
               >
                 <span className="col-span-2 flex min-w-0 items-center gap-2 sm:col-span-1">
                   <span className="tabular w-4 shrink-0 text-[11.5px] font-semibold text-faint">{i + 1}</span>
                   <TeamAvatar url={team?.avatarUrl ?? null} name={name} size={24} />
                   <span className="min-w-0">
-                    <span className={`block break-words text-[13px] font-semibold ${b.rosterId === meRosterId ? 'text-teal' : ''}`}>{name}</span>
+                    <span className={`block break-words text-[13px] font-semibold ${b.rosterId === meRosterId ? 'text-brand' : ''}`}>{name}</span>
                     <span className="block text-[10.5px] text-faint">
                       {b.trades} {b.trades === 1 ? 'deal' : 'deals'} · ahead in {b.won}
                     </span>
