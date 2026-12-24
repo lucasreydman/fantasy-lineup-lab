@@ -1,6 +1,6 @@
-import { useEffect, type ReactNode } from 'react'
-import { useBackCloses } from '../lib/backCloses'
+import type { ReactNode } from 'react'
 import type { BlendCtx } from '../lib/blend'
+import { useDialog } from '../lib/dialog'
 
 const FOREVER = 'lineuplab:introHidden'
 const SESSION = 'lineuplab:introSeen'
@@ -51,17 +51,13 @@ export function LabProjectionsIntro({ ctx, onClose }: { ctx: BlendCtx | null; on
     remember(forever)
     onClose()
   }
-  useBackCloses(() => close(false))
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close(false)
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  const dialog = useDialog(() => close(false))
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-center sm:p-4"
+      ref={dialog}
+      tabIndex={-1}
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 outline-none backdrop-blur-sm sm:items-center sm:p-4"
       onClick={() => close(false)}
       role="dialog"
       aria-modal="true"
@@ -73,7 +69,7 @@ export function LabProjectionsIntro({ ctx, onClose }: { ctx: BlendCtx | null; on
         onClick={(e) => e.stopPropagation()}
         className="pop-in safe-bottom flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-3xl bg-panel ring-1 ring-line sm:rounded-3xl"
       >
-        <div className="min-h-0 flex-1 overflow-y-auto pb-4">
+        <div tabIndex={0} className="min-h-0 flex-1 overflow-y-auto pb-4 focus-visible:-outline-offset-2">
         <div className="px-6 pt-6 pb-2">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-wr">Projections</div>
           <h2 id="lab-intro-title" className="mt-1 text-[22px] font-bold tracking-tight">
@@ -114,7 +110,6 @@ export function LabProjectionsIntro({ ctx, onClose }: { ctx: BlendCtx | null; on
         <div className="flex shrink-0 flex-col gap-2 border-t border-line px-6 pt-4 pb-5 sm:flex-row-reverse">
           <button
             type="button"
-            autoFocus
             onClick={() => close(false)}
             className="flex-1 rounded-xl bg-wr px-4 py-3 text-[14px] font-semibold text-bg transition hover:brightness-110 active:scale-[0.98]"
           >

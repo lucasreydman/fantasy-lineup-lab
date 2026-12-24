@@ -160,6 +160,7 @@ export function PlayerRow({
     <div
       {...drag}
       onClick={onRowTap}
+    e.preventDefault() // Space would scroll the page
       className={`group pop-in drag-row flex items-center gap-2 border-b border-line/60 py-2 pr-3 pl-1.5 transition-colors last:border-b-0 sm:gap-3 ${
         draggable ? 'cursor-grab active:cursor-grabbing' : ''
       } ${dimmed ? 'opacity-45' : ''} max-sm:active:bg-panel-2`}
@@ -175,7 +176,7 @@ export function PlayerRow({
             role="button"
             tabIndex={0}
             onClick={openCard}
-            onKeyDown={(e) => e.key === 'Enter' && openCard(e)}
+            onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && openCard(e)}
             title="Player news and details"
             className={`break-words text-[14px] font-medium decoration-faint underline-offset-2 sm:cursor-pointer sm:hover:underline ${tag === 'traded' ? 'line-through decoration-muted' : ''}`}
           >

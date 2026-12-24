@@ -174,4 +174,4 @@ The market feeds come from this app's own functions, no keys needed:
 
 ## Phones
 
-Installable PWA (manifest, icons, offline app shell; offline, Sleeper data falls back to the last copy for up to a week and market data for a day; past weeks' stats and headshots are kept on the device). "Get the app" walks through installing on each platform. Drag works by touch: press and hold a player, and a dock with both teams appears at the bottom of the screen. Tap any player for their actions.
+Installable PWA (manifest, icons, offline app shell; offline, Sleeper data falls back to the last copy for up to a week and market data for a day; past weeks' stats and headshots are kept on the device). "Get the app" walks through installing on each platform. Drag works by touch: press and hold a player, and a dock with both teams appears at the bottom of the screen. Tap any player for their actions. By keyboard, Enter or Space on a player opens his card; Escape or Back closes it and returns to him.

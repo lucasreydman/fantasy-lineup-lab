@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { useBackCloses } from '../lib/backCloses'
 import { BLEND_LABEL, type BlendPart, type BlendResult } from '../lib/blend'
+import { useDialog } from '../lib/dialog'
 import { newsVsTag, type Flag, type FlagLevel } from '../lib/flags'
 import { gameLabel } from '../lib/live'
 import type { PlayerLive } from '../lib/scoring'
@@ -75,7 +75,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
   const [news, setNews] = useState<NewsItem[] | null>(null)
   const [newsError, setNewsError] = useState(false)
   const [open, setOpen] = useState<number | null>(null)
-  useBackCloses(onClose)
+  const dialog = useDialog(onClose)
 
   useEffect(() => {
     let live = true
@@ -83,13 +83,10 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
       (n) => live && setNews(n),
       () => live && setNewsError(true),
     )
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
     return () => {
       live = false
-      window.removeEventListener('keydown', onKey)
     }
-  }, [id, onClose])
+  }, [id])
 
   const name = player ? `${player.first} ${player.last}`.trim() : `Player ${id}`
   const pos = player?.pos ?? ''
@@ -99,7 +96,9 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
   // bubbles through portals, so a tap here must never reach the row underneath.
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-[2px] sm:items-center sm:p-4"
+      ref={dialog}
+      tabIndex={-1}
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 outline-none backdrop-blur-[2px] sm:items-center sm:p-4"
       onClick={(e) => {
         e.stopPropagation()
         onClose()
@@ -143,7 +142,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
+        <div tabIndex={0} className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4 focus-visible:-outline-offset-2">
           {flags.length > 0 && (
             <Block title="Status">
               <div className="space-y-2">
