@@ -58,16 +58,29 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
           {
+            // Game clocks, apart from the feeds below: trade history asks for every week of the season at once.
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname === '/api/live',
+            handler: 'NetworkFirst',
+            options: { cacheName: 'lineuplab-live', networkTimeoutSeconds: 8, expiration: { maxEntries: 20, maxAgeSeconds: 86400 } },
+          },
+          {
             // Our market feeds: fresh when online, last good copy when not.
             urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/api/'),
             handler: 'NetworkFirst',
             options: { cacheName: 'lineuplab-api', networkTimeoutSeconds: 8, expiration: { maxEntries: 10, maxAgeSeconds: 86400 } },
           },
           {
-            // Sleeper league data + projections (the 15 MB player DB is cached by the app itself).
+            // Finished weeks' stats (marked by the app, about 0.7 MB each): kept, and looked at again after a week.
+            urlPattern: /^https:\/\/api\.sleeper\.com\/stats\/.*&final=1$/,
+            handler: 'CacheFirst',
+            options: { cacheName: 'sleeper-stats', expiration: { maxEntries: 40, maxAgeSeconds: 7 * 86400, purgeOnQuotaError: true } },
+          },
+          {
+            // Sleeper league data + projections (the 15 MB player DB is cached by the app itself). Kept a week, so
+            // the app still opens offline days later.
             urlPattern: /^https:\/\/api\.sleeper\.(app|com)\/(?!v1\/players\/nfl$).*/,
             handler: 'NetworkFirst',
-            options: { cacheName: 'sleeper-api', networkTimeoutSeconds: 8, expiration: { maxEntries: 600, maxAgeSeconds: 86400 } },
+            options: { cacheName: 'sleeper-api', networkTimeoutSeconds: 8, expiration: { maxEntries: 600, maxAgeSeconds: 7 * 86400 } },
           },
           {
             urlPattern: /^https:\/\/sleepercdn\.com\//,

@@ -7,6 +7,7 @@ const down = (status: number) => new Response('{}', { status })
 
 beforeEach(() => {
   asked = []
+  reply = () => []
   vi.resetModules()
   vi.stubGlobal('fetch', async (url: string) => {
     asked.push(url)
@@ -75,6 +76,17 @@ describe('when Sleeper is down', () => {
       reply = () => down(429)
       await expect(freeAgentShortlist('2026', 16, new Set(), new Map(), ['WR'], {})).rejects.toThrow('429')
     })
+  })
+})
+
+describe('finished weeks', () => {
+  it('are marked to be kept, all but the latest, which can still be corrected', async () => {
+    const { getWeekStats, getTeamWeeks, getWeekProjections } = await import('./sleeper')
+    await Promise.all([getWeekStats('2026', [1, 2, 3]), getTeamWeeks('2026', [1, 2, 3])])
+    expect(asked.map((u) => u.endsWith('&final=1'))).toEqual([true, true, false])
+    asked = []
+    await getWeekProjections('2026', [1, 2])
+    expect(asked.some((u) => u.includes('final'))).toBe(false)
   })
 })
 

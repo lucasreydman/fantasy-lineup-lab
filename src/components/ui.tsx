@@ -87,6 +87,7 @@ export function PlayerAvatar({ id, pos, size = 36 }: { id: string; pos: string; 
       {!failed && (
         <img
           src={playerThumb(id, pos)}
+          crossOrigin="anonymous"
           alt=""
           loading="lazy"
           draggable={false}

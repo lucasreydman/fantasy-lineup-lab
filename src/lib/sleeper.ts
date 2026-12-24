@@ -231,19 +231,23 @@ export interface StatRow {
 
 const bulkCache = new Map<string, { at: number; p: Promise<StatRow[]> }>()
 
-const weekUrl = (kind: 'projections' | 'stats', season: string, week: number, positions = OFFENSE) =>
-  `${kind === 'stats' ? 'https://api.sleeper.com' : 'https://api.sleeper.app'}/${kind}/nfl/${season}/${week}?season_type=regular&${positions}`
+/**
+ * `settled` marks a finished week past its stat corrections. Sleeper ignores it; the service worker
+ * goes by it to keep that week on the device instead of downloading it every visit (vite.config.ts).
+ */
+const weekUrl = (kind: 'projections' | 'stats', season: string, week: number, positions = OFFENSE, settled = false) =>
+  `${kind === 'stats' ? 'https://api.sleeper.com' : 'https://api.sleeper.app'}/${kind}/nfl/${season}/${week}?season_type=regular&${positions}${settled ? '&final=1' : ''}`
 
 /** One call for every player's line in a week: projections, or actual stats. A failure isn't cached. */
 function weekRows(
   kind: 'projections' | 'stats', season: string, week: number,
-  ttl = kind === 'stats' ? STATS_TTL : PROJECTION_TTL, positions = OFFENSE,
+  { ttl = kind === 'stats' ? STATS_TTL : PROJECTION_TTL, positions = OFFENSE, settled = false } = {},
 ): Promise<StatRow[]> {
   const key = `${kind}:${season}:${week}:${positions}`
   const hit = bulkCache.get(key)
   let p = hit && Date.now() - hit.at < ttl ? hit.p : undefined
   if (!p) {
-    p = get<StatRow[] | null>(weekUrl(kind, season, week, positions))
+    p = get<StatRow[] | null>(weekUrl(kind, season, week, positions, settled))
       .then((rows) => rows ?? [])
       .catch((e) => {
         bulkCache.delete(key)
@@ -258,9 +262,11 @@ function weekRows(
 const weeksRows = (kind: 'projections' | 'stats', season: string, weeks: number[], defenders: boolean) =>
   Promise.all(
     weeks.map(async (w) => {
+      // Stats are only asked for once a week is over; the latest of them can still be corrected.
+      const settled = kind === 'stats' && w < Math.max(...weeks)
       const [offense, defense] = await Promise.all([
-        weekRows(kind, season, w),
-        defenders ? weekRows(kind, season, w, undefined, DEFENDERS) : [],
+        weekRows(kind, season, w, { settled }),
+        defenders ? weekRows(kind, season, w, { positions: DEFENDERS, settled }) : [],
       ])
       return defense.length ? [...offense, ...defense] : offense
     }),
@@ -322,7 +328,7 @@ export async function getWeekTeams(season: string, weeks: number[], defenders = 
 export async function withLiveInjuries(players: Map<string, Player>, season: string, week: number): Promise<Map<string, Player>> {
   let rows: StatRow[]
   try {
-    rows = await weekRows('projections', season, week, TAGS_TTL)
+    rows = await weekRows('projections', season, week, { ttl: TAGS_TTL })
   } catch {
     return players
   }
@@ -374,7 +380,7 @@ export async function getWeekStats(
  * no one with a game. Used to count an injured player's missed games without counting byes.
  */
 export async function getTeamWeeks(season: string, weeks: number[]): Promise<Map<string, Set<number>>> {
-  const all = await Promise.all(weeks.map((w) => weekRows('stats', season, w)))
+  const all = await weeksRows('stats', season, weeks, false)
   const out = new Map<string, Set<number>>()
   all.forEach((rows, i) => {
     for (const r of rows) {
@@ -503,10 +509,14 @@ export function buildTeams(rosters: Roster[], users: LeagueUser[]): Team[] {
     .sort((a, b) => a.rosterId - b.rosterId)
 }
 
+/**
+ * Load it with crossOrigin, or the service worker can't keep it. The `cors` is for browsers that
+ * already hold the plain URL from an ordinary request: that copy lacks the header and would be refused.
+ */
 export const playerThumb = (id: string, pos?: string) =>
   pos === 'DEF' || /^[A-Z]{2,3}$/.test(id)
-    ? `https://sleepercdn.com/images/team_logos/nfl/${id.toLowerCase()}.png`
-    : `https://sleepercdn.com/content/nfl/players/thumb/${id}.jpg`
+    ? `https://sleepercdn.com/images/team_logos/nfl/${id.toLowerCase()}.png?cors`
+    : `https://sleepercdn.com/content/nfl/players/thumb/${id}.jpg?cors`
 
 export const leagueAvatar = (avatar: string | null) =>
   avatar ? `https://sleepercdn.com/avatars/thumbs/${avatar}` : null
