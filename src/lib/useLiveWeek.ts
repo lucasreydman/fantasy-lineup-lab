@@ -109,7 +109,8 @@ export function useLiveWeek(
     asked.current = Date.now()
     Promise.all([
       getMatchupRows(league.league_id, week),
-      shared ? Promise.resolve(null) : getGameClocks(league.season, week).catch(() => new Map<string, GameClock>()),
+      // A replayed week hasn't kicked off, whatever the scoreboard says.
+      shared || league.replay ? Promise.resolve(null) : getGameClocks(league.season, week).catch(() => new Map<string, GameClock>()),
       round > 0 ? getBrackets(league.league_id).catch(() => null) : Promise.resolve(null),
       Promise.all(before.map((w) => getMatchupRows(league.league_id, w))),
     ]).then(
@@ -129,7 +130,7 @@ export function useLiveWeek(
     }
     // `before` is derived from roundWeeks and week.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [league.league_id, league.season, week, round, roundWeeks, tick, !!shared])
+  }, [league.league_id, league.season, league.replay, week, round, roundWeeks, tick, !!shared])
 
   const anyLive = [...games.values()].some((g) => g.state === 'in')
   const finals = [...games.values()].filter((g) => g.state === 'post').length

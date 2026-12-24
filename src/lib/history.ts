@@ -203,9 +203,11 @@ export function tradeWeek(trade: RawTrade, seasonStart: number | null): number {
 
 /**
  * The first week a league hasn't played. Sleeper's week speaks only for the season the NFL is
- * in: an earlier season's league, or one that has finished, has nothing left to play.
+ * in: an earlier season's league, or one that has finished, has nothing left to play. The
+ * demo's replay is of an earlier season, and still being played.
  */
-export function firstUnplayed(league: Pick<League, 'season' | 'status'>, nflSeason: string, week: number, endWeek: number): number {
+export function firstUnplayed(league: Pick<League, 'season' | 'status' | 'replay'>, nflSeason: string, week: number, endWeek: number): number {
+  if (league.replay) return week
   return league.status === 'complete' || Number(league.season) < Number(nflSeason) ? Math.max(week, endWeek + 1) : week
 }
 

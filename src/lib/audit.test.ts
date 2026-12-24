@@ -206,6 +206,7 @@ describe('a season that is over', () => {
     expect(firstUnplayed({ season: '2025', status: 'in_season' }, '2026', 1, 17)).toBe(18) // never closed out by its commissioner
     expect(firstUnplayed({ season: '2026', status: 'complete' }, '2026', 1, 17)).toBe(18) // the NFL's own offseason
     expect(firstUnplayed({ season: '2026', status: 'post_season' }, '2026', 16, 17)).toBe(16)
+    expect(firstUnplayed({ season: '2026', replay: 10 }, '2027', 10, 17)).toBe(10) // the demo out of season
     // The same deal, graded on what was scored instead of on projections alone.
     const ctx: HistoryCtx = { ...base, projected: () => 18, actual: () => 13, currentWeek: 9 }
     expect(gradeTrade(trade({}), ctx).sides[0].gets[0]).toMatchObject({ games: 6, scored: 78, banked: 30, ahead: 0 })

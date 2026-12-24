@@ -3,7 +3,7 @@ import { mulberry32 } from './power'
 import { scoreStats } from './scoring'
 import { roundRobin } from './season'
 import { fetchWeekStats, getWeekRows, getWeekStats, type StatRow } from './sleeper'
-import type { BracketMatch, League, LeagueUser, MatchupRow, RawTrade, Roster } from './types'
+import type { BracketMatch, League, LeagueUser, MatchupRow, Player, RawTrade, Roster } from './types'
 
 export const DEMO_ID = 'demo'
 
@@ -27,6 +27,8 @@ const SLOTS = starterSlots(POSITIONS)
 const ROUNDS = 14
 const LAST_REGULAR = 14
 const DAY = 86_400_000
+/** Out of season the demo is this week of the last finished one: records, trades to grade and a playoff race. */
+const REPLAY_WEEK = 10
 /** Tags that keep a player out of a lineup. */
 const OUT = new Set(['Out', 'Doubtful', 'IR', 'PUP', 'Sus', 'NA'])
 
@@ -54,10 +56,30 @@ interface Demo {
 
 let built: Promise<Demo> | null = null
 
-/** The demo league for a week, built from the NFL's real players, projections and scores. */
-export function buildDemo(season: string, week: number): Promise<Demo> {
-  built = build(season, week)
+/** The demo league for a week, built from the NFL's real players, projections and scores. No week (the season isn't on): a replay. */
+export function buildDemo(season: string, week: number | null): Promise<Demo> {
+  built = week === null ? replayLast(season) : build(season, week)
   return built
+}
+
+/** Week 10 again, from this season if it got that far, else the one before. */
+async function replayLast(season: string): Promise<Demo> {
+  const played = await getWeekStats(season, [REPLAY_WEEK]).catch(() => null)
+  return build(played?.size ? season : String(Number(season) - 1), REPLAY_WEEK, true)
+}
+
+/** The players as they stood in a replayed week: on that week's teams, without today's injuries and news. */
+export async function asReplayed(players: Map<string, Player>, season: string, week: number): Promise<Map<string, Player>> {
+  const teams = new Map((await getWeekRows(season, week)).map((r) => [r.player_id, r.team]))
+  return new Map(
+    [...players].map(([id, p]) => [
+      id,
+      {
+        ...p, team: teams.get(id) ?? p.team, injury: null, status: null, practice: null, practiceNote: null,
+        bodyPart: null, injuryNotes: null, injuryStart: null, newsUpdated: null, week: undefined,
+      },
+    ]),
+  )
 }
 
 /** What Sleeper would answer for the demo league: `path` is what follows /league/<id>/ in its API. */
@@ -75,9 +97,10 @@ export async function demoReply(path: string): Promise<unknown> {
  * account. The draft goes by the last two finished weeks (two, as a team on its bye has no
  * ADP), whose numbers no longer move: the rosters are the same all week. Only Week 1 has to
  * go by its own. The results so far are what these teams would really have scored. Before
- * the new season's ADP is out, it's last season from Week 1.
+ * the new season's ADP is out, it's a replay of last season: that week's scores and today's
+ * injury tags are left out.
  */
-async function build(season: string, week: number, fallBack = true): Promise<Demo> {
+async function build(season: string, week: number, replay = false): Promise<Demo> {
   const load = (w: number) => getWeekRows(season, w).catch(() => [] as StatRow[])
   const played = range(1, week - 1)
   const [now, stats, ...before] = await Promise.all([load(week), getWeekStats(season, played), ...played.slice(-2).reverse().map(load)])
@@ -93,8 +116,8 @@ async function build(season: string, week: number, fallBack = true): Promise<Dem
     .filter((r) => adpOf(r) < 999 && ['QB', 'RB', 'WR', 'TE'].includes(posOf(r.player_id)))
     .sort((a, b) => adpOf(a) - adpOf(b))
   if (skill.length < NAMES.length * ROUNDS) {
-    if (!fallBack) throw new Error('Could not load demo projections')
-    return build(String(Number(season) - 1), 1, false)
+    if (replay) throw new Error('Could not load demo projections')
+    return build(String(Number(season) - 1), REPLAY_WEEK, true)
   }
 
   const picks: string[][] = NAMES.map(() => [])
@@ -123,7 +146,7 @@ async function build(season: string, week: number, fallBack = true): Promise<Dem
 
   // Three trades, a few weeks apart, each on a Wednesday (so it counts from that week on).
   const trades: RawTrade[] = DEALS.map(({ sides, rounds }, i) => {
-    const leg = Math.ceil((Math.min(fallBack ? week : LAST_REGULAR, LAST_REGULAR) * (i + 1)) / 4)
+    const leg = Math.ceil((Math.min(week, LAST_REGULAR) * (i + 1)) / 4)
     // Before the season there's been no Week 1 yet: a deal isn't dated in the future.
     const at = Math.min(Date.now(), seasonStart(season) + (leg - 1) * 7 * DAY + 18 * 3_600_000)
     const moved = sides.flatMap((t, s) => rounds[s].map((round) => [picks[t][round], t + 1, sides[1 - s] + 1] as const))
@@ -165,13 +188,14 @@ async function build(season: string, week: number, fallBack = true): Promise<Dem
 
   // The lineups set for this week. Yours has one mistake in it, and a healthy player in the IR slot.
   const line = new Map((now.some((r) => r.opponent) ? now : rows).map((r) => [r.player_id, r]))
-  const points = (id: string) => (OUT.has(line.get(id)?.player?.injury_status ?? '') ? 0 : pointsOf(line.get(id)))
+  const tag = (id: string) => (replay ? null : line.get(id)?.player?.injury_status)
+  const points = (id: string) => (OUT.has(tag(id) ?? '') ? 0 : pointsOf(line.get(id)))
   const sum = (ids: string[]) => ids.reduce((s, id) => s + points(id), 0)
   const rosters: Roster[] = picks.map((all, t) => {
     let starters = lineup(all, points)
     let reserve: string[] = []
     if (t === me) {
-      const spare = all.slice(7, ROUNDS).find((id) => !starters.includes(id) && points(id) > 0 && !line.get(id)?.player?.injury_status)
+      const spare = all.slice(7, ROUNDS).find((id) => !starters.includes(id) && points(id) > 0 && !tag(id))
       if (spare) reserve = [spare]
       const active = all.filter((id) => id !== spare)
       // One who should start sits: your earliest pick at back or receiver whose place on the bench costs something real.
@@ -198,6 +222,7 @@ async function build(season: string, week: number, fallBack = true): Promise<Dem
     total_rosters: picks.length,
     roster_positions: POSITIONS,
     scoring_settings: PPR,
+    ...(replay ? { replay: week } : {}),
     settings: { playoff_week_start: start, playoff_teams: 6, reserve_slots: 1, taxi_slots: 0 },
   }
   const users: LeagueUser[] = NAMES.map((n, i) => ({
@@ -210,7 +235,7 @@ async function build(season: string, week: number, fallBack = true): Promise<Dem
   const matchups = async (w: number): Promise<MatchupRow[]> => {
     const pairs = w < start ? roundRobin(order, w) : gamesIn(brackets, w - start + 1)
     // This week's scores move with the games.
-    const live = w === week ? new Map((await fetchWeekStats(season, w)).map((r) => [r.player_id, r.stats ?? {}])) : null
+    const live = w === week ? new Map((replay ? [] : await fetchWeekStats(season, w)).map((r) => [r.player_id, r.stats ?? {}])) : null
     return rosters.map((r, t) => {
       const at = pairs.findIndex((p) => p.includes(r.roster_id))
       const matchup_id = at < 0 ? null : at + 1

@@ -12,7 +12,7 @@ import { Setup } from './components/Setup'
 import { TradeHistory } from './components/TradeHistory'
 import { WhichTeam } from './components/WhichTeam'
 import { Spinner, TeamAvatar } from './components/ui'
-import { buildDemo, DEMO_ID } from './lib/demo'
+import { asReplayed, buildDemo, DEMO_ID } from './lib/demo'
 import { labFromLink, plainError } from './lib/links'
 import { gameLabel, useLive, type LiveWeek } from './lib/live'
 import type { SharedPickups } from './lib/trade'
@@ -120,9 +120,9 @@ export default function App() {
       try {
         const params = readParams()
         const knownUser = pickedUser.current ?? safeGet('sleeper:userId')
-        const [{ league, users, rosters, meId }, players] = await Promise.all([
+        const [{ league, users, rosters, meId }, today] = await Promise.all([
           leagueId === DEMO_ID
-            ? buildDemo(state.season, weekFor(state, state.season))
+            ? buildDemo(state.season, state.season_type === 'regular' ? weekFor(state, state.season) : null)
             : Promise.all([getLeague(leagueId), getRosters(leagueId), getLeagueUsers(leagueId)]).then(
                 ([league, rosters, users]) => ({ league, rosters, users, meId: knownUser }),
               ),
@@ -134,12 +134,13 @@ export default function App() {
             ]),
           ),
         ])
+        const players = league.replay ? await asReplayed(today, league.season, league.replay) : today
         const teams = buildTeams(rosters, users)
         if (teams.length < 2) throw new Error('This league needs at least two rosters.')
         if (turn !== opening.current) return
         const said = Number(safeGet(mineKey(leagueId)))
         const mine = (teams.find((t) => meId && t.ownerIds.includes(meId)) ?? teams.find((t) => t.rosterId === said))?.rosterId ?? null
-        const currentWeek = weekFor(state, league.season)
+        const currentWeek = league.replay ?? weekFor(state, league.season)
         // Once the season is on, a week without projections is an error the tabs show themselves.
         const noProjections =
           beforeSeason(league, state) &&
@@ -293,7 +294,7 @@ export default function App() {
   const rolled = useRef<NflState | null>(null)
   useEffect(() => {
     if (!state || !loaded || loading) return
-    if (weekFor(state, loaded.league.season) === loaded.currentWeek) return
+    if (loaded.league.replay || weekFor(state, loaded.league.season) === loaded.currentWeek) return
     // Once per turnover: a reload that fails must not be retried in a loop.
     if (rolled.current === state) return
     rolled.current = state
@@ -418,7 +419,7 @@ export default function App() {
                 <h1 className="break-words text-[13px] font-semibold">{loaded.league.name}</h1>
                 <div className="break-words text-[11px] text-muted">
                   {chopped && !over ? `${stillIn.length} of ${loaded.teams.length} teams left` : `${loaded.teams.length} teams`} · {scoringLabel(loaded.league.scoring_settings)} ·{' '}
-                  {over ? `${loaded.league.season}, finished` : waiting ? `${loaded.league.season}, not started` : `Week ${loaded.currentWeek}`}
+                  {over ? `${loaded.league.season}, finished` : waiting ? `${loaded.league.season}, not started` : loaded.league.replay ? `Week ${loaded.currentWeek} of ${loaded.league.season}, replayed` : `Week ${loaded.currentWeek}`}
                   <LiveNote live={live} />
                 </div>
               </div>

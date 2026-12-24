@@ -62,6 +62,8 @@ export interface League {
   status?: string
   roster_positions: string[]
   scoring_settings: Record<string, number>
+  /** The demo out of season: the finished week it plays again, as it stood before kickoff. */
+  replay?: number
   settings: {
     playoff_week_start?: number
     start_week?: number

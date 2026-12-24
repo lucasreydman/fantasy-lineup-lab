@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { seasonStatus } from './bracket'
 import { optimizeLineup, starterSlots } from './lineup'
 import { scoreStats } from './scoring'
-import type { League, Roster } from './types'
+import type { League, Player, Roster } from './types'
 
 /** An invented player pool, best first by ADP: 60 of each skill position, 32 kickers and defenses. */
 const POOL = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].flatMap((pos, p) =>
@@ -16,6 +16,8 @@ const BACK = 'WR7'
 /** `quiet`: seasons and weeks (as 2026/16) Sleeper has no projections for. */
 let quiet: (key: string) => boolean = () => false
 let asked: string[] = []
+/** Seasons still to be played: Sleeper has no stats for them. */
+let unplayed: string[] = []
 /** Who's hurt, and how far this week's projections have moved since the last look. */
 let hurt: string[] = []
 let drift = 0
@@ -23,6 +25,7 @@ let drift = 0
 beforeEach(() => {
   quiet = () => false
   asked = []
+  unplayed = []
   hurt = []
   drift = 0
   vi.resetModules()
@@ -40,12 +43,12 @@ beforeEach(() => {
       if (p < 4 && !bye) stats.adp_dd_ppr = 1 + i * 4 + p + (week === 16 ? drift * (i % 5) : 0)
       return { player_id: id, stats, opponent: bye ? null : 'BUF', team, player }
     })
-    return new Response(JSON.stringify(kind === 'projections' && quiet(`${season}/${week}`) ? [] : rows))
+    return new Response(JSON.stringify((kind === 'projections' ? quiet(`${season}/${week}`) : unplayed.includes(season)) ? [] : rows))
   })
 })
 afterEach(() => vi.unstubAllGlobals())
 
-const open = async (season: string, week: number) => {
+const open = async (season: string, week: number | null) => {
   vi.resetModules()
   const { buildDemo } = await import('./demo')
   const demo = await buildDemo(season, week)
@@ -156,9 +159,32 @@ describe('demo league', () => {
     const last = await open('2027', 1)
     expect(last.league.season).toBe('2026')
     expect(last.rosters.every((r) => r.players!.length === 16)).toBe(true)
-    expect(last.trades.map((t) => t.leg)).toEqual([4, 7, 11])
+    expect(last.league.replay).toBe(10)
+    expect((await open('2026', 16)).league.replay).toBeUndefined()
     quiet = () => true
     await expect(open('2027', 1)).rejects.toThrow('demo projections')
+  })
+
+  it.each([['2026', []], ['2027', ['2027']]])('replays Week 10 of the last finished season when %s is not on', async (season, coming) => {
+    unplayed = coming
+    hurt = ['RB0', 'WR1', 'QB2']
+    const { league, rosters, trades, matchups } = await open(season, null)
+    expect(league).toMatchObject({ season: '2026', replay: 10 })
+    expect(rosters.every((r) => r.settings!.wins! + r.settings!.losses! + r.settings!.ties! === 9)).toBe(true)
+    // That week's scores are held back, and today's injuries keep nobody out.
+    expect((await matchups(9)).some((r) => r.points! > 0)).toBe(true)
+    expect((await matchups(10)).every((r) => r.points === 0 && r.starters!.length === 10)).toBe(true)
+    expect(rosters.flatMap((r) => r.starters!)).toEqual(expect.arrayContaining(hurt))
+    const ends = Date.UTC(2026, 8, 9) + 9 * 7 * 86_400_000
+    expect(trades.every((t) => t.leg < 10 && t.created < ends)).toBe(true)
+  })
+
+  it("has a replay's players on that week's teams, without today's injuries", async () => {
+    vi.resetModules()
+    const { asReplayed } = await import('./demo')
+    const now = { id: 'RB3', pos: 'RB', team: null, injury: 'IR', status: 'Injured Reserve', practice: 'DNP', newsUpdated: 1, week: { plays: 0 } } as unknown as Player
+    const then = (await asReplayed(new Map([[now.id, now]]), '2026', 10)).get(now.id)
+    expect(then).toMatchObject({ team: 'T3', injury: null, status: null, practice: null, newsUpdated: null, week: undefined })
   })
 
   it("never asks Sleeper's league endpoints", async () => {
