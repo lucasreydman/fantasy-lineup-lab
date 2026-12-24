@@ -126,7 +126,7 @@ export function TradeMarket({
                 <Bar value={b.nowNet} max={max} strong label="Result" title={`${name}: ${signed(b.nowNet, 1)} across ${b.trades} deals, as things stand`} />
                 <Bar value={b.thenNet} max={max} label="Deal" title={`Deal: ${signed(b.thenNet, 1)} on the day the trades were made`} />
                 <Bar value={b.read} max={max} label="Read" title={`Read: ${signed(b.read, 1)} from how the players have done since, injuries aside`} />
-                <Bar value={b.injury} max={max} luck label="Luck" title={`Luck: ${signed(b.injury, 1)} from players missing games after the deal`} />
+                <Bar value={b.injury} max={max} luck label="Luck" title={`Luck: ${signed(b.injury, 1)} from injuries after the deal`} />
               </button>
             </li>
           )
@@ -141,14 +141,14 @@ export function TradeMarket({
         <div>
           <dt className="inline font-semibold text-ink">Read. </dt>
           <dd className="inline">
-            How the players have done since, and are projected to do, against what they were dealt for. Buying cheap before a
-            breakout shows here, and so do the odds that a hurt player sits in the weeks to come. One good read can be fortune; several in a row isn't.
+            How the players have done since, and are projected to do, injuries aside, against what they were dealt for. Buying cheap before a
+            breakout shows here. One good read can be fortune; several in a row isn't.
           </dd>
         </div>
         <div>
           <dt className="inline font-semibold" style={{ color: 'var(--color-warn)' }}>Luck. </dt>
           <dd className="inline">
-            Injuries: games a traded player has missed since the deal or is projected at nothing for, at what he was dealt for. Minus for your own players, plus for
+            Injuries: games a traded player has missed since the deal, and the odds he misses more, at what he was dealt for. Minus for your own players, plus for
             the ones you sent away.
           </dd>
         </div>

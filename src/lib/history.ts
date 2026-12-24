@@ -23,7 +23,8 @@
 //            belongs to the later deal. A player the new team dropped counts only for
 //            the weeks it kept him, and nothing after: letting him go was its call.
 //   injuries games a player missed (or is projected to miss) after the deal, valued at
-//            what he was dealt for, are counted separately. They're still part of the
+//            what he was dealt for, are counted separately. A week to come he may sit
+//            counts for the share of it he's likely to miss. They're still part of the
 //            result (you lost those points) but they're luck, not a bad read. Selling a
 //            player on while he's hurt, for less than he was dealt for, counts the same.
 //
@@ -85,7 +86,7 @@ export interface TradedPlayer {
   nowValue: number
   /** Games missed since the deal while he was held, plus those he's projected to miss. */
   missed: number
-  /** What those games were worth at the rate he was dealt for (plus the markdown if he was flipped while hurt). */
+  /** What those games, and the odds he sits in the rest, cost at the rate he was dealt for (plus the markdown if he was flipped while hurt). */
   injuryLoss: number
   /** Traded on in a later deal: the week he left, and what he was worth that day. */
   flip: { week: number; value: number } | null
@@ -331,10 +332,14 @@ function gradePlayer(
       banked += over
       return over
     }
-    if (proj(w) <= 0 && expected.has(w)) missed++
-    // The odds he sits come off here and nowhere else: only a week he has missed, or is
-    // projected at nothing for, is injury luck.
     const over = stillToCome(id, w, ctx)
+    if (expected.has(w)) {
+      const plays = ctx.outlook?.(id, w).plays ?? 1
+      // Projected at nothing, he's missing the game. Otherwise the odds he sits (and a slow
+      // return) cost him part of one: the share of his healthy edge they take, never both.
+      if (proj(w) <= 0) missed++
+      else if (plays < 1) injuryLoss += edge * (1 - (proj(w) > repl ? Math.min(1, over / (proj(w) - repl)) : plays))
+    }
     ahead += over
     return over
   })

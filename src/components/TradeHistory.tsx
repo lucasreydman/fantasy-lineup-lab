@@ -666,7 +666,9 @@ function story(
     const who = hurt
       ? hurt.g.missed > 0
         ? `${playerName(hurt.g.id)} has missed ${hurt.g.missed} game${hurt.g.missed === 1 ? '' : 's'}${over ? '' : " (counting the ones he's projected to)"} since going to ${nameOf(hurt.to)}`
-        : `${nameOf(hurt.to)} ${hurt.g.dropped ? 'dropped' : 'sold'} ${playerName(hurt.g.id)}${hurt.g.dropped ? '' : ' on'} while he was hurt`
+        : hurt.g.dropped || hurt.g.flip
+          ? `${nameOf(hurt.to)} ${hurt.g.dropped ? 'dropped' : 'sold'} ${playerName(hurt.g.id)}${hurt.g.dropped ? '' : ' on'} while he was hurt`
+          : `${playerName(hurt.g.id)}, now with ${nameOf(hurt.to)}, may miss games still to come`
       : ''
     const without = side.nowNet - side.injury
     const rest =

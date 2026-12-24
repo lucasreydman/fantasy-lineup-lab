@@ -76,7 +76,7 @@ export function TraderRankings({
   return (
     <Fold
       title="Who makes the best deals?"
-      note="Points per deal, with missed games taken out: being busy or unlucky doesn't rank you"
+      note="Points per deal, with injuries taken out: being busy or unlucky doesn't rank you"
       answer={ranks.length > 0 && <>1. {nameOf(ranks[0].rosterId)}{mine && mine.rank > 1 && <span className="text-teal"> · You're {mine.rank} of {ranks.length}</span>}</>}
     >
       <div className={`${GRID} hidden border-b border-line pb-2 text-[10px] font-semibold uppercase tracking-wider whitespace-nowrap text-faint lg:grid`}>
@@ -180,9 +180,9 @@ export function TraderRankings({
 
       <p className="mt-3 border-t border-line pt-3 text-[11.5px] leading-relaxed text-faint">
         Points a deal are the deal on the day plus how its players have done since. A is +15 or better, B +5 or better, C within 5 either way, D down to −15, F below
-        that. Per deal, so making more trades doesn't rank you higher, and with missed games taken out, so bad luck doesn't rank
+        that. Per deal, so making more trades doesn't rank you higher, and with injuries taken out, so bad luck doesn't rank
         you lower. A deal is won or lost at a point for every week it covers (never under 5); a fleece is one that was lopsided
-        the day it was made and still is with missed games taken out. Deals with draft picks in them aren't graded.
+        the day it was made and still is with injuries taken out. Deals with draft picks in them aren't graded.
         Tap a best or worst deal to see it.
       </p>
     </Fold>

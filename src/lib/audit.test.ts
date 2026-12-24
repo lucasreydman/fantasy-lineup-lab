@@ -175,13 +175,28 @@ describe('weeks still to come', () => {
     expect(gradeTrade(trade({}), hurt).sides[0].gets[0]).toMatchObject({ banked: 40, ahead: 12.5, thenValue: 60 })
   })
 
-  it("doesn't count those odds as luck too, and a week he's projected to miss still counts once", () => {
+  it("counts those odds once, as luck and not as a bad read, like a week he's projected to miss", () => {
     const e = gradeTrade(trade({}), hurt)
-    expect(e.sides[0]).toMatchObject({ nowNet: 52.5, injury: 0 })
-    expect(traderBoard([e]).find((b) => b.rosterId === 1)).toMatchObject({ nowNet: 52.5, thenNet: 60, injury: 0, read: -7.5 })
+    expect(e.sides[0]).toMatchObject({ nowNet: 52.5, injury: -7.5 })
+    expect(traderBoard([e]).find((b) => b.rosterId === 1)).toMatchObject({ nowNet: 52.5, thenNet: 60, injury: -7.5, read: 0 })
     // Sleeper has him at nothing in Week 8: one missed game, nothing left for the odds to take.
     const out: HistoryCtx = { ...healthy, projected: (id, w) => (id === 'a' ? (w === 8 ? 0 : 18) : 8), outlook: (id, w) => (id === 'a' && w === 8 ? { plays: 0.25, points: 0 } : { plays: 1, points: healthy.projected(id, w)! }) }
     expect(gradeTrade(trade({}), out).sides[0]).toMatchObject({ nowNet: 50, injury: -10 })
+  })
+
+  it("doesn't mark a buyer down for a player who got hurt after a fair deal, before or after he misses the games", () => {
+    const both = (id: string, w: number) => (id === 'a' && w > 4 ? { plays: 0.1, points: 1.8 } : { plays: 1, points: 18 })
+    const fair: HistoryCtx = { ...base, currentWeek: 5, projected: () => 18, actual: (id, w) => (id === 'a' && w > 4 ? null : 18), outlook: both }
+    for (const ctx of [fair, { ...fair, currentWeek: 7 }, { ...fair, currentWeek: 9 }]) {
+      const mine = traderRankings([gradeTrade(trade({}), ctx)]).find((r) => r.rosterId === 1)!
+      expect(mine).toMatchObject({ thenNet: 0, read: 0, grade: 'C' })
+      expect(mine.injury).toBeLessThan(-30)
+    }
+  })
+
+  it("doesn't call a healthy player's slow game, or his backup's extra work, an injury", () => {
+    const odds: HistoryCtx = { ...healthy, outlook: (id, w) => ({ plays: 1, points: id === 'b' ? 14 : w === 7 ? 9 : 18 }) }
+    expect(gradeTrade(trade({}), odds).sides[0]).toMatchObject({ nowNet: 39, injury: 0 })
   })
 })
 
