@@ -291,10 +291,13 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
   const mine = result.teams.find((t) => t.rosterId === meRosterId)
   const hasOdds = result.teams[0]?.playoffPct != null
   const inPlayoffs = !!result.live
-  const grid = `grid items-center gap-x-3 grid-cols-[1.75rem_minmax(0,1fr)_4.5rem_3.25rem] ${
-    hasOdds
-      ? 'md:grid-cols-[2rem_minmax(0,1fr)_9rem_minmax(0,11rem)_4rem_4rem_5.5rem]'
-      : 'md:grid-cols-[2rem_minmax(0,1fr)_9rem_minmax(0,11rem)]'
+  // A phone has room for one chance: making the playoffs, then winning the title once they're on.
+  const grid = `grid items-center gap-x-3 ${
+    inPlayoffs
+      ? 'grid-cols-[1.75rem_minmax(0,1fr)_3.5rem_2.5rem] md:grid-cols-[2rem_minmax(0,1fr)_9rem_minmax(0,11rem)_4rem_5.5rem]'
+      : hasOdds
+        ? 'grid-cols-[1.75rem_minmax(0,1fr)_4.5rem_3.25rem] md:grid-cols-[2rem_minmax(0,1fr)_9rem_minmax(0,11rem)_4rem_4rem_5.5rem]'
+        : 'grid-cols-[1.75rem_minmax(0,1fr)_4.5rem_3.25rem] md:grid-cols-[2rem_minmax(0,1fr)_9rem_minmax(0,11rem)]'
   }`
 
   return (
@@ -367,8 +370,8 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
           <span className="hidden md:block">Position ranks</span>
           {hasOdds && (
             <>
-              <span className="text-right">{inPlayoffs ? 'Status' : 'Playoffs'}</span>
-              <span className="hidden text-right md:block">Title</span>
+              {!inPlayoffs && <span className="text-right">Playoffs</span>}
+              <span className={`text-right ${inPlayoffs ? '' : 'hidden md:block'}`}>Title</span>
               <span className="hidden text-right md:block" title={inPlayoffs ? 'Chance of winning this round (a bye counts as through)' : undefined}>
                 {inPlayoffs ? 'This round' : 'Proj. record'}
               </span>
@@ -395,13 +398,13 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
                 <span className="flex min-w-0 items-center gap-2.5">
                   <TeamAvatar url={team.avatarUrl} name={team.name} size={32} />
                   <span className="min-w-0">
-                    <span className="flex items-center gap-1.5">
-                      <span className="break-words text-[14px] font-semibold">{team.name}</span>
+                    <span className={`flex items-center gap-x-1.5 ${inPlayoffs ? 'flex-wrap' : ''}`}>
+                      <span className={`break-words text-[14px] font-semibold ${inPlayoffs ? 'min-w-0' : ''}`}>{team.name}</span>
                       {isMe && <span className="shrink-0 rounded bg-teal/20 px-1.5 text-[10px] font-bold text-teal">YOU</span>}
                     </span>
                     <span className="block break-words text-[11.5px] text-muted">
                       {!chopped && `${team.record.wins}-${team.record.losses}${team.record.ties ? `-${team.record.ties}` : ''} · `}
-                      <span style={{ color: TIER_COLOR[t.tier] }}>{t.tier}</span>
+                      <span style={{ color: TIER_COLOR[t.tier] }}>{inPlayoffs && !t.playoffPct ? 'Missed playoffs' : t.tier}</span>
                     </span>
                   </span>
                 </span>
@@ -418,14 +421,8 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
                 </span>
                 {hasOdds ? (
                   <>
-                    {inPlayoffs ? (
-                      <span className={`text-right text-[12.5px] font-semibold ${t.alive ? 'text-up' : 'text-faint'}`}>
-                        {t.alive ? 'Alive' : t.playoffPct ? 'Out' : 'Missed'}
-                      </span>
-                    ) : (
-                      <span className="tabular text-right text-[13.5px] font-semibold">{pct(t.playoffPct ?? 0)}</span>
-                    )}
-                    <span className={`tabular hidden text-right text-[13.5px] font-semibold md:block ${inPlayoffs && !t.alive ? 'text-faint' : ''}`}>
+                    {!inPlayoffs && <span className="tabular text-right text-[13.5px] font-semibold">{pct(t.playoffPct ?? 0)}</span>}
+                    <span className={`tabular text-right text-[13.5px] font-semibold ${!inPlayoffs ? 'hidden md:block' : t.alive ? '' : 'text-faint'}`}>
                       {inPlayoffs && !t.alive ? '–' : pct(t.titlePct ?? 0)}
                     </span>
                     <span className="tabular hidden text-right text-[13px] text-muted md:block">
