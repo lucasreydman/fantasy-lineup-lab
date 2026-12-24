@@ -115,6 +115,17 @@ describe('once the week is final', () => {
     expect(run({ points, active, brackets: losers }).liveWeeks).toEqual([])
   })
 
+  it('helps a team with this week off get ready for the game it has next week', () => {
+    // Out in Week 15, straight into the game for third place.
+    const brackets: Brackets = { winners: [match(1, 1, 3, 4), final(), match(4, 2, 1, null, { p: 3, t2_from: { l: 1 } })], losers: [] }
+    const off = (over: Partial<Setup> = {}) => run({ points, active, brackets, states: ['pre', 'pre'], ...over })
+    expect(off()).toMatchObject({ liveWeeks: [17], weighted: false, todo: { forWeek: null, add: { id: 'rb5', drops: ['rb2'], net: 5 }, moves: [] } })
+    // Where he'd be lost for good, a cut for that game stays out of the list.
+    expect(off({ type: 2 })).toMatchObject({ lastGame: 'placement', todo: { add: null } })
+    // Nothing set for later: no help needed.
+    expect(off({ brackets: { ...brackets, winners: brackets.winners.slice(0, 2) } }).liveWeeks).toEqual([])
+  })
+
   it('gives the team just chopped no moves, and the ones still in theirs', () => {
     expect(run({ points, active, chopped: 1 }).todo).toMatchObject({ forWeek: null, add: null, moves: [] })
     expect(run({ points, active, chopped: 0 }).todo.add?.id).toBe('rb5')

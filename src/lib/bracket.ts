@@ -20,10 +20,10 @@ export type SeasonStatus =
   /** Through to a later round without playing this week. */
   | { kind: 'bye'; label: string; nextWeek: number | null; opponent: number | null; feeder: number | null }
   /** Knocked out of the playoffs, no game this week. */
-  /** `next`: a later game that's already his, e.g. for 5th place after a week off. */
-  | { kind: 'eliminated'; label: string; next?: string }
+  /** `next`: a later game that's already his, e.g. for 5th place after a week off, and `nextWeek` when it starts. */
+  | { kind: 'eliminated'; label: string; next?: string; nextWeek?: number }
   /** Not in the playoff field (and no consolation game this week). */
-  | { kind: 'missed'; next?: string }
+  | { kind: 'missed'; next?: string; nextWeek?: number }
   /** The bracket is done. `place` when the winners bracket settled it. */
   | { kind: 'finished'; place: number | null }
 
@@ -164,7 +164,7 @@ export function seasonStatus(rosterId: number, brackets: Brackets, settings: Rec
   const w2 = nextIn(winners, byW)
   const l2 = w2 ? undefined : nextIn(losers, byL)
   const at = (w2 ?? l2) && playoffRounds(settings)[(w2 ?? l2)!.r - 1]?.[0]
-  const next = at ? { next: `${w2 ? matchName(w2, winners) : 'Consolation game'} in Week ${at}` } : {}
+  const next = at ? { next: `${w2 ? matchName(w2, winners) : 'Consolation game'} in Week ${at}`, nextWeek: at } : {}
   if (inWinners) {
     const lost = title.find((m) => m.l === rosterId)
     return { kind: 'eliminated', label: lost ? `Out in the ${roundName(lost.r, total).toLowerCase()}` : 'Out of the playoffs', ...next }
@@ -387,7 +387,7 @@ export function standingOrder(teams: { rosterId: number; record: { wins: number;
  * that matters then. Before the playoffs every week counts. In the title chase, this
  * round counts in full (a bye week not at all), and each later round at the chance of
  * having won every game before it. Out of the title chase, only a game this week counts
- * (a placement or consolation game), and nothing after.
+ * (a placement or consolation game), and nothing after; with this week off, the next one already set.
  */
 export function survivalWeights(opts: {
   weeks: number[]
@@ -406,7 +406,8 @@ export function survivalWeights(opts: {
   const roundOf = (w: number) => rounds.findIndex((ws) => ws.includes(w))
   const R = roundOf(currentWeek)
   if (status.kind !== 'game' && status.kind !== 'bye') {
-    for (const w of weeks) out.set(w, 0)
+    const at = status.kind !== 'finished' && status.nextWeek ? roundOf(status.nextWeek) : null
+    for (const w of weeks) out.set(w, roundOf(w) === at ? 1 : 0)
     return out
   }
   if (status.kind === 'game' && !status.title) {

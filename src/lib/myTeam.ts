@@ -207,8 +207,8 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
   const games = live && live.week === currentWeek ? [...live.games.values()] : []
   if (games.length && games.every((g) => g.state !== 'pre')) weights.set(currentWeek, 0)
   const planWeeks = next ? rosWeeks.slice(1) : rosWeeks
-  const weighted = planWeeks.some((w) => (weights.get(w) ?? 1) < 1)
   const liveWeeks = rosWeeks.filter((w) => (weights.get(w) ?? 0) > 0.005)
+  const weighted = liveWeeks.some((w) => (weights.get(w) ?? 1) < 1)
 
   // Free agents worth a look, each judged as a real move on the whole roster, the trade lab's
   // way: a bench player who's out goes to an open IR slot before anyone is cut, IR players
@@ -290,7 +290,9 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
   const now = standing(lineup)
   // Out of the title race in a league that carries players over, one more game isn't worth losing anyone but a
   // kicker or defense for: those cuts are marked, and a pickup that takes one stays out of the list.
-  const game = ahead?.kind === 'game' ? ahead : status
+  // With this week off, that's the later game already set.
+  const setGame = (status?.kind === 'eliminated' || status?.kind === 'missed') && status.nextWeek && brackets ? seasonStatus(team.rosterId, brackets, league.settings, status.nextWeek) : null
+  const game = ahead?.kind === 'game' ? ahead : (setGame ?? status)
   const lastGame = env.keepers && game?.kind === 'game' && !game.title ? (game.bracket === 'losers' ? 'consolation' : 'placement') : null
   const forGood = (id: string) => !!lastGame && !['K', 'DEF'].includes(leagueView.posOf(id))
   const top = pickups.find((x) => !x.drops.some(forGood))

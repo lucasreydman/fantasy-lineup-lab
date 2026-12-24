@@ -36,7 +36,7 @@ describe('seasonStatus', () => {
     // Beaten in round one, off in Week 16, playing for fifth in Week 17.
     const late = { ...week16, winners: week16.winners.map((m) => (m.p === 5 ? { ...m, r: 3 } : m)) }
     const out = seasonStatus(10, late, settings, 16)
-    expect(out).toMatchObject({ kind: 'eliminated', next: '5th place game in Week 17' })
+    expect(out).toMatchObject({ kind: 'eliminated', next: '5th place game in Week 17', nextWeek: 17 })
     expect(describeStatus(out, () => '').detail).toBe('Out in the quarterfinal. Next: 5th place game in Week 17.')
     // Lost the consolation opener, with nothing left.
     const done = seasonStatus(4, week16, settings, 16)
