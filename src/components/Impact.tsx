@@ -178,9 +178,9 @@ function BeforeMoves({ ev, players }: { ev: TeamEval; players: Map<string, Playe
 }
 
 // Series colors: identity, not good/bad (a bar's side of the zero line says that).
-// Orange is you, as everywhere; blue against it also holds up for color-blind readers.
+// The accent is you, as everywhere; in the brand's colors, blue against orange also holds up for color-blind readers.
 const YOU = 'var(--color-brand)'
-const THEM = '#8fb0ff'
+const THEM = 'var(--color-them)'
 
 /** A round step that splits `span` into about four gridlines. */
 function niceStep(span: number) {
