@@ -32,7 +32,7 @@
 // trade (the weeks around it), not a stored rest-of-season forecast.
 
 import { demand } from './waivers'
-import type { RawTrade } from './types'
+import type { League, RawTrade } from './types'
 
 export interface HistoryCtx {
   /** First week that hasn't been played yet. */
@@ -183,7 +183,8 @@ export const KIND_LABEL: Record<TradeKind, string> = {
 const EVEN = 5
 /** A gap this big, per week the trade covers (and never under 20 points), is lopsided. */
 const LOPSIDED_PER_WEEK = 4
-const WEEK_MS = 7 * 24 * 3600 * 1000
+const DAY_MS = 24 * 3600 * 1000
+const WEEK_MS = 7 * DAY_MS
 const round1 = (x: number) => Math.round(x * 10) / 10
 
 /**
@@ -197,6 +198,22 @@ export function tradeWeek(trade: RawTrade, seasonStart: number | null): number {
   const week = calendarWeek(at, seasonStart)
   const sundayKickoff = seasonStart + (week - 1) * WEEK_MS + (4 * 24 + 17) * 3600 * 1000
   return at >= sundayKickoff ? week + 1 : week
+}
+
+/**
+ * The first week a league hasn't played. Sleeper's week speaks only for the season the NFL is
+ * in: an earlier season's league, or one that has finished, has nothing left to play.
+ */
+export function firstUnplayed(league: Pick<League, 'season' | 'status'>, nflSeason: string, week: number, endWeek: number): number {
+  return league.status === 'complete' || Number(league.season) < Number(nflSeason) ? Math.max(week, endWeek + 1) : week
+}
+
+/** The Wednesday a season starts on, from its first kickoff: Sleeper only gives the date for the season under way. */
+export function seasonStartFrom(kickoffs: Iterable<number>): number | null {
+  const first = Math.min(...kickoffs)
+  if (!Number.isFinite(first)) return null
+  const midnight = Math.floor(first / DAY_MS) * DAY_MS
+  return midnight - ((new Date(midnight).getUTCDay() + 4) % 7) * DAY_MS
 }
 
 /** The NFL week (Wednesday to Tuesday) a moment falls in. */

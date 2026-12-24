@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  fallbackFaabRate, faabRate, firstWeek, gradeTrade, KIND_LABEL, replacementByPosition, splitReversed, stillToCome,
-  traderBoard, traderRankings,
+  fallbackFaabRate, faabRate, firstUnplayed, firstWeek, gradeTrade, KIND_LABEL, replacementByPosition, seasonStartFrom, splitReversed,
+  stillToCome, traderBoard, traderRankings,
   type HistoryCtx, type TradeEval, type TradeKind, type TradeSide,
 } from '../lib/history'
 import { starterSlots } from '../lib/lineup'
@@ -22,6 +22,8 @@ import { fmt1, PlayerAvatar, PosText, signed, Spinner, TeamAvatar } from './ui'
 
 interface Props {
   league: League
+  /** The season the NFL is in, which an old league link isn't. */
+  nflSeason: string
   teams: Team[]
   players: Map<string, Player>
   currentWeek: number
@@ -108,7 +110,7 @@ const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a +
 const SIDE_COLOR = ['var(--color-teal)', 'var(--color-wr)', 'var(--color-te)', 'var(--color-k)']
 const dateFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 
-export function TradeHistory({ league, teams, players, currentWeek, seasonStart, meRosterId, live: liveWeek, refresh = 0 }: Props) {
+export function TradeHistory({ league, nflSeason, teams, players, currentWeek: weekNow, seasonStart, meRosterId, live: liveWeek, refresh = 0 }: Props) {
   // Trades are graded again when a game goes final (and on the slow beat): a finished
   // game this week counts as points scored, not as a projection.
   const liveRef = useRef(liveWeek)
@@ -127,6 +129,8 @@ export function TradeHistory({ league, teams, players, currentWeek, seasonStart,
   // The league's last week, and not a week more: once the season is past it (Week 18, the
   // NFL playoffs) every week it covers has been played and nothing is left to project.
   const endWeek = useMemo(() => playoffWeeks(league.settings).end, [league.settings])
+  const currentWeek = firstUnplayed(league, nflSeason, weekNow, endWeek)
+  const over = currentWeek > endWeek
 
   useEffect(() => {
     let live = true
@@ -219,7 +223,7 @@ export function TradeHistory({ league, teams, players, currentWeek, seasonStart,
           ? (id, w) => kickoffs.get(w)?.get(teamsByWeek.get(id)?.[w] ?? players.get(id)?.team ?? (posOf(id) === 'DEF' ? id : '')) ?? null
           : undefined,
         posOf,
-        seasonStart: seasonStart ? Date.parse(`${seasonStart}T00:00:00Z`) : null,
+        seasonStart: seasonStart ? Date.parse(`${seasonStart}T00:00:00Z`) : seasonStartFrom(kickoffs?.get(1)?.values() ?? []),
       }
 
       // What FAAB bought here: each paid claim's player, counted only while the team that
@@ -399,7 +403,7 @@ export function TradeHistory({ league, teams, players, currentWeek, seasonStart,
                 faab.estimated
                   ? `this league hasn't spent enough to price it from its own claims, so a dollar is valued at what it buys in leagues that have (${faab.rate.toFixed(3)} points per week of season left for this budget)`
                   : `across ${faab.claims} paid claims ($${faab.spent}) a dollar here has bought ${faab.rate.toFixed(2)} points per week of season left`
-              }, so $10 is worth ${fmt1(10 * faab.rate * Math.max(0, endWeek - currentWeek + 1))} today and was worth ${fmt1(10 * faab.rate * endWeek)} in Week 1.`
+              }, so $10 ${over ? '' : `is worth ${fmt1(10 * faab.rate * (endWeek - currentWeek + 1))} today and `}was worth ${fmt1(10 * faab.rate * endWeek)} in Week 1.`
             : 'This league has no FAAB budget to price, so FAAB in a deal is listed but not counted.'}
         </p>
       </div>
@@ -586,6 +590,8 @@ function story(
   trade: TradeEval,
   nameOf: (id: number) => string,
   playerName: (id: string) => string,
+  /** Every week is played: nothing is projected any more. */
+  over: boolean,
 ): { headline: string; detail: string } {
   const others = (winner: number) => trade.sides.filter((s) => s.rosterId !== winner).map((s) => nameOf(s.rosterId)).join(' and ')
   // The player whose value has moved furthest from what he was dealt for.
@@ -628,7 +634,7 @@ function story(
       .sort((a, b) => b.g.injuryLoss - a.g.injuryLoss)[0]
     const who = hurt
       ? hurt.g.missed > 0
-        ? `${playerName(hurt.g.id)} has missed ${hurt.g.missed} game${hurt.g.missed === 1 ? '' : 's'} (counting the ones he's projected to) since going to ${nameOf(hurt.to)}`
+        ? `${playerName(hurt.g.id)} has missed ${hurt.g.missed} game${hurt.g.missed === 1 ? '' : 's'}${over ? '' : " (counting the ones he's projected to)"} since going to ${nameOf(hurt.to)}`
         : `${nameOf(hurt.to)} ${hurt.g.dropped ? 'dropped' : 'sold'} ${playerName(hurt.g.id)}${hurt.g.dropped ? '' : ' on'} while he was hurt`
       : ''
     const without = side.nowNet - side.injury
@@ -708,7 +714,7 @@ function TradeCard({
   rank: number | null
   metric: string
 }) {
-  const { headline, detail } = story(trade, nameOf, (id) => shortName(players.get(id), id))
+  const { headline, detail } = story(trade, nameOf, (id) => shortName(players.get(id), id), currentWeek > trade.weeks[trade.weeks.length - 1])
   return (
     <article
       id={`trade-${trade.id}`}
@@ -942,7 +948,7 @@ function ValueChart({ trade, currentWeek }: { trade: TradeEval; currentWeek: num
         ))}
       </svg>
       <figcaption className="px-1 pb-1 text-[10px] text-faint">
-        Players' value received, running total. Solid: games played. Dotted: still projected.
+        Players' value received, running total. {played < n && 'Solid: games played. Dotted: still projected.'}
       </figcaption>
     </figure>
   )

@@ -3,7 +3,9 @@
 
 import { describe, expect, it } from 'vitest'
 import type { MarketSnapshot, PropLine } from '../../shared/market'
-import { fallbackFaabRate, firstWeek, gradeTrade, replacementByPosition, traderBoard, traderRankings, type HistoryCtx } from './history'
+import {
+  fallbackFaabRate, firstUnplayed, firstWeek, gradeTrade, replacementByPosition, seasonStartFrom, traderBoard, traderRankings, type HistoryCtx,
+} from './history'
 import { withPreKick } from './market'
 import { rankPlayers } from './playerRanks'
 import { powerRankings, type PowerInput } from './power'
@@ -180,6 +182,24 @@ describe('weeks still to come', () => {
     // Sleeper has him at nothing in Week 8: one missed game, nothing left for the odds to take.
     const out: HistoryCtx = { ...healthy, projected: (id, w) => (id === 'a' ? (w === 8 ? 0 : 18) : 8), outlook: (id, w) => (id === 'a' && w === 8 ? { plays: 0.25, points: 0 } : { plays: 1, points: healthy.projected(id, w)! }) }
     expect(gradeTrade(trade({}), out).sides[0]).toMatchObject({ nowNet: 50, injury: -10 })
+  })
+})
+
+describe('a season that is over', () => {
+  it('has no week left to project', () => {
+    expect(firstUnplayed({ season: '2025', status: 'complete' }, '2026', 1, 17)).toBe(18)
+    expect(firstUnplayed({ season: '2025', status: 'in_season' }, '2026', 1, 17)).toBe(18) // never closed out by its commissioner
+    expect(firstUnplayed({ season: '2026', status: 'complete' }, '2026', 1, 17)).toBe(18) // the NFL's own offseason
+    expect(firstUnplayed({ season: '2026', status: 'post_season' }, '2026', 16, 17)).toBe(16)
+    // The same deal, graded on what was scored instead of on projections alone.
+    const ctx: HistoryCtx = { ...base, projected: () => 18, actual: () => 13, currentWeek: 9 }
+    expect(gradeTrade(trade({}), ctx).sides[0].gets[0]).toMatchObject({ games: 6, scored: 78, banked: 30, ahead: 0 })
+  })
+
+  it('finds its first Wednesday from the first kickoff', () => {
+    expect(seasonStartFrom([Date.parse('2025-09-07T17:00:00Z'), Date.parse('2025-09-05T00:20:00Z')])).toBe(Date.parse('2025-09-03T00:00:00Z')) // a Thursday opener
+    expect(seasonStartFrom([Date.parse('2026-09-10T00:20:00Z')])).toBe(start) // a Wednesday one
+    expect(seasonStartFrom([])).toBeNull()
   })
 })
 

@@ -542,6 +542,7 @@ export default function App() {
                 <TradeHistory
                   key={loaded.league.league_id}
                   league={loaded.league}
+                  nflSeason={state.season}
                   teams={loaded.teams}
                   players={loaded.players}
                   currentWeek={loaded.currentWeek}
