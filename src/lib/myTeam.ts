@@ -261,9 +261,12 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
         const over = before.slots.flatMap((x) => (x.playerId && !startsNow.has(x.playerId) ? [x.playerId] : []))[0] ?? null
         return [{ week: w, proj: points(pick.id, w), over, overProj: over ? points(over, w) : 0 }]
       })
+      const now = weeks[0]?.week === currentWeek ? weeks[0] : null
       return {
         ...pick,
         weeks,
+        /** The first kickoff he has to beat: his own and that of whoever he replaces if he plays this week, and of anyone who makes way. */
+        by: next ? null : firstOf([...(now ? [pick.id, now.over] : []), ...pick.drops, ...pick.toIr].map((id) => (id ? kickoff(id) : null))),
         dropProj: pick.drops.map((id) => liveWeeks.reduce((sum, w) => sum + points(id, w), 0)),
         returns: pick.returns.filter((r) => liveWeeks.includes(r.week)),
       }
@@ -379,6 +382,11 @@ export type Todo = ReturnType<typeof teamNow>['todo']
 /** Every swap is too close to call, with nothing much more to gain from the one that starts the pickup. */
 export const tooClose = (todo: { moves: Todo['moves']; add: { id: string } | null; addRest: number }) =>
   todo.addRest < 1 && todo.moves.every((m) => !m.swap || m.swap.tossUp || m.swap.in === todo.add?.id)
+
+/** Teams name who's inactive 90 minutes before kickoff. */
+export const INACTIVES_MS = 90 * 60_000
+/** Who's inactive in a game that kicks off at `kickoff` is only named after `by`. */
+export const newsLate = (kickoff: number | null | undefined, by: number | null) => !!by && !!kickoff && kickoff - INACTIVES_MS > by
 
 /** The first kickoff anything on the list has to beat (ms). */
 export const firstLock = (todo: Pick<Todo, 'moves' | 'addBy'>) => firstOf([...todo.moves.map((m) => m.by), todo.addBy])

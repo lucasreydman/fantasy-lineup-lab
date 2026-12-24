@@ -4,7 +4,7 @@ import { seasonStatus } from './bracket'
 import { lineOf } from './leagueCheck'
 import { starterSlots } from './lineup'
 import { buildLive, type GameState } from './live'
-import { leagueNumbers, sitsOut, teamNow, weekFinal } from './myTeam'
+import { INACTIVES_MS, leagueNumbers, newsLate, sitsOut, teamNow, weekFinal } from './myTeam'
 import { makeScorer, withLive } from './scoring'
 import { pairRows } from './sleeper'
 import type { BracketMatch, League, MatchupRow, Player, PlayerProjections, Team } from './types'
@@ -157,6 +157,15 @@ describe('the pickup in the list', () => {
     const { todo, line } = run({ points: { rb1: 10, rb29: 2, rb9: 15 }, active: ['rb1', 'rb29'], states: ['pre', 'pre'], kickoff: 5000 })
     expect(todo).toMatchObject({ add: { id: 'rb9', drops: ['rb29'] }, addBy: 1000 })
     expect(line.lock).toBe(1000)
+  })
+
+  it('knows when the news on a cut comes after it has to be made', () => {
+    // rb9, the cut, plays after rb5, who has to be added by his own game.
+    const { pickups } = run({ points: { rb1: 10, rb9: 2, rb5: 15 }, active: ['rb1', 'rb9'], states: ['pre', 'pre'], kickoff: 5000 })
+    expect(pickups[0]).toMatchObject({ id: 'rb5', drops: ['rb9'], by: 1000 })
+    expect([newsLate(1000 + INACTIVES_MS + 1, 1000), newsLate(1000 + INACTIVES_MS, 1000)]).toEqual([true, false])
+    // Nothing to lock, or no kickoff known: there's time.
+    expect([newsLate(5000, null), newsLate(null, 1000)]).toEqual([false, false])
   })
 
   it('has his start as a line of its own, and nobody told to start a player he replaces', () => {

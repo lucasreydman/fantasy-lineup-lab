@@ -202,7 +202,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
         Free agent · <span className="font-semibold text-up">{gainOf(pick.net)} pts</span> for you
         {pick.drops.length > 0 ? <> if you drop {list(pick.drops)}</> : pick.toIr.length > 0 ? <> if you move {list(pick.toIr)} to IR</> : ', in an open roster spot'}
         {lost(pick.drops)}
-        {pick.wait.length > 0 && <span className="block text-warn">Hold the drop for news on {list(pick.wait)}</span>}
+        {pick.wait.length > 0 && <span className="block text-warn">{pick.late ? 'No news in time on' : 'Hold the drop for news on'} {list(pick.wait)}</span>}
       </>
     )
   }
@@ -317,7 +317,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
                       {lost(pick.drops)}
                       {pick.wait.length > 0 && (
                         <span className="flex flex-wrap items-center gap-x-1 text-[11.5px] text-warn">
-                          Hold the drop for news on
+                          {pick.late ? 'No news in time on' : 'Hold the drop for news on'}
                           {pick.wait.map((id) => (
                             <Who key={id} id={id} players={players} tone="text-warn" />
                           ))}

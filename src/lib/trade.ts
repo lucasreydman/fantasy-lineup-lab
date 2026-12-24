@@ -445,6 +445,6 @@ export interface SharedPickups {
   note: string
   /** Out of the title race where players carry over: the game left, and the cuts that would lose someone for good for it. */
   forGood: { game: string; ids: string[] } | null
-  /** `wait`: hurt players ahead of the one he'd drop, whose status is worth knowing before the cut. */
-  list: { id: string; net: number; drops: string[]; toIr: string[]; wait: string[] }[]
+  /** `wait`: hurt players ahead of the one he'd drop, whose status is worth knowing before the cut. `late`: it comes after the deadline. */
+  list: { id: string; net: number; drops: string[]; toIr: string[]; wait: string[]; late: boolean }[]
 }

@@ -6,7 +6,7 @@ import { gameLabel, type LiveWeek } from '../lib/live'
 import { chopFor, chopLabel, chopTone } from '../lib/chopped'
 import { bestNote, gameFor, winLabel, withLineups } from '../lib/liveMatchup'
 import { tossUp, type RosterStep, type Swap } from '../lib/moves'
-import { firstLock, leagueNumbers, sitsOut, teamNow, tooClose } from '../lib/myTeam'
+import { firstLock, INACTIVES_MS, leagueNumbers, newsLate, sitsOut, teamNow, tooClose } from '../lib/myTeam'
 import type { Plan } from '../lib/plan'
 import type { ProjectionMode } from '../lib/scoring'
 import { isChopped, playoffWeeks, tradesOpen } from '../lib/season'
@@ -213,6 +213,9 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
     [players, depth, board],
   )
 
+  /** Who's inactive in the cut's game is only named after `by`, when the cut has to be made. */
+  const cutBlind = useCallback((id: string, by: number | null) => newsLate(board?.scorer.live(id)?.game.kickoff, by), [board])
+
   // Your own list (not another team's you're looking at) goes to the Players tab too.
   useEffect(() => {
     if (!mine || !lineupsIn || !onMyPickups || team.rosterId !== meRosterId) return
@@ -225,9 +228,12 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
       anyway: mine.anyway,
       note: [mine.note, mine.either].filter(Boolean).join(' '),
       forGood: mine.lastGame ? { game: mine.lastGame, ids: [...(mine.anyway?.drops ?? []), ...mine.pickups.flatMap((x) => x.drops)].filter(mine.forGood) } : null,
-      list: mine.pickups.map((x) => ({ id: x.id, net: x.net, drops: x.drops, toIr: x.toIr, wait: [...new Set(x.drops.flatMap((id) => cutRisk(id, mine.liveWeeks[0]).map((p) => p.id)))] })),
+      list: mine.pickups.map((x) => ({
+        id: x.id, net: x.net, drops: x.drops, toIr: x.toIr,
+        wait: [...new Set(x.drops.flatMap((id) => cutRisk(id, mine.liveWeeks[0]).map((p) => p.id)))], late: x.drops.some((id) => cutBlind(id, x.by)),
+      })),
     })
-  }, [mine, lineupsIn, cutRisk, onMyPickups, team.rosterId, meRosterId, league.league_id])
+  }, [mine, lineupsIn, cutRisk, cutBlind, onMyPickups, team.rosterId, meRosterId, league.league_id])
 
   if (error)
     return (
@@ -439,7 +445,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
               {` (${players.get(id)?.pos ?? '?'} · ${fmt1(pick.dropProj[i])} proj ${mine.liveWeeks.length > 1 ? 'left' : `W${mine.liveWeeks[0]}`})`}
               {id === pick.swap && `, you're full at ${players.get(id)?.pos ?? 'his position'}`}
               {forGood(id)}
-              <CutRisk drop={id} week={mine.liveWeeks[0]} risk={cutRisk} players={players} />
+              <CutRisk drop={id} week={mine.liveWeeks[0]} risk={cutRisk} players={players} late={cutBlind(id, pick.by)} />
             </span>
           ))}
           {pick.drops.length === 0 && (
@@ -478,7 +484,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
         </>
       )}
       {s.out && s.to === 'cut' && forGood(s.out, <Who id={s.out} players={players} tone="text-warn" />)}
-      {s.out && s.to === 'cut' && <CutRisk drop={s.out} week={mine.liveWeeks[0]} risk={cutRisk} players={players} />}
+      {s.out && s.to === 'cut' && <CutRisk drop={s.out} week={mine.liveWeeks[0]} risk={cutRisk} players={players} late={cutBlind(s.out, by)} />}
     </Step>
   )
 
@@ -584,7 +590,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
           </span>
         ))}
         {pick.drops.map((id) => (
-          <CutRisk key={id} drop={id} week={mine.liveWeeks[0]} risk={cutRisk} players={players} />
+          <CutRisk key={id} drop={id} week={mine.liveWeeks[0]} risk={cutRisk} players={players} late={cutBlind(id, todo.addBy)} />
         ))}
       </Step>
     )
@@ -1041,13 +1047,14 @@ function Tile({ label, value, unit, note, tone, onClick, wide }: { label: string
   )
 }
 
-/** A cut whose role hangs on a hurt teammate ahead of him: say so, and to wait for that news. */
+/** A cut whose role hangs on a hurt teammate ahead of him: say so, and to wait for that news if it comes in time. */
 function CutRisk({
   drop,
   week,
   risk,
   players,
   returning,
+  late,
 }: {
   drop: string
   week: number
@@ -1055,6 +1062,8 @@ function CutRisk({
   players: Map<string, Player>
   /** The player the cut makes room for, when it's his return. */
   returning?: string
+  /** The cut has to be made before that news. */
+  late?: boolean
 }) {
   const all = risk(drop, week)
   const who = players.get(drop)
@@ -1078,8 +1087,8 @@ function CutRisk({
           {x.bodyPart ? `, ${x.bodyPart.toLowerCase()}` : ''})
         </span>
       ))}{' '}
-      {ahead.length === 1 ? 'is' : 'are'} ahead of him in {who?.team}. If {ahead.length === 1 ? 'he sits' : 'they sit'}, {shortName(who, drop)}{' '}
-      gets the work, so hold the cut until that's known.
+      {ahead.length === 1 ? 'is' : 'are'} ahead of him in {who?.team}. {late && "You won't know before this locks. "}If {ahead.length === 1 ? 'he sits' : 'they sit'}, {shortName(who, drop)}{' '}
+      gets the work{!late && ", so hold the cut until that's known"}.
     </span>
   )
 }
@@ -1089,8 +1098,6 @@ export const BEST_BALL_LOW =
   'The projected total adds up the likeliest lineup. Best ball counts whoever scores most, so teams usually finish higher; Power rankings allow for that.'
 /** The day a game is played, in the words of a sentence. */
 const dayLabel = (ms: number) => new Date(ms).toLocaleDateString(undefined, { weekday: 'long' })
-/** Teams name who's inactive 90 minutes before kickoff. */
-const INACTIVES_MS = 90 * 60_000
 const pctOf = (x: number) => `${Math.max(1, Math.min(99, Math.round(x * 100)))}%`
 
 /** A player named in a sentence: small headshot, then the name. */
