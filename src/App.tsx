@@ -2,11 +2,11 @@ import { memo, startTransition, Suspense, useCallback, useEffect, useLayoutEffec
 import { LogoMark, Wordmark } from './components/LogoMark'
 import { UpdateNote } from './components/UpdateNote'
 import { TabBar, type Tab } from './components/TabBar'
-import { InstallButton, InstallSheet, useInstall } from './components/InstallApp'
+import { InstallButton, InstallSheet, inPhoneBrowser, useInstall } from './components/InstallApp'
 import type { LabState } from './components/Lab'
 import { Loader } from './components/Loader'
 import { Dots, solid, TeamAvatar } from './components/ui'
-import { forgetAccount, leaguesOf, readAccount, rememberLeague, saveAccount, updateAccount, type Account } from './lib/account'
+import { forgetAccount, lastLeague, leaguesOf, readAccount, rememberLeague, saveAccount, updateAccount, type Account } from './lib/account'
 import { DEMO_ID } from './lib/demoId'
 import { firstState, firstUser, leagueBundle, openingLeague } from './lib/early'
 import { lazily, whenIdle } from './lib/lazy'
@@ -71,6 +71,14 @@ const MODE_KEY = 'projMode:v2'
 /** Your answer to "Which team is yours?" in a league. */
 const mineKey = (leagueId: string) => `myTeam:${leagueId}`
 
+/** Set once you've chosen the browser over the app. */
+const BROWSER_KEY = 'browser:ok'
+const opensOnFront = () => {
+  const q = new URLSearchParams(location.search)
+  if (!inPhoneBrowser() || q.has('league')) return false
+  return q.has('get') || (!safeGet(BROWSER_KEY) && !history.state?.pick)
+}
+
 function readParams() {
   const q = new URLSearchParams(location.search)
   const list = (k: string) => (q.get(k) ?? '').split(',').filter(Boolean)
@@ -114,7 +122,9 @@ export default function App() {
   const [got, setGot] = useState<Got>(NOTHING)
   const [error, setError] = useState<string | null>(null)
   // `pick` marks the address "/" as the picker you asked for, so a refresh there stays there.
-  const [leagueParam, setLeagueParam] = useState(openingLeague)
+  // The page about the app comes first in a phone's browser, until you've said you'll use it there. Not for a link to a league.
+  const [front, setFront] = useState(opensOnFront)
+  const [leagueParam, setLeagueParam] = useState(() => (front ? null : openingLeague()))
   const [sheet, setSheet] = useState<'install' | 'leagues' | 'guide' | 'tour' | 'colors' | null>(null)
   const closeSheet = () => setSheet(null)
   const [view, setView] = useState<View>(() => readParams().view)
@@ -124,12 +134,15 @@ export default function App() {
   const [refresh, setRefresh] = useState(0)
   const labState = useRef<LabState | null>(null)
   const install = useInstall()
-  // On a phone, in the browser, not signed in: what the app is and how to get it, before the sign-in page.
-  const [browse, setBrowse] = useState(false)
   const onPhone = install.platform !== 'desktop' && !install.installed
-  const landing = !account && !leagueParam && !loaded && onPhone && !browse
-  const turnPage = (to: boolean) => {
-    setBrowse(to)
+  const landing = onPhone && !leagueParam && !loaded && (front || (!account && !safeGet(BROWSER_KEY)))
+  /** The browser it is, from now on: into the league you last had open, or the page before it. */
+  const useBrowser = () => {
+    safeSet(BROWSER_KEY, '1')
+    setFront(false)
+    const last = lastLeague()
+    if (last) return pick(last)
+    history.replaceState({ pick: true }, '', location.pathname)
     window.scrollTo(0, 0)
   }
 
@@ -515,6 +528,8 @@ export default function App() {
   const justSignedIn = useRef(false)
   const signIn = (a: Account, keep: boolean) => {
     saveAccount(a, keep)
+    safeSet(BROWSER_KEY, '1')
+    setFront(false)
     justSignedIn.current = true
     setAccount(a)
     window.scrollTo(0, 0)
@@ -665,7 +680,11 @@ export default function App() {
             )}
           </div>
         )}
-        {error && !loaded && (account || leagueParam) ? null : loading || (!state && (account || leagueParam)) || (leagueParam && !loaded) ? (
+        {landing ? (
+          <Suspense fallback={<Opening />}>
+            <Landing onBrowser={useBrowser} onDemo={() => pick(DEMO_ID)} onGuide={() => setSheet('guide')} />
+          </Suspense>
+        ) : error && !loaded && (account || leagueParam) ? null : loading || (!state && (account || leagueParam)) || (leagueParam && !loaded) ? (
           <Loader
             bones={leagueParam ? 6 : 0}
             steps={[
@@ -844,15 +863,20 @@ export default function App() {
               onColors={() => setSheet('colors')}
               onInstall={install.installed ? undefined : () => setSheet('install')}
             />
-          ) : landing ? (
-            <Landing onBrowser={() => turnPage(true)} onDemo={() => pick(DEMO_ID)} onGuide={() => setSheet('guide')} />
           ) : (
             <SignIn
               onSignIn={signIn}
               onLeague={(id) => pick(id)}
               onDemo={() => pick(DEMO_ID)}
               onGuide={() => setSheet('guide')}
-              onAbout={onPhone ? () => turnPage(false) : undefined}
+              onAbout={
+                onPhone
+                  ? () => {
+                      setFront(true)
+                      window.scrollTo(0, 0)
+                    }
+                  : undefined
+              }
               pocket={install.platform === 'desktop'}
             />
           )}

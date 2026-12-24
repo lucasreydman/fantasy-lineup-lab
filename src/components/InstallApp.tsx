@@ -22,6 +22,9 @@ const isStandalone = () =>
   window.matchMedia('(display-mode: standalone)').matches ||
   (navigator as Navigator & { standalone?: boolean }).standalone === true
 
+/** A phone or tablet, in its browser rather than the installed app. */
+export const inPhoneBrowser = () => detect() !== 'desktop' && !isStandalone()
+
 // Chromium fires this once, early; keep it so the button can use it whenever it's tapped.
 let deferred: InstallPromptEvent | null = null
 const subs = new Set<() => void>()
