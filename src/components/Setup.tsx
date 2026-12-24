@@ -226,7 +226,8 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
     const s = statuses[l.league_id]
     return !!s && (s === 'failed' || s.alive !== false) && playing(l, state)
   }
-  const shown = filtering ? alive : all
+  // Once every status is in, so rows don't keep moving: the leagues you can still win go first.
+  const shown = filtering ? alive : checking ? all : [...all.filter(toCheck), ...all.filter((l) => !toCheck(l))]
   // The oldest of the scores below; one whose newest check failed gives its own time.
   const scored = shown.flatMap((l) => {
     const s = last[l.league_id]?.score
@@ -387,7 +388,9 @@ function WeekLines({ line, last, week, players }: { line: LeagueLine | 'failed' 
   if (!score || score.week !== week) return todo
   const old = typeof line === 'string'
   const game = 'chance' in score ? <ChopLine s={score} old={old} /> : <ScoreLine s={score} old={old} />
-  return typeof line !== 'string' && !last.line.first ? <>{game}{todo}</> : <>{todo}{game}</>
+  if (!line || typeof line === 'string' || line.first) return <>{todo}{game}</>
+  // Under a result, "Nothing to do" goes without saying.
+  return <>{game}{(!score.over || line.later) && todo}</>
 }
 
 /** This week's game: the projected final, the score once there is one, then the result. `old`: a newer look failed, so it says when this one was. */
