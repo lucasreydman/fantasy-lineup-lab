@@ -10,6 +10,7 @@ import { useLeagueBoard } from '../lib/useProjections'
 import { useLiveWeek } from '../lib/useLiveWeek'
 import type { LiveWeek } from '../lib/live'
 import { BoardSheet } from './BoardSheet'
+import { BEST_BALL_LOW } from './MyTeam'
 import { shortName } from './PlayerRow'
 import { ProjectionToggle } from './ProjectionToggle'
 import { fmt1, InjuryTag, PlayerAvatar, PosText, PracticeNote, SlotBadge, Spinner, TeamAvatar } from './ui'
@@ -264,6 +265,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                   </div>
                   {last && <LastWord last={last} sides={game.sides} me={meRosterId} players={players} />}
                   {best && <p className="tabular mt-1 text-[11.5px] text-muted">With lineups as set. {best}.</p>}
+                  {league.settings.best_ball === 1 && !over && <p className="mt-1 text-[11.5px] text-muted">{BEST_BALL_LOW}</p>}
                 </div>}
               </section>
 

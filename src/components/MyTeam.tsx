@@ -743,6 +743,9 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
               ) : null
             }
           >
+            {bestBall && (viewWeek > currentWeek || (viewWeek === currentWeek && !weekDone)) && (
+              <p className="border-b border-line/60 px-4 py-2 text-[11.5px] text-muted">{BEST_BALL_LOW}</p>
+            )}
             {!other ? (
               <>
             {!todo.forWeek && todo.moves.some((m) => m.step?.in) && (
@@ -1041,6 +1044,9 @@ function CutRisk({
   )
 }
 
+/** Why a best ball total here is lower than the simulated one in Power rankings. */
+export const BEST_BALL_LOW =
+  'The projected total adds up the likeliest lineup. Best ball counts whoever scores most, so teams usually finish higher; Power rankings allow for that.'
 /** The day a game is played, in the words of a sentence. */
 const dayLabel = (ms: number) => new Date(ms).toLocaleDateString(undefined, { weekday: 'long' })
 /** Teams name who's inactive 90 minutes before kickoff. */
