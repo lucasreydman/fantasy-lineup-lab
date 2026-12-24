@@ -3,7 +3,7 @@ import { choppedPlaces, roundOfWeek, seasonResult } from '../lib/bracket'
 import { lineupAt, starterSlots } from '../lib/lineup'
 import { playoffRounds } from '../lib/power'
 import { choppedWeek, finalWeek } from '../lib/season'
-import { carryPairs, getBrackets, getMatchupRows, pairRows } from '../lib/sleeper'
+import { carryPairs, getBrackets, getMatchupRows, getRenewal, pairRows } from '../lib/sleeper'
 import type { BracketMatch, League, MatchupRow, Player, Team } from '../lib/types'
 import { Card, Empty, WeekNav } from './MyTeam'
 import { FinishedSeason } from './Outlook'
@@ -17,6 +17,9 @@ interface Props {
   meRosterId: number
   /** The whole league is done, not just your team. */
   over: boolean
+  /** Your Sleeper account, when it's known: whose leagues to look for the renewed one in. */
+  userId: string | null
+  onRenewal: (leagueId: string) => void
   view: 'team' | 'matchup' | 'trade' | 'players' | 'power' | 'history'
   /** Changes on the slow beat: a final not posted yet is looked for again. */
   refresh: number
@@ -24,11 +27,40 @@ interface Props {
 
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`
 
+/** How it ended, under a way on to next season's league once there is one. */
+export function SeasonOver(props: Props) {
+  const { league, over, userId, onRenewal } = props
+  const [renewal, setRenewal] = useState<League | null>(null)
+  useEffect(() => {
+    if (!over || !userId) return
+    let live = true
+    void getRenewal(league, userId).then((l) => live && setRenewal(l))
+    return () => {
+      live = false
+    }
+    // Looked up once per league, not each time its details are read again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [league.league_id, over, userId])
+  return (
+    <>
+      {renewal && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-2xl bg-teal/[0.07] px-4 py-3 text-[13px] ring-1 ring-teal/30">
+          <span className="font-semibold">The {renewal.season} league is open.</span>
+          <button type="button" onClick={() => onRenewal(renewal.league_id)} className="rounded-full bg-teal px-4 py-2 font-semibold text-bg hover:brightness-110">
+            Go to the {renewal.season} league
+          </button>
+        </div>
+      )}
+      <Ending {...props} />
+    </>
+  )
+}
+
 /**
  * What stands in for the tabs once there's nothing left to play for: how it ended, the
  * lineups as they were, and no projections or advice. Also for a team chopped mid-season.
  */
-export function SeasonOver({ league, teams, players, meRosterId, over, view, refresh }: Props) {
+function Ending({ league, teams, players, meRosterId, over, view, refresh }: Props) {
   const [winners, setWinners] = useState<BracketMatch[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)

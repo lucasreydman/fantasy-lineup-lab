@@ -64,6 +64,13 @@ export async function getUser(username: string) {
 export const getLeagues = (userId: string, season: string) =>
   get<League[]>(`${API}/user/${userId}/leagues/nfl/${season}`)
 
+/** The league a finished one was renewed as, if this user is in it. Null when there's none, or it can't be looked up. */
+export const getRenewal = (league: Pick<League, 'league_id' | 'season'>, userId: string): Promise<League | null> =>
+  getLeagues(userId, String(Number(league.season) + 1)).then(
+    (ls) => ls?.find((l) => l.previous_league_id === league.league_id) ?? null,
+    () => null,
+  )
+
 export async function getLeague(id: string) {
   const l = await get<League | null>(`${API}/league/${id}`)
   if (!l) throw new Error(`League ${id} not found`)

@@ -108,6 +108,27 @@ describe('a projection feed with no projections in it', () => {
   })
 })
 
+describe('the league a finished one was renewed as', () => {
+  const old = { league_id: 'old', season: '2026' }
+
+  it("is the one in next season's list that came from it", async () => {
+    const { getRenewal } = await import('./sleeper')
+    reply = () => [{ league_id: 'other', previous_league_id: 'x' }, { league_id: 'new', previous_league_id: 'old' }]
+    expect((await getRenewal(old, 'u1'))?.league_id).toBe('new')
+    expect(asked).toEqual([expect.stringContaining('/user/u1/leagues/nfl/2027')])
+  })
+
+  it("is nothing when it hasn't been renewed or can't be looked up", async () => {
+    const { getRenewal } = await import('./sleeper')
+    reply = () => [{ league_id: 'other', previous_league_id: null }]
+    expect(await getRenewal(old, 'u1')).toBeNull()
+    reply = () => null
+    expect(await getRenewal(old, 'u1')).toBeNull()
+    reply = () => down(500)
+    expect(await getRenewal(old, 'u1')).toBeNull()
+  })
+})
+
 describe('finished weeks', () => {
   it('are marked to be kept, all but the latest, which can still be corrected', async () => {
     const { getWeekStats, getTeamWeeks, getWeekProjections } = await import('./sleeper')

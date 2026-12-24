@@ -482,6 +482,8 @@ export default function App() {
                 players={loaded.players}
                 meRosterId={loaded.mine}
                 over={over}
+                userId={pickedUser.current ?? safeGet('sleeper:userId')}
+                onRenewal={(id) => pick(id, null)}
                 view={view}
                 refresh={refresh}
               />
