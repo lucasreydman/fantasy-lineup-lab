@@ -52,7 +52,7 @@ interface LeagueCtx {
 }
 
 /** League-wide numbers: every team's best lineup each week, position strength, and player ranks. */
-export function leagueNumbers({ league, teams, players, currentWeek, rosWeeks, rankWeeks, slots, bestBall, board }: LeagueCtx & { rankWeeks: number[] }) {
+export function leagueNumbers({ league, teams, players, currentWeek, rosWeeks, rankWeeks, slots, bestBall, board, live }: LeagueCtx & { rankWeeks: number[]; live?: LiveWeek | null }) {
   const { points, proj } = board.scorer
   const posOf = (id: string) => players.get(id)?.pos ?? '?'
   const positionsOf = (id: string) => players.get(id)?.positions ?? []
@@ -63,18 +63,20 @@ export function leagueNumbers({ league, teams, players, currentWeek, rosWeeks, r
   const ready = teams.map((t) => ({ ...t, active: readyRoster(t, currentWeek, points, players, league.settings) }))
   const thisWeek = ready.map((t) => lineup(t, currentWeek))
   const byWeek = ready.map((t) => rosWeeks.map((w) => lineup(t, w)))
-  const rosAvg = byWeek.map((lus) => lus.reduce((sum, lu) => sum + lu.total, 0) / rosWeeks.length)
+  // A finished week isn't part of the rest of the season, unless it was the last.
+  const restWeeks = rosWeeks.length > 1 && weekFinal(live, currentWeek, board.projections) ? rosWeeks.slice(1) : rosWeeks
+  const rosAvg = byWeek.map((lus) => lus.slice(-restWeeks.length).reduce((sum, lu) => sum + lu.total, 0) / restWeeks.length)
   const depth = positionDepth(slots)
   const strength = Object.fromEntries(
     Object.keys(depth).map((pos) => [
       pos,
       teams.map((t) => {
         const group = [...t.active, ...t.reserve].filter((id) => posOf(id) === pos)
-        const total = rosWeeks.reduce(
+        const total = restWeeks.reduce(
           (sum, w) => sum + group.map((id) => points(id, w)).sort((a, b) => b - a).slice(0, depth[pos]).reduce((s, x) => s + x, 0),
           0,
         )
-        return total / rosWeeks.length
+        return total / restWeeks.length
       }),
     ]),
   )
@@ -89,7 +91,7 @@ export function leagueNumbers({ league, teams, players, currentWeek, rosWeeks, r
     posOf,
     reliability: edgeReliability(currentWeek),
   })
-  return { ready, thisWeek, byWeek, rosAvg, strength, ranks, owned, posOf, positionsOf, lockOf, lineup }
+  return { ready, thisWeek, byWeek, restWeeks, rosAvg, strength, ranks, owned, posOf, positionsOf, lockOf, lineup }
 }
 
 interface TeamCtx extends LeagueCtx {

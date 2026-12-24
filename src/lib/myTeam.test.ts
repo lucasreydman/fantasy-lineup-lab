@@ -24,6 +24,8 @@ interface Setup {
   active: string[]
   reserve?: string[]
   week?: number
+  /** Points in Week 17, where they aren't Week 16's. */
+  later?: Record<string, number>
   states?: [GameState, GameState]
   brackets?: Brackets
   type?: number
@@ -38,7 +40,7 @@ interface Setup {
 }
 
 /** Roster 1's week in a four-team league: semifinals in Week 16, the final in Week 17. */
-function run({ points, active, reserve = [], week = 16, states = ['final', 'final'], brackets = semis(), type = 0, score = [100, 90], missing, slots = ['RB', 'BN'], chopped, field, kickoff }: Setup) {
+function run({ points, active, reserve = [], week = 16, later, states = ['final', 'final'], brackets = semis(), type = 0, score = [100, 90], missing, slots = ['RB', 'BN'], chopped, field, kickoff }: Setup) {
   const league = {
     league_id: 'L', season: '2026', roster_positions: slots, scoring_settings: { rush_yd: 0.1 },
     settings: { playoff_week_start: 16, playoff_teams: 4, type, reserve_slots: 1 },
@@ -50,7 +52,7 @@ function run({ points, active, reserve = [], week = 16, states = ['final', 'fina
   const players = new Map(Object.keys(all).map((id) => [id, { id, first: id, last: id, pos: posOf(id), positions: [posOf(id)], team: teamOf(id), injury: null } as unknown as Player]))
   const projections = new Map<string, PlayerProjections>(
     [...Object.entries(all), ['wr9', 0] as const].map(([id, pts]) => [
-      id, Object.fromEntries([16, 17].map((w) => [w, { stats: { rush_yd: pts * 10 }, opponent: teamOf(id) === 'CCC' ? 'DDD' : 'BBB', away: false }])),
+      id, Object.fromEntries([16, 17].map((w) => [w, { stats: { rush_yd: (w === 17 ? (later?.[id] ?? pts) : pts) * 10 }, opponent: teamOf(id) === 'CCC' ? 'DDD' : 'BBB', away: false }])),
     ]),
   )
   const games = [game('AAA', 'BBB', states[0]), game('CCC', 'DDD', states[1], kickoff)]
@@ -61,7 +63,7 @@ function run({ points, active, reserve = [], week = 16, states = ['final', 'fina
   const status = seasonStatus(1, brackets, league.settings, week)
   const rows = teams.map((t, i) => ({ roster_id: t.rosterId, matchup_id: i < 2 ? 1 : 2, points: score[i] ?? 80 })) as unknown as MatchupRow[]
   const now = teamNow({
-    ...ctx, team: teams[0], leagueView: leagueNumbers({ ...ctx, rankWeeks: rosWeeks }), pairings: pairRows(rows),
+    ...ctx, team: teams[0], leagueView: leagueNumbers({ ...ctx, rankWeeks: rosWeeks, live }), pairings: pairRows(rows),
     week: { rows, roundWeeks: [week], earlier: new Map(), factorOf: () => 1 },
     brackets, status, seeds: null, noGame: sitsOut(status), live, chopped, field,
   })
@@ -132,6 +134,13 @@ describe('once the week is final', () => {
       expect(final).toBe(false)
       expect(todo).toMatchObject({ forWeek: null, add: null })
     }
+  })
+
+  it('leaves the finished week out of the rest of the season', () => {
+    expect(run({ points, active, later: { rb1: 4 } })).toMatchObject({ rosAvg: 4, rosRank: 4 })
+    expect(run({ points, active, later: { rb1: 4 }, states: ['pre', 'pre'] })).toMatchObject({ rosAvg: 7, rosRank: 4 })
+    // The last week is all there is: final, with nobody scoring.
+    expect(run({ points, active, week: 17 }).rosAvg).toBe(0)
   })
 
   it("has nothing to plan after the league's last week", () => {

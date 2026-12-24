@@ -103,8 +103,8 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
 
   // League-wide numbers: every team's best lineup each week, position strength, and player ranks.
   const leagueView = useMemo(
-    () => board && leagueNumbers({ league, teams, players, currentWeek, rosWeeks, rankWeeks, slots, bestBall, board }),
-    [board, players, slots, teams, currentWeek, rosWeeks, rankWeeks, bestBall, league],
+    () => board && leagueNumbers({ league, teams, players, currentWeek, rosWeeks, rankWeeks, slots, bestBall, board, live }),
+    [board, players, slots, teams, currentWeek, rosWeeks, rankWeeks, bestBall, league, live],
   )
 
   // A chopped league has no game: the chance of being the lowest score, as the Matchup tab has it.
@@ -240,6 +240,8 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
     )
 
   const n = teams.length
+  const { restWeeks } = leagueView
+  const weeksLabel = restWeeks.length > 1 ? `Weeks ${restWeeks[0]}–${restWeeks[restWeeks.length - 1]}` : `Week ${restWeeks[0]}`
   const rankTone = (rank: number) => (rank <= Math.max(1, Math.round(n / 3)) ? 'text-up' : rank > n - Math.max(1, Math.round(n / 3)) ? 'text-te' : 'text-ink')
   const playedThisSeason = team.record.wins + team.record.losses + team.record.ties > 0
   const [us, them] = game?.sides ?? []
@@ -668,7 +670,7 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-3">
         {noGame ? (
           <Tile
-            label={`Week ${currentWeek} ${mine.now.started ? 'so far' : 'projection'}`}
+            label={`Week ${currentWeek} ${weekDone ? 'final' : mine.now.started ? 'so far' : 'projection'}`}
             value={fmt1(mine.now.started ? mine.now.scored : mine.lineup.total)}
             note={`${ordinal(mine.weekRank)} of ${n} · no game this week, doesn't count`}
             tone="text-muted"
@@ -690,7 +692,7 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
           label="Rest of season"
           value={fmt1(mine.rosAvg)}
           unit="/ wk"
-          note={`${ordinal(mine.rosRank)} of ${n} · Weeks ${rosWeeks[0]}–${rosWeeks[rosWeeks.length - 1]}`}
+          note={`${ordinal(mine.rosRank)} of ${n} · ${weeksLabel}`}
           tone={rankTone(mine.rosRank)}
         />
         {status && noGame && statusText ? (
