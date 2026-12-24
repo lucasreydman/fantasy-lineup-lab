@@ -73,16 +73,17 @@ export async function demoReply(path: string): Promise<unknown> {
 /**
  * A 10-team PPR league snake-drafted by ADP, so the tool can be tried without a Sleeper
  * account. The draft goes by the last two finished weeks (two, as a team on its bye has no
- * ADP), whose numbers no longer move: the rosters are the same all week. The results so far
- * are what these teams would really have scored. Before the new season's ADP is out, it's
- * last season from Week 1.
+ * ADP), whose numbers no longer move: the rosters are the same all week. Only Week 1 has to
+ * go by its own. The results so far are what these teams would really have scored. Before
+ * the new season's ADP is out, it's last season from Week 1.
  */
 async function build(season: string, week: number, fallBack = true): Promise<Demo> {
   const load = (w: number) => getWeekRows(season, w).catch(() => [] as StatRow[])
   const played = range(1, week - 1)
   const [now, stats, ...before] = await Promise.all([load(week), getWeekStats(season, played), ...played.slice(-2).reverse().map(load)])
   const drafted = new Map<string, StatRow>()
-  for (const r of [...before, now].flat()) {
+  const finished = before.flat()
+  for (const r of finished.length ? finished : now) {
     const old = drafted.get(r.player_id)
     if (!old || (!old.opponent && r.opponent)) drafted.set(r.player_id, r)
   }
