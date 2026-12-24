@@ -257,10 +257,12 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
   }, [players, currentWeek, decide.weeks, base, projections])
   const [card, setCard] = useState<string | null>(null)
   const closeCard = useCallback(() => setCard(null), [])
+  // Automatic moves you'd make without the trade aren't something it brings you.
+  const { adds: addsAnyway, activations: offIrAnyway } = meEval.beforeMoves
   const incoming = [
     ...receive.map((id) => ({ id, via: 'trade' as const })),
-    ...[...meEval.adds, ...meEval.autoAdds].map((id) => ({ id, via: 'pickup' as const })),
-    ...[...meEval.activations, ...meEval.autoActivations].map((id) => ({ id, via: 'ir' as const })),
+    ...[...meEval.adds, ...meEval.autoAdds.filter((id) => !addsAnyway.includes(id))].map((id) => ({ id, via: 'pickup' as const })),
+    ...[...meEval.activations, ...meEval.autoActivations.filter((id) => !offIrAnyway.includes(id))].map((id) => ({ id, via: 'ir' as const })),
   ]
 
   const setMove = (rosterId: number, key: MoveKey, id: string, on: boolean) =>
@@ -390,8 +392,6 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
         onOpen={setCard}
       />
 
-      <TradeAlerts incoming={incoming} players={players} flagsFor={flagsFor} onOpen={setCard} />
-
       <div className="flex flex-wrap items-center justify-between gap-3">
         <HorizonPicker
           current={currentWeek}
@@ -429,6 +429,8 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
             onWeek={setViewWeek}
             hasTrade={hasTrade}
           />
+
+          <TradeAlerts incoming={incoming} players={players} flagsFor={flagsFor} onOpen={setCard} />
 
           <div className="flex items-center justify-between pt-2">
             <h2 className="text-[13px] font-semibold uppercase tracking-wider text-muted">

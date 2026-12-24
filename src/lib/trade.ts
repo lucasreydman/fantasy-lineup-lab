@@ -95,6 +95,8 @@ export interface TeamEval {
   openSpots: number
   scanning: boolean
   weeks: WeekResult[]
+  /** Automatic moves already counted in the "before" lineups: this team would make them without the trade. */
+  beforeMoves: { adds: string[]; activations: string[]; toIr: string[]; drops: string[] }
   beforeTotal: number
   afterTotal: number
   delta: number
@@ -348,6 +350,7 @@ export function evaluateTeam(team: Team, plan: TeamPlan, env: TeamEnv): TeamEval
     openSpots: after.open,
     scanning: after.scanning,
     weeks,
+    beforeMoves: { adds: base.autoAdds, activations: base.autoActivations, toIr: base.autoIr, drops: base.autoDrops },
     beforeTotal,
     afterTotal,
     delta: round(afterTotal - beforeTotal),

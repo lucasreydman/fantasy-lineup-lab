@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { newsVsTag, type Flag } from '../lib/flags'
+import { badNews, newsVsTag, type Flag } from '../lib/flags'
 import { getPlayerNews } from '../lib/sleeper'
 import type { NewsItem, Player } from '../lib/types'
 import { FlagChips, TagNote, timeAgo } from './PlayerSheet'
@@ -22,16 +22,14 @@ const VIA: Record<Incoming['via'], string> = { trade: 'in the trade', pickup: 'w
 
 /**
  * Before you send it: every player coming to your roster with an injury, a practice
- * report, a status problem, a bye or fresh news is spelled out here with his latest
+ * report, a status problem, a bye or bad news is spelled out here with his latest
  * headline, so nothing slips through.
  */
 export function TradeAlerts({ incoming, players, flagsFor, onOpen }: Props) {
-  // A real problem or fresh news puts a player here; once here, he shows every flag
-  // (an upcoming bye alone isn't worth an alert, but it's worth seeing next to an injury).
-  const flagged = incoming
-    .map((p) => ({ ...p, flags: flagsFor(p.id) }))
-    .filter((p) => p.flags.some((f) => f.level !== 'info' || f.label.startsWith('News in')))
-  const ids = flagged.map((p) => p.id).join(',')
+  const all = incoming.map((p) => ({ ...p, flags: flagsFor(p.id) }))
+  const isProblem = (p: (typeof all)[number]) => p.flags.some((f) => f.level !== 'info')
+  const hasNews = (p: (typeof all)[number]) => p.flags.some((f) => f.label.startsWith('News in'))
+  const ids = all.filter((p) => isProblem(p) || hasNews(p)).map((p) => p.id).join(',')
 
   const [headlines, setHeadlines] = useState<Record<string, NewsItem | null>>({})
   useEffect(() => {
@@ -48,12 +46,21 @@ export function TradeAlerts({ incoming, players, flagsFor, onOpen }: Props) {
   }, [ids])
 
   if (!incoming.some((p) => p.via === 'trade')) return null
-  if (!flagged.length)
+  // A real problem puts a player here, and so does a headline that sounds like one (or that
+  // couldn't be read). Once here, he shows every flag: an upcoming bye alone isn't worth an
+  // alert, but it's worth seeing next to an injury.
+  const flagged = all.filter((p) => {
+    const news = headlines[p.id]
+    return isProblem(p) || (hasNews(p) && news !== undefined && (!news || badNews(players.get(p.id), news)))
+  })
+  if (!flagged.length) {
+    if (all.some((p) => hasNews(p) && headlines[p.id] === undefined)) return null
     return (
       <div className="flex items-center gap-2 rounded-xl bg-up/8 px-4 py-2.5 text-[12.5px] text-muted ring-1 ring-up/20">
-        <span className="text-up">✓</span> No injury, status or news flags on the players coming to you.
+        <span className="text-up">✓</span> No injuries, status problems or bad news on the players coming to you.
       </div>
     )
+  }
 
   const serious = flagged.some((p) => p.flags.some((f) => f.level === 'danger'))
   return (

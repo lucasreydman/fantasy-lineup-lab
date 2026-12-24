@@ -91,7 +91,14 @@ export function playerFlags(
 export const worstLevel = (flags: Flag[]): FlagLevel | null => flags[0]?.level ?? null
 
 const CLEARED = /\b(good to go|off (the )?injury report|no injury designation|without (an )?injury designation|won'?t carry (an )?(injury )?designation|cleared to play|will play|expected to play|full participant|fully participat|activated)\b/i
-const RULED_OUT = /\b(ruled out|won'?t play|will not play|is out for|out for (the )?(season|year|week)|placed on (injured reserve|ir)|season-ending|out indefinitely)\b/i
+const RULED_OUT = /\b(ruled out|won'?t play|will not play|is out for|out for (the )?(season|year|week)|(placed on|shifts to|lands on) (injured reserve|ir)|season-ending|out indefinitely)\b/i
+
+/** Trouble that no tag carries, as headlines put it. */
+const TROUBLE = /\b(inactive|bench(ed|ing)|suspended|suspension|waived|released|arrested|questionable|doubtful|sidelined|surgery|setback|concussion protocol|carted|limited (in )?practice|(misses|missed|sits out|held out of|did(n'?t| not)) practice|(leaves|exits|departs)( \w+)? (game|early|with))\b/i
+
+/** Is his latest headline a problem? Most of what's written about a healthy player is a game recap. */
+export const badNews = (p: Player | undefined, latest: { title: string; description: string | null }): boolean =>
+  newsVsTag(p, latest) === 'out' || (TROUBLE.test(latest.title) && !CLEARED.test(latest.title))
 
 /**
  * Sleeper's injury tag can lag the news by a day (a player reported "good to go" is
@@ -104,7 +111,8 @@ export function newsVsTag(
 ): 'cleared' | 'out' | null {
   if (!p || !latest) return null
   const text = `${latest.title} ${latest.description ?? ''}`
-  if (RULED_OUT.test(text) && !['Out', 'IR', 'PUP', 'Sus'].includes(tagOf(p) ?? '')) return 'out'
+  // The headline only: further down it's as often the teammate he's replacing who's out.
+  if (RULED_OUT.test(latest.title) && !['Out', 'IR', 'PUP', 'Sus'].includes(tagOf(p) ?? '')) return 'out'
   if (CLEARED.test(text) && ['Questionable', 'Doubtful'].includes(tagOf(p) ?? '')) return 'cleared'
   return null
 }
