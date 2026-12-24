@@ -406,6 +406,9 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
           ) : (
             <span className="block text-[11.5px] text-muted">Depth: doesn't crack the lineup on these projections</span>
           )}
+          {(p?.pos === 'K' || p?.pos === 'DEF') && pick.weeks.length > 0 && (
+            <span className="block text-[11.5px] text-muted">{p.pos === 'K' ? 'Kicker' : 'Defense'} gaps rarely hold up, so they add less than they look</span>
+          )}
           {pick.toIr.map((id) => (
             <span key={id} className="block text-[11.5px] text-muted">
               Move <Who id={id} players={players} /> ({players.get(id)?.injury ?? 'out'}) to

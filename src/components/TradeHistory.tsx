@@ -16,6 +16,7 @@ import {
 import type { League, Player, Team } from '../lib/types'
 import { availabilityOn, getAbsences } from '../lib/useProjections'
 import { Fold } from './Fold'
+import { Who } from './MyTeam'
 import { shortName } from './PlayerRow'
 import { TradeMarket } from './TradeMarket'
 import { TraderRankings } from './TraderRankings'
@@ -624,6 +625,11 @@ function Verdict({
 }
 
 /** The verdict in plain words: who did what to whom, and the player that made the difference. */
+/** Sets a player's id apart inside a sentence, to be shown as his face and name. */
+const MARK = '\u0001'
+const playerMark = (id: string) => `${MARK}${id}${MARK}`
+
+/** The deal in words. `playerName` only appears in the detail. */
 function story(
   trade: TradeEval,
   nameOf: (id: number) => string,
@@ -742,7 +748,7 @@ function TradeCard({
   metric: string
 }) {
   const over = currentWeek > trade.weeks[trade.weeks.length - 1]
-  const { headline, detail } = story(trade, nameOf, (id) => shortName(players.get(id), id), over)
+  const { headline, detail } = story(trade, nameOf, playerMark, over)
   return (
     <article
       id={`trade-${trade.id}`}
@@ -780,7 +786,9 @@ function TradeCard({
       </header>
 
       <h4 className="mt-2 text-[16px] leading-snug font-bold tracking-tight">{headline}</h4>
-      <p className="mt-1 text-[12.5px] leading-relaxed text-muted">{detail}</p>
+      <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
+        {detail.split(MARK).map((part, i) => (i % 2 ? <Who key={i} id={part} players={players} /> : part))}
+      </p>
       {trade.mood && (
         <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
           <span className={`font-semibold ${trade.mood === 'win-win' ? 'text-up' : 'text-down'}`}>
