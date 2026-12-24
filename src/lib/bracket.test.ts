@@ -277,6 +277,16 @@ describe('power rankings in the playoffs', () => {
     expect(best.rosterId).toBe(10)
   })
 
+  it('decides a round already scored on its points while Sleeper has yet to post the result', () => {
+    // Week 15 is in: 3 beat 10 and 5 beat 7, against the projections.
+    const r = powerRankings({ ...input, weeks: [16, 17], roundBanked: { 3: 120, 10: 90, 5: 101, 7: 100 } })
+    const won = (m: number) => r.live!.games.find((g) => g.m === m)!.t1WinPct
+    expect([won(1), won(2)].every((x) => x === 0 || x === 1)).toBe(true)
+    const of = (id: number) => r.teams.find((t) => t.rosterId === id)!
+    expect([3, 5].map((id) => of(id).advance![0])).toEqual([1, 1])
+    expect([10, 7].map((id) => of(id).titlePct)).toEqual([0, 0])
+  })
+
   it('keeps results that are in and counts points already scored this week', () => {
     const r = powerRankings({
       ...input,

@@ -173,19 +173,31 @@ export function leagueChecker(state: NflState, mode: ProjectionMode): LeagueChec
   const week = weekFor(state, season)
   const worker = new Worker(new URL('./leagueCheck.worker.ts', import.meta.url), { type: 'module' })
   const waiting = new Map<number, { resolve: (l: LeagueLine) => void; reject: (e: Error) => void }>()
-  let broken = false
-  worker.onmessage = ({ data: { id, line } }: MessageEvent<CheckReply>) => {
+  const answer = ({ id, line }: CheckReply) => {
     const w = waiting.get(id)
     waiting.delete(id)
     if (line) w?.resolve(line)
     else w?.reject(new Error("Couldn't check"))
   }
+  worker.onmessage = ({ data }: MessageEvent<CheckReply>) => answer(data)
+  // The worker's file is gone once a new version is deployed under an open page. The page does
+  // the work itself then, a league at a time so it stays usable.
+  let here: ((m: CheckMessage) => void) | null = null
+  let stopped = false
+  const said: CheckMessage[] = []
+  const later = (m: CheckMessage) => setTimeout(() => !stopped && here?.(m))
   worker.onerror = () => {
-    broken = true
-    for (const w of waiting.values()) w.reject(new Error("Couldn't check"))
-    waiting.clear()
+    if (here) return
+    worker.terminate()
+    here = checkDesk(answer)
+    for (const m of said) if (!('id' in m) || waiting.has(m.id)) later(m)
+    said.length = 0
   }
-  const send = (m: CheckMessage) => worker.postMessage(m)
+  const send = (m: CheckMessage) => {
+    if (here) return void later(m)
+    said.push(m)
+    worker.postMessage(m)
+  }
 
   const shared = (async () => {
     const [players, absences, market, now] = await Promise.all([
@@ -223,7 +235,10 @@ export function leagueChecker(state: NflState, mode: ProjectionMode): LeagueChec
   let next = 0
   return {
     players: shared,
-    stop: () => worker.terminate(),
+    stop: () => {
+      stopped = true
+      worker.terminate()
+    },
     check: async (league, userId, rosters, users) => {
       const id = league.league_id
       const all = buildTeams(rosters, users)
@@ -241,7 +256,6 @@ export function leagueChecker(state: NflState, mode: ProjectionMode): LeagueChec
       const factors = live.anyLive
         ? await hurtInGame(rows, pairRows(rows).find((p) => p.includes(me.rosterId)) ?? [me.rosterId], clocksFrom(live), (x) => players.get(x)?.team)
         : new Map<string, number>()
-      if (broken) throw new Error("Couldn't check")
       return new Promise((resolve, reject) => {
         waiting.set(++next, { resolve, reject })
         // A chopped league's advice is about the teams still in it.

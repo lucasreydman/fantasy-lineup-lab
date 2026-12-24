@@ -88,6 +88,9 @@ export interface Availability {
 
 const FULL: Availability = { plays: 1, kept: 1 }
 
+/** Tags, short of IR, that say more than this week is in doubt. */
+const SITTING = new Set(['Out', 'Doubtful', 'Sus', 'NA', 'DNR'])
+
 /** Where a hurt player stands at the end of the current week. */
 export interface InjuryStart {
   /** Chance he plays the next game. */
@@ -114,7 +117,7 @@ export function injuryStart(
   const ir = p.status === 'Injured Reserve' || p.status === 'PUP' || p.injury === 'IR' || p.injury === 'PUP'
   const tag = p.injury ?? ''
   // Suspended or off the roster count as Out: how long isn't known, but he isn't sure to be back next week.
-  if (!ir && !['Out', 'Doubtful', 'Sus', 'NA', 'DNR'].includes(tag)) return null
+  if (!ir && !SITTING.has(tag)) return null
   const qb = p.pos === 'QB'
   const group = injuryGroup(p)
   // Hurt in this week's game.
@@ -205,7 +208,7 @@ export function withAvailability(base: Scorer, ctx: AvailabilityCtx): Scorer & {
     if (!p.team || !SKILL.has(p.pos)) continue
     const key = `${p.team}-${p.pos}`
     byGroup.set(key, [...(byGroup.get(key) ?? []), p.id])
-    if (p.injury === 'Out' || p.injury === 'Doubtful' || p.injury === 'IR' || p.injury === 'PUP' || p.status === 'Injured Reserve' || p.status === 'PUP')
+    if (SITTING.has(p.injury ?? '') || p.injury === 'IR' || p.injury === 'PUP' || p.status === 'Injured Reserve' || p.status === 'PUP')
       hurt.push(p.id)
   }
 

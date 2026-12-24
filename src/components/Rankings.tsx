@@ -133,10 +133,10 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
           .catch(() => null),
         Promise.all(regular.map((w) => getPairings(league.league_id, w).catch(() => [] as [number, number][]))),
         brackets,
-        // The earlier week of a two-week round already under way: its points stand.
+        // The round's weeks already scored: their points stand.
         Promise.all(
           (round > 0 ? (playoffRounds(league.settings)[round - 1] ?? []) : [])
-            .filter((w) => w < currentWeek)
+            .filter((w) => w < firstWeek)
             .map((w) => getMatchupRows(league.league_id, w).catch(() => [])),
         ),
         // How long anyone hurt has been out.

@@ -76,6 +76,12 @@ export default defineConfig({
             options: { cacheName: 'sleeper-stats', expiration: { maxEntries: 40, maxAgeSeconds: 7 * 86400, purgeOnQuotaError: true } },
           },
           {
+            // Which week it is: an old copy would open the app on last week, so only when there's no connection at all.
+            urlPattern: /^https:\/\/api\.sleeper\.app\/v1\/state\/nfl$/,
+            handler: 'NetworkFirst',
+            options: { cacheName: 'sleeper-state', expiration: { maxEntries: 1, maxAgeSeconds: 7 * 86400 } },
+          },
+          {
             // Sleeper league data + projections (the 15 MB player DB is cached by the app itself). Kept a week, so
             // the app still opens offline days later.
             urlPattern: /^https:\/\/api\.sleeper\.(app|com)\/(?!v1\/players\/nfl$).*/,

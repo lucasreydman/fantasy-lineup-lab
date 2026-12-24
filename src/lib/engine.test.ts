@@ -403,9 +403,9 @@ describe('injuryStart and outlook', () => {
 })
 
 describe('withAvailability', () => {
-  it('scales a hurt starter next week and hands his backup the measured share', () => {
+  it.each(['Out', 'Sus', 'NA', 'DNR'])('scales a starter tagged %s next week and hands his backup the measured share', (injury) => {
     const players = new Map<string, Player>([
-      ['star', { id: 'star', pos: 'RB', team: 'TB', injury: 'Out', status: 'Active', bodyPart: null, injuryNotes: null } as Player],
+      ['star', { id: 'star', pos: 'RB', team: 'TB', injury, status: 'Active', bodyPart: null, injuryNotes: null } as Player],
       ['back', { id: 'back', pos: 'RB', team: 'TB', injury: null, status: 'Active' } as Player],
     ])
     const raw: Record<string, number> = { star: 18, back: 6 }

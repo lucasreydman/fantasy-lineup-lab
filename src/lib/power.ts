@@ -123,7 +123,7 @@ export interface PowerInput {
    * seeded from the standings.
    */
   liveBracket?: { matches: BracketMatch[]; round: number; seeds?: Record<number, number> } | null
-  /** Points each roster already scored in the earlier week of a two-week round under way. */
+  /** Points each roster already scored in the round under way, in its weeks that aren't in `weeks`. */
   roundBanked?: Record<number, number> | null
   /**
    * The week in progress, by roster id. `banked` is what locked starters have on the board,
@@ -486,10 +486,12 @@ export function powerRankings(input: PowerInput): PowerResult {
         const ia = indexOf.get(a)
         const ib = indexOf.get(b)
         const idx = roundWeekIdx(m.r)
+        const banked = m.r === liveB.round ? (input.roundBanked ?? {}) : {}
+        // Every week of it scored, and only the result still to be posted.
+        const played = banked[a] != null && banked[b] != null
         let aWins: boolean
-        if (ia === undefined || ib === undefined || idx.length === 0) aWins = rng() < 0.5
+        if (ia === undefined || ib === undefined || (idx.length === 0 && !played)) aWins = rng() < 0.5
         else {
-          const banked = m.r === liveB.round ? (input.roundBanked ?? {}) : {}
           const ta = idx.reduce((sum, wi) => sum + score[ia][wi], banked[a] ?? 0)
           const tb = idx.reduce((sum, wi) => sum + score[ib][wi], banked[b] ?? 0)
           // A tie goes to the better seed.

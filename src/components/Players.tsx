@@ -234,7 +234,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
             )}
           </header>
           {shared?.note && <p className="border-b border-line/60 px-4 py-2 text-[11.5px] text-warn">{shared.note}</p>}
-          {shared?.anyway && (shared.anyway.activations.length > 0 || shared.anyway.drops.length > 0) && (
+          {shared?.anyway && shared.anyway.activations.length + shared.anyway.toIr.length + shared.anyway.drops.length > 0 && (
             <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line/60 px-4 py-2 text-[11.5px] text-muted">
               <span className="font-semibold text-ink">First, with or without a pickup:</span>
               {[

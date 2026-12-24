@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
 import { LogoMark } from './LogoMark'
 import { Who } from './MyTeam'
 import { inPlayoffs, myLeagueStatus, TONE_CLASS, type MyLeagueStatus } from '../lib/bracket'
@@ -37,6 +37,12 @@ const playing = (l: League, state: NflState) =>
   STARTED.has(l.status ?? '') && state.season_type === 'regular' && l.season === state.season && !seasonOver(l, state)
 
 export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
+  /** A league was opened: one still being looked up mustn't replace it. */
+  const opened = useRef(false)
+  const pick = (leagueId: string, user: string | null) => {
+    opened.current = true
+    onPick(leagueId, user)
+  }
   const { season } = state
   const week = weekFor(state, season)
   const [entry, setEntry] = useState(() => {
@@ -135,11 +141,13 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
     if ('problem' in found) return setError(found.problem)
     setBusy(true)
     setError(null)
+    opened.current = false
     try {
       if ('league' in found) {
         // Checked here, so a mistyped ID can be fixed in the box.
         await getLeague(found.league)
-        return onPick(found.league, userId)
+        if (!opened.current) pick(found.league, userId)
+        return
       }
       const name = found.user
       const u = await getUser(name)
@@ -289,7 +297,7 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
             )}
             <button
               type="button"
-              onClick={() => onPick(l.league_id, userId)}
+              onClick={() => pick(l.league_id, userId)}
               className="pop-in flex w-full items-center gap-3 rounded-xl bg-panel px-4 py-3 text-left ring-1 ring-line transition hover:bg-panel-2 hover:ring-teal"
             >
               <TeamAvatar url={leagueAvatar(l.avatar)} name={l.name} />
@@ -311,7 +319,7 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
 
       <button
         type="button"
-        onClick={() => onPick('demo', null)}
+        onClick={() => pick('demo', null)}
         className="mt-10 w-full rounded-xl bg-panel px-4 py-3 text-[13px] font-semibold text-teal ring-1 ring-line transition hover:bg-panel-2"
       >
         Try a demo league →

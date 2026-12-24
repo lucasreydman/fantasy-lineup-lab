@@ -8,9 +8,9 @@ import { firstLock, leagueNumbers, sitsOut, teamNow } from '../lib/myTeam'
 import type { Plan } from '../lib/plan'
 import type { ProjectionMode } from '../lib/scoring'
 import { playoffWeeks, tradesOpen } from '../lib/season'
-import { getMatchupRows, pairRows } from '../lib/sleeper'
+import { carryPairs, getMatchupRows, pairRows } from '../lib/sleeper'
 import type { League, MatchupRow, Player, Team } from '../lib/types'
-import { useLiveWeek } from '../lib/useLiveWeek'
+import { pointsSoFar, roundWeeksOf, useLiveWeek } from '../lib/useLiveWeek'
 import { useLeagueBoard } from '../lib/useProjections'
 import type { SharedPickups } from '../lib/trade'
 import { BoardSheet, opponentOf } from './BoardSheet'
@@ -50,18 +50,22 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
   const [picked, setPicked] = useState<number | null>(null)
   const viewWeek = picked ?? currentWeek
   const setViewWeek = useCallback((w: number) => setPicked(w === currentWeek ? null : w), [currentWeek])
-  const [pastRows, setPastRows] = useState<{ week: number; rows: MatchupRow[] | null } | null>(null)
+  const [pastRows, setPastRows] = useState<{ week: number; rows: MatchupRow[] | null; also: Map<number, number>; roundOver: boolean } | null>(null)
   useEffect(() => {
     if (viewWeek >= currentWeek) return
     let gone = false
-    getMatchupRows(league.league_id, viewWeek).then(
-      (rows) => !gone && setPastRows({ week: viewWeek, rows }),
-      () => !gone && setPastRows({ week: viewWeek, rows: null }),
+    // A two-week playoff round is one game: its other week's points count too, and Sleeper only pairs the first.
+    const round = roundWeeksOf(league.settings, viewWeek)
+    const others = round.filter((w) => w !== viewWeek && w < currentWeek)
+    Promise.all([viewWeek, ...others].map((w) => getMatchupRows(league.league_id, w))).then(
+      ([rows, ...rest]) =>
+        !gone && setPastRows({ week: viewWeek, rows: carryPairs(rows, others[0] < viewWeek ? rest[0] : undefined), also: pointsSoFar(rest), roundOver: round.every((w) => w < currentWeek) }),
+      () => !gone && setPastRows({ week: viewWeek, rows: null, also: new Map(), roundOver: true }),
     )
     return () => {
       gone = true
     }
-  }, [viewWeek, currentWeek, league.league_id])
+  }, [viewWeek, currentWeek, league.league_id, league.settings])
   const closeCard = useCallback(() => setCard(null), [])
 
   const lastWeek = Math.max(currentWeek, playoffWeeks(league.settings).end)
@@ -151,7 +155,15 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       total,
       best,
       noTaxi: could.length < (row.players ?? []).length,
-      opp: oppTeam && oppRow ? { team: oppTeam, points: oppRow.points ?? 0 } : null,
+      opp: oppTeam && oppRow
+        ? {
+            team: oppTeam,
+            ours: total + (pastRows.also.get(row.roster_id) ?? 0),
+            theirs: (oppRow.points ?? 0) + (pastRows.also.get(oppRow.roster_id) ?? 0),
+            over: pastRows.roundOver,
+            twoWeeks: pastRows.also.size > 0,
+          }
+        : null,
     }
   }, [board, leagueView, viewWeek, currentWeek, team, teams, slots, pastRows, mine])
 
@@ -770,11 +782,16 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line/60 px-4 py-2.5 text-[12.5px]">
                   {other.opp ? (
                     <>
-                      <span className={`font-bold ${other.total > other.opp.points ? 'text-up' : other.total < other.opp.points ? 'text-down' : 'text-muted'}`}>
-                        {other.total > other.opp.points ? 'Won' : other.total < other.opp.points ? 'Lost' : 'Tied'}
-                      </span>
+                      {other.opp.over ? (
+                        <span className={`font-bold ${other.opp.ours > other.opp.theirs ? 'text-up' : other.opp.ours < other.opp.theirs ? 'text-down' : 'text-muted'}`}>
+                          {other.opp.ours > other.opp.theirs ? 'Won' : other.opp.ours < other.opp.theirs ? 'Lost' : 'Tied'}
+                        </span>
+                      ) : (
+                        <span className="font-bold text-muted">After one week of two</span>
+                      )}
                       <span className="tabular">
-                        {fmt1(other.total)} – {fmt1(other.opp.points)}
+                        {fmt1(other.opp.ours)} – {fmt1(other.opp.theirs)}
+                        {other.opp.twoWeeks && ' over two weeks'}
                       </span>
                       <span className="flex items-center gap-1.5 text-muted">
                         vs <TeamAvatar url={other.opp.team.avatarUrl} name={other.opp.team.name} size={18} /> <span className="font-semibold text-ink">{other.opp.team.name}</span>

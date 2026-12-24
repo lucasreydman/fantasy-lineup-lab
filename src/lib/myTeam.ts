@@ -294,7 +294,8 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
     (a, b) => b.record.wins + b.record.ties / 2 - (a.record.wins + a.record.ties / 2) || b.record.pf - a.record.pf,
   )
   return {
-    anyway: baseline?.anyway ?? null,
+    // The moves the list above makes now, with the cuts straight from IR an add needs when there is one.
+    anyway: first ? (pickups.length && !first.held ? first.moves : withoutSpareIrCuts(team, first.moves, env.irSlots)) : null,
     note,
     ir: { comingBack, staying, returns: (after ?? first?.ev ?? baseline)?.returns ?? [], open: irOpen, slots: env.irSlots, stashable, tags: irTags(league.settings) },
     lineup, shown, bench, roster, laterRoster: after?.rosterAfter ?? roster, todo, alerts, pickups, now, weights, weighted, liveWeeks,
