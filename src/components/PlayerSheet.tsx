@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { BLEND_LABEL, type BlendPart, type BlendResult } from '../lib/blend'
 import { useDialog } from '../lib/dialog'
 import { newsVsTag, type Flag, type FlagLevel } from '../lib/flags'
+import { opening } from '../lib/labWords'
 import { gameLabel } from '../lib/live'
 import type { PlayerLive } from '../lib/scoring'
 import { getPlayerNews } from '../lib/sleeper'
@@ -194,7 +195,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
                     {n.source} · {timeAgo(n.published)}
                   </div>
                   <h3 className="text-[14px] leading-snug font-semibold">{n.title}</h3>
-                  {n.description && n.description !== n.title && <Clamp text={n.description} />}
+                  {n.description && n.description !== n.title && <Blurb text={n.description} />}
                   {n.analysis && (
                     <>
                       {open === i ? (
@@ -274,14 +275,14 @@ function Row({ label, value, tone }: { label: string; value: string; tone: strin
   )
 }
 
-/** Long blurbs fold to four lines with a "Read more". */
-function Clamp({ text }: { text: string }) {
+/** Long blurbs open on their first sentences, with a "Read more". */
+function Blurb({ text }: { text: string }) {
   const [more, setMore] = useState(false)
-  const long = text.length > 260
+  const start = opening(text)
   return (
     <div>
-      <p className={`text-[13px] leading-relaxed text-muted ${long && !more ? 'line-clamp-4' : ''}`}>{text}</p>
-      {long && (
+      <p className="text-[13px] leading-relaxed text-muted">{more ? text : start}</p>
+      {start !== text && (
         <button type="button" onClick={() => setMore((m) => !m)} className="text-[12px] font-semibold text-muted hover:text-ink">
           {more ? 'Show less' : 'Read more'}
         </button>

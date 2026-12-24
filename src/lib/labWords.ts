@@ -21,3 +21,11 @@ export function tradesClosed(league: Parameters<typeof tradesOpen>[0], week: num
   if (league.status === 'complete') return "This league's season is over, so trades are closed."
   return `The trade deadline has passed (Week ${league.settings.trade_deadline}).`
 }
+
+/** The whole sentences that fit in `max` characters: a long blurb is shortened without cutting one off. */
+export function opening(text: string, max = 260): string {
+  if (text.length <= max) return text
+  // Three small letters or digits before the full stop, so "A. St. Brown" isn't two sentences.
+  const ends = [...text.matchAll(/[a-z0-9%)]{3}[.!?]["”’)]?(?=\s+["“A-Z])/g)].map((m) => m.index + m[0].length)
+  return text.slice(0, ends.findLast((e) => e <= max) ?? ends[0])
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { tradesClosed, tradeVerdict } from './labWords'
+import { opening, tradesClosed, tradeVerdict } from './labWords'
 
 describe('tradeVerdict', () => {
   it.each([
@@ -30,5 +30,22 @@ describe('tradesClosed', () => {
     expect(tradesClosed(league({ trade_deadline: 12 }), 13)).toBe('The trade deadline has passed (Week 12).')
     expect(tradesClosed(league({ trade_deadline: 12, disable_trades: 1 }), 13)).toBe('Trades are switched off in this league.')
     expect(tradesClosed(league({ trade_deadline: 99 }, 'complete'), 17)).toBe("This league's season is over, so trades are closed.")
+  })
+})
+
+describe('opening', () => {
+  const two = 'Tate (knee) was limited on Thursday. T. St. Vale would start if he sits.'
+
+  it('leaves a short blurb alone', () => {
+    expect(opening(two)).toBe(two)
+  })
+
+  it('stops at the end of the last sentence that fits', () => {
+    expect(opening(two, 50)).toBe('Tate (knee) was limited on Thursday.')
+  })
+
+  it('never cuts a sentence: the first one shows even when it is long, and so does a blurb with no break', () => {
+    expect(opening(two, 10)).toBe('Tate (knee) was limited on Thursday.')
+    expect(opening('No full stop anywhere in this one', 10)).toBe('No full stop anywhere in this one')
   })
 })
