@@ -9,7 +9,7 @@ Live: https://fantasy-lineup-lab.vercel.app · installable as an app (PWA) on iP
 ```
 npm install
 npm run dev      # app + /api functions on one dev server
-npm test         # lineup solver, trade evaluation, roster automation, projections, live scoring and locks, pickups, rankings, trade grades
+npm test         # lineup solver, trade evaluation, roster automation, projections, live scoring and locks, pickups, rankings, trade grades, server feeds
 npm run build
 ```
 
@@ -147,10 +147,10 @@ Books pull a game's lines and props at kickoff. The last prices seen before each
 
 The market feeds come from this app's own functions, no keys needed:
 
-- `GET /api/market`: game lines (Pinnacle, ESPN backup), consensus props, ESPN projections for the week being priced (1–10 min cache).
+- `GET /api/market`: game lines (Pinnacle, ESPN backup), consensus props, ESPN projections for the week being priced (1–10 min cache). A source that fails, hangs past 6 seconds, or comes back empty within two days of a game still to come is named in `sources`; its last good copy stands in for up to 30 minutes (3 hours for ESPN's projections).
 - `GET /api/injuries`: this week's practice reports and game statuses for offensive players, from ESPN's injury feed and NFL.com's official report, merged (3 min cache). Either one failing leaves the other.
 - `GET /api/dvp`: stat totals allowed per defense × position, this season and last (hourly).
-- `GET /api/live?season=&week=`: every game of the week as it stands (not started, quarter and clock, or final) from ESPN's scoreboard (10 second cache). If it can't be reached the app falls back to Sleeper's schedule, which knows started and finished but not the clock.
+- `GET /api/live?season=&week=`: every game of the week as it stands (not started, quarter and clock, or final) from ESPN's scoreboard (10 second cache). If it can't be reached for two minutes the app falls back to Sleeper's schedule, which knows started and finished but not the clock.
 
 ## Phones
 

@@ -2,7 +2,7 @@
 // player props) and Underdog's pick'em lines (second quote + anytime-TD props).
 
 import type { GameLine, PropLine, PropMarket } from '../../shared/market.js'
-import { getJson, implied, UA } from './cache.js'
+import { getJson, implied, TIMEOUT, UA } from './cache.js'
 import { teamAbbr } from './teams.js'
 
 // ── Pinnacle ────────────────────────────────────────────────────────────────
@@ -123,25 +123,30 @@ interface UdFeed {
 }
 
 export async function fetchUnderdog(): Promise<PropLine[]> {
-  // The search feed only lists teams it happens to be featuring (two of them, on a Sunday
-  // night), so it's a fallback: each game in the lines feed names its own teams.
-  const teams = new Map<string, string>()
-  const teamFeed = await getJson<UdFeed>(UD_TEAMS, { headers: UD_HEADERS }).catch(() => null)
-  for (const t of teamFeed?.teams ?? []) {
-    const abbr = teamAbbr(t.abbr) ?? teamAbbr(t.name)
-    if (abbr) teams.set(t.id, abbr)
-  }
+  // One clock for the lot. A refusal comes back fast and leaves time to try the other path; a
+  // host that hangs on one path hangs on both.
+  const init = { headers: UD_HEADERS, signal: AbortSignal.timeout(TIMEOUT) }
+  const teamsRead = getJson<UdFeed>(UD_TEAMS, init).catch(() => null)
   let feed: UdFeed | null = null
   let lastErr: unknown = null
   for (const url of UD_LINES) {
     try {
-      feed = await getJson<UdFeed>(url, { headers: UD_HEADERS })
+      feed = await getJson<UdFeed>(url, init)
       break
     } catch (e) {
       lastErr = e
     }
   }
   if (!feed) throw lastErr ?? new Error('Underdog lines unavailable')
+
+  // The search feed only lists teams it happens to be featuring (two of them, on a Sunday
+  // night), so it's a fallback: each game in the lines feed names its own teams.
+  const teams = new Map<string, string>()
+  const teamFeed = await teamsRead
+  for (const t of teamFeed?.teams ?? []) {
+    const abbr = teamAbbr(t.abbr) ?? teamAbbr(t.name)
+    if (abbr) teams.set(t.id, abbr)
+  }
 
   const apps = new Map(feed.appearances.map((a) => [a.id, a]))
   const players = new Map(feed.players.map((p) => [p.id, p]))
