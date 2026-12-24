@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { BlendResult } from '../lib/blend'
 import { irEligible, rosterLimit, starterSlots } from '../lib/lineup'
 import { tradesClosed } from '../lib/labWords'
 import type { LiveWeek } from '../lib/live'
@@ -156,6 +157,15 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
     () => availabilityOn(withLive(base, liveNow, players, league.scoring_settings), players, currentWeek, absences, liveNow),
     [base, liveNow, players, league.scoring_settings, currentWeek, absences],
   )
+  // In a later week the points count the odds he (or the starter ahead of him) sits; the
+  // breakdown has to end on the same number.
+  const detail = (id: string, week: number): BlendResult | null => {
+    const d = scorer.detail(id, week)
+    if (!d || week <= currentWeek) return d
+    const points = scorer.points(id, week)
+    const odds = Math.round((points - d.points) * 100) / 100
+    return odds ? { ...d, points, contrib: { ...d.contrib, health: odds } } : d
+  }
   const bestBall = league.settings.best_ball === 1
 
   const view: EvalContext = useMemo(
@@ -337,7 +347,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
     players,
     projections,
     points: scorer.points,
-    detail: scorer.detail,
+    detail,
     liveOf: (id: string) => (viewWeek === scorer.liveWeek ? scorer.live(id) : null),
     horizonPoints,
     showHorizon: view.weeks.length > 1,
@@ -467,7 +477,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
           week={viewWeek}
           opponent={opponentLabel(projections.get(card), viewWeek)}
           points={scorer.points(card, viewWeek)}
-          blend={scorer.detail(card, viewWeek)}
+          blend={detail(card, viewWeek)}
           live={viewWeek === scorer.liveWeek ? scorer.live(card) : null}
           onClose={closeCard}
         />

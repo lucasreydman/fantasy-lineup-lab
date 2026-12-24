@@ -174,7 +174,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
                 <span className="text-muted">Sleeper</span>
                 <span className="tabular text-right">{fmt(blend.sleeper)}</span>
                 {parts.map(([k, v]) => (
-                  <Row key={k} label={BLEND_LABEL[k]} value={signed(v)} tone={v > 0 ? 'text-up' : 'text-down'} />
+                  <Row key={k} label={k === 'health' && v > 0 ? 'Hurt teammate' : BLEND_LABEL[k]} value={signed(v)} tone={v > 0 ? 'text-up' : 'text-down'} />
                 ))}
                 <span className="border-t border-line pt-1 font-semibold">Lineup Lab</span>
                 <span className="tabular border-t border-line pt-1 text-right font-semibold">{fmt(blend.points)}</span>
