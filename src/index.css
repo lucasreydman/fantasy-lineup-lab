@@ -34,7 +34,7 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-/* The brand, "Night game": navy, white, and one accent, orange, that no position uses. README has the kit. The other schemes are in lib/themes.ts, and replace these. */
+/* The brand, "Night Game": navy, white, and one accent, orange, that no position uses. README has the kit. The other schemes are in lib/themes.ts, and replace these. */
 @theme {
   --color-bg: #0b1533;
   --color-panel: #152247;
@@ -227,13 +227,28 @@ details[open] > :not(summary) {
     }
   }
 }
+/* A short window: smaller phones, so the code under them still shows. */
+@media (min-width: 64rem) and (max-height: 760px) {
+  .hero-title {
+    font-size: 68px;
+  }
+  .hero-side {
+    align-self: start;
+  }
+  .hero-side .fan {
+    max-width: 176px;
+  }
+  .hero-side .fan-front {
+    max-width: 206px;
+  }
+}
 /* The two phones behind the first, fanned out as the page arrives. */
 .fan {
   position: absolute;
   top: 11%;
   left: 50%;
   width: 46%;
-  max-width: 262px;
+  max-width: 230px;
   translate: -50% 0;
   transform: var(--fan);
   animation: fan 900ms var(--ease-glide) 260ms backwards;
