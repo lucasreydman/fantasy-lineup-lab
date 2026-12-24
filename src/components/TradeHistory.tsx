@@ -20,7 +20,7 @@ import { Who } from './MyTeam'
 import { shortName } from './PlayerRow'
 import { TradeMarket } from './TradeMarket'
 import { TraderRankings } from './TraderRankings'
-import { fmt1, PlayerAvatar, PosText, signed, Spinner, TeamAvatar } from './ui'
+import { Dots, fmt1, glue, PlayerAvatar, PosText, signed, solid, Spinner, TeamAvatar } from './ui'
 
 interface Props {
   league: League
@@ -458,22 +458,22 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
                 lensId === c.id ? 'bg-panel-2 ring-brand' : 'bg-panel ring-line hover:bg-panel-2 hover:ring-faint'
               }`}
             >
-              <span className="flex w-full items-baseline justify-between gap-2">
-                <span className="break-words text-[13.5px] font-semibold">{c.label}</span>
-                <span className="tabular shrink-0 text-[10.5px] whitespace-nowrap text-faint">
+              <span className="flex w-full flex-wrap items-baseline justify-between gap-x-2">
+                <span className="min-w-0 break-words text-[13.5px] font-semibold">{c.label}</span>
+                <span className="tabular text-[10.5px] whitespace-nowrap text-faint">
                   {c.size} {c.unit}
                   {c.size === 1 ? '' : 's'}
                 </span>
               </span>
               <span className="mt-0.5 block w-full break-words text-[11.5px] text-muted">{CAPTION[c.id]}</span>
-              <span className="mt-2 flex w-full items-baseline justify-between gap-3 border-t border-line/70 pt-2">
+              <span className="mt-2 flex w-full flex-wrap items-baseline justify-between gap-x-3 border-t border-line/70 pt-2">
                 {c.lead ? (
                   <>
                     <span className="min-w-0 break-words text-[12.5px]">
                       <span className="mr-1.5 text-[10.5px] font-semibold text-faint">#1</span>
                       {c.lead.who}
                     </span>
-                    <span className="tabular shrink-0 text-[12.5px] font-semibold whitespace-nowrap">{c.lead.value}</span>
+                    <span className="tabular text-[12.5px] font-semibold">{c.lead.value}</span>
                   </>
                 ) : (
                   <span className="text-[12.5px] text-faint">None yet</span>
@@ -507,7 +507,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
             value={lensId}
             onChange={(e) => showLens(e.target.value as LensId)}
             aria-label="Rank trades by"
-            className="rounded-full bg-brand px-3.5 py-2 text-[12.5px] font-semibold text-bg"
+            className="pill-select max-w-full rounded-full bg-brand py-2 pl-3.5 max-sm:w-full text-[12.5px] font-semibold text-bg"
           >
             {[...LENSES, ...PLAYER_LENSES].map((l) => (
               <option key={l.id} value={l.id}>
@@ -519,7 +519,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
             value={filter}
             onChange={(e) => showTeam(e.target.value === 'all' ? 'all' : Number(e.target.value))}
             aria-label="Filter by team"
-            className="rounded-full bg-panel-2 px-3.5 py-2 text-[12.5px] font-semibold outline-none ring-1 ring-line focus:ring-brand"
+            className="pill-select max-w-full rounded-full bg-panel-2 py-2 pl-3.5 max-sm:w-full text-[12.5px] font-semibold outline-none ring-1 ring-line focus:ring-brand"
           >
             <option value="all">All teams</option>
             {teams.map((t) => (
@@ -559,16 +559,18 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
                       <span className="block break-words text-[13.5px] font-semibold">
                         {pname(x.g.id)} <span className="text-[11px]"><PosText pos={p?.pos ?? '?'} /></span>
                       </span>
-                      <span className="block break-words text-[11px] text-faint">
-                        to {nameOf(x.s.rosterId)} · {dateFmt.format(x.t.when)} · {x.g.games ? `${fmt1(x.g.scored)} pts in ${x.g.games} since` : 'no games since'}
-                      </span>
+                      <Dots className="text-[11px] text-faint">
+                        <span>to {nameOf(x.s.rosterId)}</span>
+                        <span>{solid(dateFmt.format(x.t.when))}</span>
+                        {x.g.games ? `${fmt1(x.g.scored)} pts in ${x.g.games} since` : 'no games since'}
+                      </Dots>
                     </span>
                   </span>
                   <span className="tabular text-right leading-tight">
                     <span className={`block text-[14px] font-bold ${x.move > 0 ? 'text-up' : 'text-down'}`}>{signed(x.move, 1)}</span>
-                    <span className="block text-[10.5px] text-faint">
-                      {fmt1(x.g.thenValue)} then · {fmt1(x.g.nowValue)} now
-                    </span>
+                    <Dots end className="text-[10.5px] text-faint max-sm:flex-col max-sm:items-end">
+                      {`${fmt1(x.g.thenValue)}\u00a0then · ${fmt1(x.g.nowValue)}\u00a0now`}
+                    </Dots>
                   </span>
                 </button>
               </li>
@@ -621,7 +623,7 @@ function Verdict({
       {winner === null ? (
         <div className="text-[13px] font-semibold text-muted">{ungraded ? 'No verdict' : 'Even'}</div>
       ) : (
-        <div className="flex items-baseline gap-1.5">
+        <div className="flex flex-wrap items-baseline gap-x-1.5">
           <span className="min-w-0 break-words text-[13px] font-semibold">{nameOf(winner)}</span>
           <span className="tabular shrink-0 text-[12.5px] font-semibold text-up">+{fmt1(margin)}</span>
         </div>
@@ -756,23 +758,26 @@ function TradeCard({
 }) {
   const over = currentWeek > trade.weeks[trade.weeks.length - 1]
   const colors = sideColors(trade, meRosterId)
-  const { headline, detail } = story(trade, nameOf, playerMark, over)
+  // Set apart, so a right-to-left name doesn't pull the numbers after it to its other side.
+  const apart = (id: number) => `\u2068${nameOf(id)}\u2069`
+  const { headline, detail } = story(trade, apart, playerMark, over)
   return (
     <article
       id={`trade-${trade.id}`}
       className={`min-w-0 rounded-2xl bg-panel p-4 ring-1 transition-shadow duration-500 ${focused ? 'ring-2 ring-brand' : 'ring-transparent'}`}
     >
-      <header className="flex items-center justify-between gap-2">
+      <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
         <div className="flex min-w-0 items-center gap-2 text-[12px] font-semibold text-muted">
           {rank !== null && (
             <span className="tabular shrink-0 rounded-lg bg-brand px-2 py-0.5 text-[13px] font-bold text-bg">#{rank}</span>
           )}
-          <span className="break-words">
-            {rank !== null && metric ? <span className="text-ink">{metric} · </span> : null}
-            {dateFmt.format(trade.when)} · Week {trade.week}
-          </span>
+          <Dots>
+            {rank !== null && metric ? <span className="text-ink">{metric}</span> : null}
+            <span>{solid(dateFmt.format(trade.when))}</span>
+            {`Week ${trade.week}`}
+          </Dots>
         </div>
-        <span className="flex shrink-0 flex-wrap justify-end gap-1.5">
+        <span className="flex flex-wrap gap-1.5 whitespace-nowrap">
         {trade.mood && (
           <span
             className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-bold ${
@@ -795,7 +800,7 @@ function TradeCard({
 
       <h4 className="mt-2 text-[16px] leading-snug font-bold">{headline}</h4>
       <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
-        {detail.split(MARK).map((part, i) => (i % 2 ? <Who key={i} id={part} players={players} /> : part))}
+        {detail.split(MARK).map((part, i) => (i % 2 ? <Who key={i} id={part} players={players} /> : glue(part)))}
       </p>
       {trade.mood && (
         <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
@@ -805,7 +810,7 @@ function TradeCard({
           {trade.mood === 'win-win'
             ? "both sides' players have beaten what they were dealt for"
             : "neither side's players have lived up to what they were dealt for"}{' '}
-          ({trade.sides.map((s) => `${nameOf(s.rosterId)} ${signed(s.haulMove, 1)}`).join(', ')}).
+          ({trade.sides.map((s) => `${apart(s.rosterId)} ${signed(s.haulMove, 1)}`).join(', ')}).
         </p>
       )}
 
@@ -872,14 +877,15 @@ function SideBlock({
       <div className="flex items-center gap-2">
         <TeamAvatar url={team?.avatarUrl ?? null} name={name} size={22} />
         <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-1.5">
-            <span className="break-words text-[13.5px] font-semibold">{name}</span>
-            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} title="This side's line on the chart" />
+          <span className="block break-words text-[13.5px] font-semibold">
+            <span className="mr-1.5 inline-block h-2 w-2 rounded-full align-middle" style={{ background: color }} title="This side's line on the chart" />
+            {name}
           </span>
-          <span className="tabular block text-[10.5px] text-faint">
-            on the day {signed(side.thenNet, 1)} · haul {signed(side.haulMove, 1)} vs. expected
-            {Math.abs(side.injury) >= 1 && <span className="text-warn"> · injuries {signed(side.injury, 1)}</span>}
-          </span>
+          <Dots className="tabular text-[10.5px] text-faint">
+            <span>on the day {signed(side.thenNet, 1)}</span>
+            <span>haul {signed(side.haulMove, 1)} vs. expected</span>
+            {Math.abs(side.injury) >= 1 && <span className="text-warn">injuries {signed(side.injury, 1)}</span>}
+          </Dots>
         </span>
         <span className="shrink-0 text-right leading-tight">
           <span className="block text-[9.5px] font-bold" style={{ color: r.color }}>
@@ -902,11 +908,12 @@ function SideBlock({
                 <span className="block break-words">
                   {shortName(p, g.id)} <span className="text-[10.5px]"><PosText pos={p?.pos ?? '?'} /></span>
                 </span>
-                <span className="tabular block break-words text-[10.5px] text-faint">
-                  {fmt1(g.thenRate)}/wk proj. then · {g.games ? `${fmt1(g.scored)} pts in ${g.games} ${g.flip || g.dropped ? 'while held' : 'since'}` : g.flip || g.dropped ? 'no games while held' : 'no games since'}
-                </span>
+                <Dots className="tabular text-[10.5px] text-faint">
+                  <span>{fmt1(g.thenRate)}/wk proj. then</span>
+                  {g.games ? `${fmt1(g.scored)} pts in ${g.games} ${g.flip || g.dropped ? 'while held' : 'since'}` : g.flip || g.dropped ? 'no games while held' : 'no games since'}
+                </Dots>
                 {(g.flip || g.dropped || g.injuryLoss >= 1) && (
-                  <span className="tabular block break-words text-[10.5px] text-warn">
+                  <Dots className="tabular text-[10.5px] text-warn">
                     {[
                       g.flip ? `flipped Wk ${g.flip.week} worth ${fmt1(g.flip.value)}` : '',
                       g.dropped ? `dropped Wk ${g.dropped}` : '',
@@ -915,7 +922,7 @@ function SideBlock({
                     ]
                       .filter(Boolean)
                       .join(' · ')}
-                  </span>
+                  </Dots>
                 )}
               </span>
               <span className="tabular shrink-0 text-right text-[11px] leading-tight text-muted">
@@ -929,16 +936,24 @@ function SideBlock({
         })}
         {side.gets.length === 0 && !side.faab && <li className="text-[12px] text-faint">No players</li>}
       </ul>
-      {extras.length > 0 && <div className="mt-1.5 text-[11.5px] text-muted">{extras.join(' · ')}</div>}
+      {extras.length > 0 && <Dots className="mt-1.5 text-[11.5px] text-muted">{extras.join(' · ')}</Dots>}
     </div>
   )
 }
 
 /** Value each side has received, week by week: solid for games played, dashed for what's still projected. */
 function ValueChart({ trade, currentWeek, colors }: { trade: TradeEval; currentWeek: number; colors: string[] }) {
-  const W = 320
-  const H = 96
-  const pad = { l: 6, r: 34, t: 8, b: 16 }
+  // Drawn at the width it's shown, so its text is the same size on a phone and a desktop.
+  const ref = useRef<HTMLElement>(null)
+  const [W, setW] = useState(260)
+  useEffect(() => {
+    if (!ref.current) return
+    const ro = new ResizeObserver(([e]) => setW(Math.max(200, Math.round(e.contentRect.width))))
+    ro.observe(ref.current)
+    return () => ro.disconnect()
+  }, [])
+  const H = 124
+  const pad = { l: 6, r: 36, t: 10, b: 20 }
   const n = trade.weeks.length
   const max = Math.max(1, ...trade.sides.flatMap((s) => s.curve))
   // A player started on his projection who then duds takes the line below zero.
@@ -947,6 +962,8 @@ function ValueChart({ trade, currentWeek, colors }: { trade: TradeEval; currentW
   const x = (i: number) => pad.l + ((W - pad.l - pad.r) * i) / n
   const y = (v: number) => H - pad.b - ((H - pad.t - pad.b) * (v - min)) / (max - min)
   const played = Math.min(n, Math.max(0, currentWeek - trade.week))
+  /** Where the "now" line stands, or null when the deal is all played or all to come. */
+  const nowAt = played > 0 && played < n ? x(played) : null
   const path = (pts: number[], from: number, to: number) =>
     pts
       .slice(from, to + 1)
@@ -957,26 +974,34 @@ function ValueChart({ trade, currentWeek, colors }: { trade: TradeEval; currentW
   const ends = trade.sides
     .map((s, i) => ({ i, v: s.curve[n - 1], y: y(s.curve[n - 1]) }))
     .sort((a, b) => a.y - b.y)
-  for (let k = 1; k < ends.length; k++) if (ends[k].y - ends[k - 1].y < 10) ends[k].y = ends[k - 1].y + 10
+  for (let k = 1; k < ends.length; k++) if (ends[k].y - ends[k - 1].y < 12) ends[k].y = ends[k - 1].y + 12
+  // Pushed below the plot: move them all back up.
+  const under = Math.max(0, ends[ends.length - 1].y - (H - pad.b))
+  for (const e of ends) e.y -= under
 
   return (
-    <figure className="mt-3 rounded-xl bg-panel-2 px-2 pt-2 pb-1">
+    <figure ref={ref} className="mt-3 rounded-xl bg-panel-2 px-2 pt-2 pb-1">
       <svg viewBox={`0 0 ${W} ${H}`} className="block w-full" role="img" aria-label="Value received by each side, week by week">
         <line x1={pad.l} x2={W - pad.r} y1={y(0)} y2={y(0)} stroke="var(--color-line)" />
         {played > 0 && played < n && (
           <>
             <line x1={x(played)} x2={x(played)} y1={pad.t} y2={y(0)} stroke="var(--color-faint)" strokeDasharray="2 3" />
-            <text x={x(played)} y={H - 4} textAnchor="middle" fontSize="8" fill="var(--color-muted)">
+            <text x={x(played)} y={H - 4} textAnchor="middle" fontSize="10.5" fill="var(--color-muted)">
               now
             </text>
           </>
         )}
-        <text x={pad.l} y={H - 4} fontSize="8" fill="var(--color-faint)">
-          Wk {trade.week}
-        </text>
-        <text x={W - pad.r} y={H - 4} textAnchor="end" fontSize="8" fill="var(--color-faint)">
-          Wk {trade.weeks[n - 1]}
-        </text>
+        {/* Left out where "now" sits on top of them. */}
+        {!(nowAt && nowAt - pad.l < 55) && (
+          <text x={pad.l} y={H - 4} fontSize="10.5" fill="var(--color-faint)">
+            Wk {trade.week}
+          </text>
+        )}
+        {!(nowAt && W - pad.r - nowAt < 55) && (
+          <text x={W - pad.r} y={H - 4} textAnchor="end" fontSize="10.5" fill="var(--color-faint)">
+            Wk {trade.weeks[n - 1]}
+          </text>
+        )}
         {trade.sides.map((s, i) => {
           const pts = [0, ...s.curve]
           const color = colors[i]
@@ -989,12 +1014,12 @@ function ValueChart({ trade, currentWeek, colors }: { trade: TradeEval; currentW
           )
         })}
         {ends.map((e) => (
-          <text key={e.i} x={W - pad.r + 4} y={e.y + 3} fontSize="9" fontWeight="600" fill={colors[e.i]}>
+          <text key={e.i} x={W - pad.r + 4} y={e.y + 3} fontSize="11" fontWeight="600" fill={colors[e.i]}>
             {Math.round(e.v)}
           </text>
         ))}
       </svg>
-      <figcaption className="px-1 pb-1 text-[10px] text-faint">
+      <figcaption className="px-1 pb-1 text-[10.5px] text-faint">
         Players' value received, running total. {played < n && 'Solid: games played. Dotted: still projected.'}
       </figcaption>
     </figure>

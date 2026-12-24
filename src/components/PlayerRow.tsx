@@ -6,8 +6,8 @@ import type { Player, PlayerProjections } from '../lib/types'
 import { useDraggable } from '../lib/touchDrag'
 import { tagOf, type Flag } from '../lib/flags'
 import { PlayerSheet } from './PlayerSheet'
-import { RowActionsInline, type RowAction } from './RowActions'
-import { fmt, InjuryTag, PlayerAvatar, PosText, PracticeNote, signed, SlotBadge, tierColor, TIER_HINT } from './ui'
+import { PhoneAction, RowActionsInline, type RowAction } from './RowActions'
+import { Dots, fmt, InjuryTag, PlayerAvatar, PosText, PracticeNote, signed, SlotBadge, solid, tierColor, TIER_HINT } from './ui'
 
 export type RowTag =
   | 'acquired' | 'elevated' | 'benched' | 'drop' | 'autodrop' | 'traded'
@@ -40,19 +40,27 @@ export function opponentLabel(proj: PlayerProjections | undefined, week: number)
 export function shortName(p: Player | undefined, id: string) {
   if (!p) return id
   if (p.pos === 'DEF') return `${p.first} ${p.last}`.trim() || id
-  return `${p.first.slice(0, 1)}. ${p.last}`
+  return `${p.first.slice(0, 1)}.\u00a0${p.last}`
 }
+
+/** Keeps a name in a sentence on one line, unless it's so long it wouldn't fit one. */
+export const nameWrap = (name: string) => (name.length > 24 ? '' : 'whitespace-nowrap')
 
 /** Another player named in a row's note: small headshot, then the name. */
 export function Named({ id, players }: { id: string; players: Map<string, Player> }) {
   const p = players.get(id)
   return (
-    <span className="inline-flex items-center gap-1 align-middle">
-      <PlayerAvatar id={id} pos={p?.pos ?? '?'} size={16} />
+    <span className={nameWrap(shortName(p, id))}>
+      <span className="mr-1 inline-block align-middle">
+        <PlayerAvatar id={id} pos={p?.pos ?? '?'} size={16} />
+      </span>
       {shortName(p, id)}
     </span>
   )
 }
+
+/** Opened near the bottom of the screen, it would sit under the tabs. */
+const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
 
 /**
  * The points column. With Lineup Lab projections on, it's a button: tap (or click)
@@ -71,13 +79,13 @@ function PointsCell({ blend, children }: { blend: BlendResult | null; children: 
   }, [open])
   if (!blend)
     return (
-      <div className="w-14 shrink-0 text-right sm:w-16" title={TIER_HINT}>
+      <div className="w-12 shrink-0 text-right sm:w-16" title={TIER_HINT}>
         {children}
       </div>
     )
   const parts = Object.entries(blend.contrib) as [BlendPart, number][]
   return (
-    <div ref={ref} className="relative w-14 shrink-0 sm:w-16">
+    <div ref={ref} className="relative w-12 shrink-0 sm:w-16">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -88,7 +96,7 @@ function PointsCell({ blend, children }: { blend: BlendResult | null; children: 
         {children}
       </button>
       {open && (
-        <div className="pop-in absolute top-full right-0 z-30 mt-1 w-56 rounded-xl bg-panel-3 p-3 text-[12px] shadow-2xl ring-1 ring-line">
+        <div ref={intoView} className="pop-in absolute top-full right-0 z-20 mt-1 w-56 scroll-mb-28 rounded-xl bg-panel-3 p-3 text-[12px] shadow-2xl ring-1 ring-line">
           <div className="mb-1.5 text-[12px] font-semibold text-muted">How we got here</div>
           <Line label="Sleeper" value={fmt(blend.sleeper)} />
           {parts.map(([k, v]) => (
@@ -151,6 +159,7 @@ export function PlayerRow({
   const [sheet, setSheet] = useState(false)
   const closeSheet = useCallback(() => setSheet(false), [])
   const acts = actions ?? []
+  const noteText = typeof note === 'string' ? <Dots>{note}</Dots> : note
   // On phones the whole row opens the player card (buttons inside keep their own taps);
   // on desktop the name and photo do.
   const onRowTap = (e: React.MouseEvent) => {
@@ -180,49 +189,56 @@ export function PlayerRow({
         <PlayerAvatar id={id} pos={pos} />
       </span>
       <div className="min-w-0 flex-1">
-        <div className={`flex items-center gap-2 ${tag ? 'flex-wrap gap-y-0.5' : ''}`}>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className="min-w-0">
           <span
             role="button"
             tabIndex={0}
             onClick={openCard}
             onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && openCard(e)}
             title="Player news and details"
-            className={`break-words text-[14px] font-medium decoration-faint underline-offset-2 sm:cursor-pointer sm:hover:underline ${dimmed ? 'text-faint' : ''} ${tag === 'traded' ? 'line-through decoration-muted' : ''}`}
+            className={`min-w-0 break-words text-[14px] font-medium decoration-faint underline-offset-2 sm:cursor-pointer sm:hover:underline ${dimmed ? 'text-faint' : ''} ${tag === 'traded' ? 'line-through decoration-muted' : ''}`}
           >
             {name}
           </span>
           <InjuryTag player={player} />
+          {/* The joiner keeps a mark on the line of the name it's about. */}
+          {(hidden || freshNews) && '\u2060'}
           {hidden && (
-            <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-down/20 text-[10px] font-bold text-down" title={flags[0].label}>
+            <span className="ml-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-down/20 align-middle text-[10px] font-bold text-down" title={flags[0].label}>
               !
             </span>
           )}
           {freshNews && (
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="shrink-0 text-muted" aria-label="Recent news">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="ml-1.5 inline-block align-middle text-muted" aria-label="Recent news">
               <title>News in the last 3 days</title>
               <rect x="1.5" y="2.5" width="11" height="11" rx="1.5" />
               <path d="M12.5 5.5h2v6.5a1.5 1.5 0 0 1-3 0M4 5.5h6M4 8h6M4 10.5h4" strokeLinecap="round" />
             </svg>
           )}
+          </span>
           {tag && (
             <span className={`shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-bold tracking-wider ${TAG[tag].className}`}>
               {TAG[tag].label}
             </span>
           )}
         </div>
-        <div className="break-words text-[11.5px] text-muted">
-          <PosText pos={pos} /> <span>{player?.team ?? 'FA'}</span>
-          <span className={`ml-1.5 ${bye ? 'font-semibold text-warn' : ''}`}>{opponent}</span>
+        <Dots className="text-[11.5px] text-muted">
+          <span>
+            <PosText pos={pos} /> {player?.team ?? 'FA'}
+          </span>
+          {opponent !== '—' && <span className={bye ? 'font-semibold text-warn' : ''}>{solid(opponent)}</span>}
           {live && gameLabel(live.game) && (
-            <span className={`ml-1.5 ${live.state === 'live' ? 'font-semibold text-up' : 'text-faint'}`}>· {gameLabel(live.game)}</span>
+            <span className={live.state === 'live' ? 'font-semibold text-up' : 'text-faint'}>{gameLabel(live.game)}</span>
           )}
           {live && !playing && <PracticeNote player={player} />}
-          {note && <span className="ml-2 text-faint max-sm:hidden">{note}</span>}
-        </div>
+          {note && <span className="text-faint max-sm:hidden">{noteText}</span>}
+        </Dots>
         {/* Phones: its own line, so it doesn't crowd the name it's about. */}
-        {note && <div className="break-words text-[11px] text-faint sm:hidden">{note}</div>}
+        {note && <div className="break-words text-[11px] text-faint sm:hidden">{noteText}</div>}
+        <PhoneAction actions={acts} />
       </div>
-      <RowActionsInline actions={acts} onMore={() => setSheet(true)} />
+      <RowActionsInline actions={acts} />
       <PointsCell blend={playing ? null : (blend ?? null)}>
         <div className="tabular text-[14.5px] font-semibold" style={{ color: dimmed ? 'var(--color-faint)' : playing ? 'var(--color-ink)' : tierColor(pos, points, bye) }}>
           {fmt(points)}

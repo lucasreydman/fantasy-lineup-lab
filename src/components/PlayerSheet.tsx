@@ -9,7 +9,7 @@ import type { PlayerLive } from '../lib/scoring'
 import { getPlayerNews } from '../lib/sleeper'
 import type { NewsItem, Player } from '../lib/types'
 import type { RowAction } from './RowActions'
-import { fmt, InjuryTag, PlayerAvatar, PosText, signed, Spinner } from './ui'
+import { Dots, fmt, InjuryTag, PlayerAvatar, PosText, signed, solid, Spinner } from './ui'
 
 const FLAG_STYLE: Record<FlagLevel, string> = {
   danger: 'bg-down/12 text-down ring-down/30',
@@ -45,9 +45,9 @@ export function FlagChips({ flags, compact }: { flags: Flag[]; compact?: boolean
   return (
     <div className="flex flex-wrap gap-1.5">
       {flags.map((f) => (
-        <span key={f.label} className={`rounded-full px-2.5 py-1 text-[11.5px] font-semibold ring-1 ${FLAG_STYLE[f.level]}`}>
+        <span key={f.label} className={`max-w-full rounded-2xl px-2.5 py-1 text-[11.5px] font-semibold ring-1 ${FLAG_STYLE[f.level]}`}>
           {f.label}
-          {f.detail && !compact && <span className="font-normal opacity-85"> · {f.detail}</span>}
+          {f.detail && !compact && <span className="font-normal opacity-85">: {f.detail}</span>}
         </span>
       ))}
     </div>
@@ -119,15 +119,19 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
         <div className="flex items-center gap-3 border-b border-line px-5 pt-5 pb-4">
           <PlayerAvatar id={id} pos={pos} size={52} />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1 text-[18px] font-semibold">
-              <span className="break-words">{name}</span>
+            <div className="text-[18px] leading-snug font-semibold break-words">
+              {name}
               <InjuryTag player={player} />
             </div>
-            <div className="text-[12.5px] text-muted">
-              <PosText pos={pos} /> {player?.team ?? 'FA'} · Week {week} {opponent}
-            </div>
+            <Dots className="text-[12.5px] text-muted">
+              <span>
+                <PosText pos={pos} /> {player?.team ?? 'FA'}
+              </span>
+              {`Week ${week}`}
+              {opponent !== '—' && opponent !== '' && <span>{solid(opponent)}</span>}
+            </Dots>
           </div>
-          <div className="text-right">
+          <div className="shrink-0 text-right">
             <div className="tabular text-[20px] font-semibold">{fmt(playing ? playing.actual : points)}</div>
             <div className={`text-[11px] ${playing?.state === 'live' ? 'font-semibold text-up' : 'text-muted'}`}>
               {playing ? (playing.state === 'final' ? 'final' : gameLabel(playing.game)) : 'proj pts'}
@@ -194,9 +198,10 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
             <div className="space-y-4">
               {news?.slice(0, 5).map((n, i) => (
                 <article key={i} className="space-y-1">
-                  <div className="text-[11px] text-faint">
-                    {n.source} · {timeAgo(n.published)}
-                  </div>
+                  <Dots className="text-[11px] text-faint">
+                    {n.source}
+                    <span>{solid(timeAgo(n.published))}</span>
+                  </Dots>
                   <h3 className="font-sans text-[14px] leading-snug font-semibold">{n.title}</h3>
                   {n.description && n.description !== n.title && <Blurb text={n.description} />}
                   {n.analysis && (
@@ -204,15 +209,15 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
                       {open === i ? (
                         <p className="rounded-lg bg-panel-2 px-3 py-2 text-[13px] leading-relaxed text-ink">{n.analysis}</p>
                       ) : (
-                        <button type="button" onClick={() => setOpen(i)} className="text-[12px] font-semibold text-brand hover:underline">
+                        <button type="button" onClick={() => setOpen(i)} className="py-1 text-[12px] font-semibold text-brand hover:underline">
                           Read the analysis
                         </button>
                       )}
                     </>
                   )}
                   {n.url && (
-                    <a href={n.url} target="_blank" rel="noreferrer" className="block text-[12px] text-faint hover:text-ink">
-                      Full story ↗
+                    <a href={n.url} target="_blank" rel="noreferrer" className="block py-1 text-[12px] text-faint hover:text-ink">
+                      Full story{'\u00a0'}↗
                     </a>
                   )}
                 </article>
@@ -286,7 +291,7 @@ function Blurb({ text }: { text: string }) {
     <div>
       <p className="text-[13px] leading-relaxed text-muted">{more ? text : start}</p>
       {start !== text && (
-        <button type="button" onClick={() => setMore((m) => !m)} className="text-[12px] font-semibold text-muted hover:text-ink">
+        <button type="button" onClick={() => setMore((m) => !m)} className="py-1 text-[12px] font-semibold text-muted hover:text-ink">
           {more ? 'Show less' : 'Read more'}
         </button>
       )}

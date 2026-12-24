@@ -3,7 +3,7 @@ import { tradeVerdict } from '../lib/labWords'
 import type { TeamEval } from '../lib/trade'
 import type { Player } from '../lib/types'
 import { shortName } from './PlayerRow'
-import { Delta, fmt1, PlayerAvatar, signed, TeamAvatar } from './ui'
+import { Delta, Dots, fmt1, PlayerAvatar, signed, TeamAvatar } from './ui'
 
 export interface Horizon {
   start: number
@@ -102,7 +102,9 @@ export function Impact({ me, partner, week, onWeek, hasTrade, players }: ImpactP
   return (
     <div className="rounded-2xl bg-panel p-4 ring-1 ring-transparent">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-[16px]">Projected impact · {range}</h3>
+        <h3 className="text-[16px]">
+          <Dots>{`Projected impact · ${range}`}</Dots>
+        </h3>
         {hasTrade && <Verdict me={me.ev.delta} partner={partner.ev.delta} />}
       </div>
       <div className="grid gap-3 md:grid-cols-2">
@@ -124,14 +126,14 @@ function ImpactCard({
   label, name, avatarUrl, ev, n, players,
 }: { label: string; name: string; avatarUrl: string | null; ev: TeamEval; n: number; players: Map<string, Player> }) {
   return (
-    <div className="rounded-xl bg-panel-2 px-4 py-3">
-      <div className="flex items-center gap-3">
+    <div className="min-w-0 rounded-xl bg-panel-2 px-4 py-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <TeamAvatar url={avatarUrl} name={name} size={36} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-28 flex-1">
           <div className="text-[12px] font-semibold text-muted">{label}</div>
           <div className="break-words text-[14px] font-medium">{name}</div>
         </div>
-        <div className="text-right">
+        <div className="ml-auto text-right whitespace-nowrap">
           <div className="tabular text-[12px] text-muted">
             {fmt1(ev.beforeTotal)} → <span className="text-ink">{fmt1(ev.afterTotal)}</span>
           </div>
@@ -309,7 +311,7 @@ function WeekBars({
         {/* Hover tooltip, beside the column (flips left near the right edge). */}
         {hover !== null && (
           <div
-            className="pointer-events-none absolute z-10 rounded-lg bg-panel-3 px-2.5 py-1.5 text-[11.5px] whitespace-nowrap shadow-xl ring-1 ring-line"
+            className="pointer-events-none absolute z-10 rounded-lg bg-panel-3 w-max max-w-[150px] px-2.5 py-1.5 text-[11.5px] shadow-xl ring-1 ring-line"
             style={{
               top: TOP,
               ...(tipLeft + colW / 2 + 150 < width
@@ -346,10 +348,10 @@ function TipBody({ row, partnerName }: { row: { week: number; you: number; them:
     <>
       <div className="font-semibold">Week {row.week}</div>
       <div className="tabular flex items-center gap-1.5">
-        <i className="inline-block h-2 w-2 rounded-[2px]" style={{ background: YOU }} /> You {signed(row.you, 1)}
+        <i className="inline-block h-2 w-2 shrink-0 rounded-[2px]" style={{ background: YOU }} /> You {signed(row.you, 1)}
       </div>
       <div className="tabular flex items-center gap-1.5">
-        <i className="inline-block h-2 w-2 rounded-[2px]" style={{ background: THEM }} /> {partnerName} {signed(row.them, 1)}
+        <i className="inline-block h-2 w-2 shrink-0 rounded-[2px]" style={{ background: THEM }} /> <span className="min-w-0 break-words">{partnerName} {signed(row.them, 1)}</span>
       </div>
     </>
   )

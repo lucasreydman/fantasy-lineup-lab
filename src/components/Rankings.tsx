@@ -17,7 +17,7 @@ import { getBrackets, getMatchupRows, getPairings, getWeekProjections, startsDef
 import type { BracketMatch, League, Player, Team } from '../lib/types'
 import { FinishedSeason, Outlook } from './Outlook'
 import { shortName } from './PlayerRow'
-import { fmt1, PlayerAvatar, PosText, signed, Spinner, TeamAvatar } from './ui'
+import { Dots, fmt1, PlayerAvatar, plainError, PosText, signed, Spinner, TeamAvatar } from './ui'
 
 interface Props {
   league: League
@@ -263,7 +263,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
   if (error)
     return (
       <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
-        <p className="text-[13px] text-down">Couldn't build the rankings: {error}</p>
+        <p className="text-[13px] text-down">Couldn't build the rankings: {plainError(error)}</p>
         <button
           type="button"
           onClick={() => {
@@ -292,12 +292,12 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
   const hasOdds = result.teams[0]?.playoffPct != null
   const inPlayoffs = !!result.live
   // A phone has room for one chance: making the playoffs, then winning the title once they're on.
-  const grid = `grid items-center gap-x-3 ${
+  const grid = `grid items-center gap-x-2 lg:gap-x-3 ${
     inPlayoffs
-      ? 'grid-cols-[1.75rem_minmax(0,1fr)_3.5rem_2.5rem] md:grid-cols-[2rem_minmax(0,1fr)_9rem_minmax(0,11rem)_4rem_5.5rem]'
+      ? 'grid-cols-[1.75rem_minmax(0,1fr)_3.5rem_2.5rem] lg:grid-cols-[2rem_minmax(0,1fr)_9rem_minmax(0,11rem)_4rem_5.5rem]'
       : hasOdds
-        ? 'grid-cols-[1.75rem_minmax(0,1fr)_4.5rem_3.25rem] md:grid-cols-[2rem_minmax(0,1fr)_9rem_minmax(0,11rem)_4rem_4rem_5.5rem]'
-        : 'grid-cols-[1.75rem_minmax(0,1fr)_4.5rem_3.25rem] md:grid-cols-[2rem_minmax(0,1fr)_9rem_minmax(0,11rem)]'
+        ? 'grid-cols-[1.5rem_minmax(0,1fr)_3rem_3.25rem] lg:grid-cols-[2rem_minmax(0,1fr)_9rem_minmax(0,11rem)_4rem_4rem_5.5rem]'
+        : 'grid-cols-[1.5rem_minmax(0,1fr)_3rem_3.25rem] lg:grid-cols-[2rem_minmax(0,1fr)_9rem_minmax(0,11rem)]'
   }`
 
   return (
@@ -306,8 +306,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
         <div>
           <h2 className="text-xl font-bold">Power rankings</h2>
           <p className="mt-0.5 text-[12.5px] text-muted">
-            Rest of season, Weeks {weeks[0]}
-            {weeks.length > 1 && `–${weeks[weeks.length - 1]}`} · {result.sims.toLocaleString()} simulated seasons ·{' '}
+            Rest of season, {weeks.length > 1 ? `Weeks\u00a0${weeks[0]}–${weeks[weeks.length - 1]}` : `Week\u00a0${weeks[0]}`}, from {result.sims.toLocaleString()} simulated seasons on{' '}
             {data.lab ? 'Lineup Lab projections' : "Sleeper projections (market data didn't load)"}
             {league.settings.best_ball === 1
               ? '. Whoever scores most counts each week, so points run higher than on My team.'
@@ -321,17 +320,15 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
             {inPlayoffs ? (
               mine.alive ? (
                 <>
-                  {' '}
-                  · <span className="tabular font-semibold">{pct(mine.titlePct ?? 0)}</span> to win the title
+                  , <span className="tabular font-semibold">{pct(mine.titlePct ?? 0)}</span> to win the title
                 </>
               ) : (
-                <> · {mine.playoffPct ? 'eliminated from the playoffs' : 'missed the playoffs'}</>
+                <>, {mine.playoffPct ? 'eliminated from the playoffs' : 'missed the playoffs'}</>
               )
             ) : (
               mine.playoffPct != null && (
                 <>
-                  {' '}
-                  · <span className="tabular font-semibold">{pct(mine.playoffPct)}</span> to make the playoffs ·{' '}
+                  , <span className="tabular font-semibold">{pct(mine.playoffPct)}</span> to make the playoffs,{' '}
                   <span className="tabular font-semibold">{pct(mine.titlePct ?? 0)}</span> to win it
                 </>
               )
@@ -368,18 +365,18 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
         <div className={`${grid} border-b border-line px-3 py-2.5 text-[12px] font-semibold text-muted sm:px-4`}>
           <span>#</span>
           <span>Team</span>
-          <span className="text-right md:text-left">Pts / wk</span>
-          <span className="hidden md:block">Position ranks</span>
+          <span className="text-right whitespace-nowrap lg:text-left">Pts / wk</span>
+          <span className="hidden lg:block">Position ranks</span>
           {hasOdds && (
             <>
               {!inPlayoffs && <span className="text-right">Playoffs</span>}
-              <span className={`text-right ${inPlayoffs ? '' : 'hidden md:block'}`}>Title</span>
-              <span className="hidden text-right md:block" title={inPlayoffs ? 'Chance of winning this round (a bye counts as through)' : undefined}>
+              <span className={`text-right ${inPlayoffs ? '' : 'hidden lg:block'}`}>Title</span>
+              <span className="hidden text-right lg:block" title={inPlayoffs ? 'Chance of winning this round (a bye counts as through)' : undefined}>
                 {inPlayoffs ? 'This round' : 'Proj. record'}
               </span>
             </>
           )}
-          {!hasOdds && <span className="md:hidden" />}
+          {!hasOdds && <span className="lg:hidden" />}
         </div>
         {result.teams.map((t) => {
           const team = byId.get(t.rosterId)!
@@ -400,23 +397,23 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
                 <span className="flex min-w-0 items-center gap-2.5">
                   <TeamAvatar url={team.avatarUrl} name={team.name} size={32} />
                   <span className="min-w-0">
-                    <span className={`flex items-center gap-x-1.5 ${inPlayoffs ? 'flex-wrap' : ''}`}>
-                      <span className={`break-words text-[14px] font-semibold ${inPlayoffs ? 'min-w-0' : ''}`}>{team.name}</span>
+                    <span className="flex flex-wrap items-center gap-x-1.5">
+                      <span className="min-w-0 break-words text-[14px] font-semibold">{team.name}</span>
                       {isMe && <span className="shrink-0 rounded bg-brand/20 px-1.5 text-[10px] font-bold text-brand">YOU</span>}
                     </span>
-                    <span className="block break-words text-[11.5px] text-muted">
-                      {!chopped && `${team.record.wins}-${team.record.losses}${team.record.ties ? `-${team.record.ties}` : ''} · `}
+                    <Dots className="text-[11.5px] text-muted">
+                      {!chopped && `${team.record.wins}-${team.record.losses}${team.record.ties ? `-${team.record.ties}` : ''}`}
                       <span style={{ color: TIER_COLOR[t.tier] }}>{inPlayoffs && !t.playoffPct ? 'Missed playoffs' : t.tier}</span>
-                    </span>
+                    </Dots>
                   </span>
                 </span>
-                <span className="flex items-center justify-end gap-2.5 md:justify-start">
+                <span className="flex items-center justify-end gap-2.5 lg:justify-start">
                   <span className="tabular text-[14px] font-semibold">{fmt1(t.power)}</span>
-                  <span className="hidden h-1.5 flex-1 overflow-hidden rounded-full bg-panel-3 md:block">
+                  <span className="hidden h-1.5 flex-1 overflow-hidden rounded-full bg-panel-3 lg:block">
                     <span className="block h-full rounded-full" style={{ width: `${fill}%`, background: TIER_COLOR[t.tier] }} />
                   </span>
                 </span>
-                <span className="hidden gap-1 md:flex">
+                <span className="hidden gap-1 lg:flex">
                   {result.positions.map((pos) => (
                     <RankChip key={pos} pos={pos} rank={t.positions[pos].rank} of={result.teams.length} />
                   ))}
@@ -424,10 +421,10 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
                 {hasOdds ? (
                   <>
                     {!inPlayoffs && <span className="tabular text-right text-[13.5px] font-semibold">{pct(t.playoffPct ?? 0)}</span>}
-                    <span className={`tabular text-right text-[13.5px] font-semibold ${!inPlayoffs ? 'hidden md:block' : t.alive ? '' : 'text-faint'}`}>
+                    <span className={`tabular text-right text-[13.5px] font-semibold ${!inPlayoffs ? 'hidden lg:block' : t.alive ? '' : 'text-faint'}`}>
                       {inPlayoffs && !t.alive ? '–' : pct(t.titlePct ?? 0)}
                     </span>
-                    <span className="tabular hidden text-right text-[13px] text-muted md:block">
+                    <span className="tabular hidden text-right text-[13px] text-muted lg:block">
                       {inPlayoffs
                         ? t.alive && t.advance
                           ? pct(t.advance[result.live!.round - 1] ?? 0)
@@ -438,7 +435,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
                     </span>
                   </>
                 ) : (
-                  <span className="md:hidden" />
+                  <span className="lg:hidden" />
                 )}
               </button>
               {isOpen && <TeamDetail t={t} result={result} players={players} />}

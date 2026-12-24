@@ -36,7 +36,7 @@ export function TabBar<T extends string>({ tabs, current, onPick }: { tabs: Tab<
             type="button"
             onClick={() => pick(t.id)}
             aria-current={on ? 'page' : undefined}
-            className={`relative flex min-w-0 flex-1 flex-col items-center gap-1 pt-2.5 pb-2 text-[11px] font-semibold whitespace-nowrap transition-colors sm:flex-none sm:flex-row sm:gap-2 sm:px-3 sm:py-3 sm:text-[14px] ${
+            className={`relative flex min-w-0 flex-1 flex-col items-center gap-1 pt-2.5 pb-2 text-[11px] font-semibold whitespace-nowrap transition-colors sm:flex-none sm:flex-row sm:gap-2 sm:px-2.5 sm:py-3 lg:px-3 sm:text-[14px] ${
               on ? 'text-brand' : 'text-muted hover:text-ink'
             }`}
           >
@@ -44,8 +44,8 @@ export function TabBar<T extends string>({ tabs, current, onPick }: { tabs: Tab<
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="size-6 sm:size-[18px]">
               {ICONS[t.icon]}
             </svg>
-            <span className="sm:hidden">{t.short ?? t.label}</span>
-            <span className="hidden sm:inline">{t.label}</span>
+            <span className="lg:hidden">{t.short ?? t.label}</span>
+            <span className="hidden lg:inline">{t.label}</span>
           </button>
         )
       })}

@@ -1,7 +1,7 @@
 import type { TraderGrade, TraderRank } from '../lib/history'
 import type { Team } from '../lib/types'
 import { Fold } from './Fold'
-import { fmt1, signed, TeamAvatar } from './ui'
+import { Dots, fmt1, signed, solid, TeamAvatar } from './ui'
 
 const GRADE_COLOR: Record<TraderGrade, string> = {
   A: 'var(--color-up)',
@@ -77,7 +77,7 @@ export function TraderRankings({
     <Fold
       title="Who makes the best deals?"
       note="Points per deal, with injuries taken out: being busy or unlucky doesn't rank you"
-      answer={ranks.length > 0 && <>1. {nameOf(ranks[0].rosterId)}{mine && mine.rank > 1 && <span className="text-brand"> · You're {mine.rank} of {ranks.length}</span>}</>}
+      answer={ranks.length > 0 && <Dots><span>1.{'\u00a0'}{nameOf(ranks[0].rosterId)}</span>{mine && mine.rank > 1 && <span className="text-brand">You're {solid(`${mine.rank} of ${ranks.length}`)}</span>}</Dots>}
     >
       <div className={`${GRID} hidden border-b border-line pb-2 text-[12px] font-semibold whitespace-nowrap text-faint lg:grid`}>
         <span className="w-[4.25rem]">Rank</span>
@@ -128,7 +128,7 @@ export function TraderRankings({
                 </span>
               </span>
 
-              <span className="col-span-3 grid grid-cols-5 gap-x-3 lg:contents">
+              <span className="col-span-3 flex flex-wrap justify-between gap-x-3 gap-y-1 lg:contents">
                 <Stat label="Now" title="Deals ahead, behind and level as things stand">
                   <span className="font-semibold">{record(r.now)}</span>
                 </Stat>
@@ -156,7 +156,7 @@ export function TraderRankings({
                 </Stat>
                 <Stat label="Best">
                   {r.best ? (
-                    <button type="button" onClick={() => onJump(r.best!.tradeId)} className="font-semibold text-up underline decoration-up/40 underline-offset-2 hover:decoration-up">
+                    <button type="button" onClick={() => onJump(r.best!.tradeId)} className="relative font-semibold text-up underline after:absolute after:-inset-2 after:content-[''] decoration-up/40 underline-offset-2 hover:decoration-up">
                       {signed(r.best.value, 0)}
                     </button>
                   ) : (
@@ -165,7 +165,7 @@ export function TraderRankings({
                 </Stat>
                 <Stat label="Worst">
                   {r.worst ? (
-                    <button type="button" onClick={() => onJump(r.worst!.tradeId)} className="font-semibold text-down underline decoration-down/40 underline-offset-2 hover:decoration-down">
+                    <button type="button" onClick={() => onJump(r.worst!.tradeId)} className="relative font-semibold text-down underline after:absolute after:-inset-2 after:content-[''] decoration-down/40 underline-offset-2 hover:decoration-down">
                       {signed(r.worst.value, 0)}
                     </button>
                   ) : (

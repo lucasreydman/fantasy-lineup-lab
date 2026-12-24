@@ -271,7 +271,7 @@ describe('polling and labels', () => {
   it('labels a game by where it stands', () => {
     expect(gameLabel(GAMES[0])).toBe('Final')
     expect(gameLabel(GAMES[1])).toBe('Half')
-    expect(gameLabel(game('A', 'B', 'live', 0.4, { period: 3, clock: '8:12' }))).toBe('Q3 8:12')
-    expect(gameLabel(game('A', 'B', 'live', 0.02, { period: 5, clock: '4:30' }))).toBe('OT 4:30')
+    expect(gameLabel(game('A', 'B', 'live', 0.4, { period: 3, clock: '8:12' }))).toBe('Q3\u00a08:12')
+    expect(gameLabel(game('A', 'B', 'live', 0.02, { period: 5, clock: '4:30' }))).toBe('OT\u00a04:30')
   })
 })

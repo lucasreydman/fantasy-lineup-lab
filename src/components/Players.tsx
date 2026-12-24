@@ -14,7 +14,7 @@ import { BoardSheet, opponentOf } from './BoardSheet'
 import { shortName } from './PlayerRow'
 import { ProjectionToggle } from './ProjectionToggle'
 import { LostForGood, Who } from './MyTeam'
-import { fmt1, gainOf, GradeChip, GradeStack, InjuryTag, PlayerAvatar, posColor, PosText, PracticeNote, signed, Spinner, TeamAvatar } from './ui'
+import { Dots, fmt1, gainOf, GradeChip, InjuryTag, PlayerAvatar, plainError, posColor, PosText, PracticeNote, signed, Spinner, TeamAvatar } from './ui'
 
 interface Props {
   league: League
@@ -152,7 +152,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
   if (error)
     return (
       <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
-        <p className="text-[13px] text-down">Couldn't build the rankings: {error}</p>
+        <p className="text-[13px] text-down">Couldn't build the rankings: {plainError(error)}</p>
         <button type="button" onClick={retry} className="mt-3 rounded-full bg-panel-3 px-4 py-2 text-[13px] font-semibold hover:bg-line">
           Try again
         </button>
@@ -180,8 +180,8 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
       : win === 'week'
         ? 'this week'
         : rankWeeks.length > 1
-          ? `over Weeks ${rankWeeks[0]}–${rankWeeks[rankWeeks.length - 1]}`
-          : `in Week ${rankWeeks[0]}`
+          ? `over Weeks\u00a0${rankWeeks[0]}–${rankWeeks[rankWeeks.length - 1]}`
+          : `in Week\u00a0${rankWeeks[0]}`
   /** A warning for each of `drops` that would lose someone for good for one game that isn't for the title. */
   const lost = (drops: string[]) =>
     shared?.forGood &&
@@ -222,7 +222,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
           <h2 className="text-xl font-bold">Player rankings</h2>
           <button
             type="button"
@@ -247,7 +247,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
                 type="button"
                 onClick={() => setAllPickups(!allPickups)}
                 aria-expanded={allPickups}
-                className="text-[12px] font-semibold text-brand sm:hidden"
+                className="-my-1.5 py-1.5 text-[12px] font-semibold text-brand sm:hidden"
               >
                 {allPickups ? 'Show 2' : `Show all ${pickups.length}`}
               </button>
@@ -297,12 +297,12 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
                   >
                     <PlayerAvatar id={pick.id} pos={p?.pos ?? '?'} size={32} />
                     <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-1.5">
+                      <span className="flex flex-wrap items-center gap-x-1.5">
                         <span className="text-[13px] font-semibold">{shortName(p, pick.id)}</span>
                         {r && <GradeChip pos={r.pos} grade={r.grade} shade={r.shade} compact />}
                       </span>
                       <span className="flex flex-wrap items-center gap-x-1.5 text-[11.5px] text-muted">
-                        <span className={`font-semibold ${pick.net > 0 ? 'text-up' : ''}`}>+{pick.net.toFixed(1)} pts</span>
+                        <span className={`font-semibold ${pick.net > 0 ? 'text-up' : ''}`}>+{pick.net.toFixed(1)}{'\u00a0'}pts</span>
                         {others.length
                           ? others.map((id) => (
                               <span key={id} className="flex items-center gap-1">
@@ -370,7 +370,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Find a player"
           aria-label="Find a player"
-          className="h-9 min-w-0 flex-1 rounded-full bg-panel-2 px-4 text-[13px] ring-1 ring-line outline-none placeholder:text-faint focus:ring-brand sm:max-w-56"
+          className="h-9 min-w-36 flex-1 rounded-full bg-panel-2 px-4 text-[13px] ring-1 ring-line outline-none placeholder:text-faint focus:ring-brand sm:max-w-56"
         />
       </div>
 
@@ -437,7 +437,7 @@ function Help({ rankings, unit }: { rankings: PlayerRankings; unit: string }) {
                 <span>{b.from === b.to ? b.from : `${b.from}–${b.to}`}</span>
               </div>
             ))}
-            <div className="pt-1">Replacement <span className="font-semibold text-ink/85">{fmt1(m.replacement)}</span> pts</div>
+            <div className="pt-1">Replacement <span className="whitespace-nowrap"><span className="font-semibold text-ink/85">{fmt1(m.replacement)}</span> pts</span></div>
           </div>
         ))}
       </div>
@@ -459,14 +459,14 @@ function Help({ rankings, unit }: { rankings: PlayerRankings; unit: string }) {
 
 function Seg<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { v: T; label: string }[] }) {
   return (
-    <div className="flex max-w-full overflow-x-auto rounded-full bg-panel-2 p-1 ring-1 ring-line">
+    <div className="flex max-w-full overflow-x-auto rounded-full bg-panel-2 p-1 ring-1 ring-line max-sm:flex-auto">
       {options.map((o) => (
         <button
           key={o.v}
           type="button"
           onClick={() => onChange(o.v)}
           aria-pressed={value === o.v}
-          className={`rounded-full px-3 py-1.5 text-[12px] font-semibold whitespace-nowrap transition ${
+          className={`flex-1 rounded-full px-2 py-1.5 text-[12px] font-semibold whitespace-nowrap transition sm:px-3 ${
             value === o.v ? 'bg-panel-3 text-ink ring-1 ring-faint/60' : 'text-muted hover:text-ink'
           }`}
         >
@@ -482,7 +482,7 @@ function Owner({ team, me }: { team: Team | undefined; me: boolean }) {
   return (
     <span className={`flex min-w-0 items-center gap-1.5 ${me ? 'font-semibold text-brand' : ''}`}>
       <TeamAvatar url={team.avatarUrl} name={team.name} size={16} />
-      <span className="break-words">{me ? 'You' : team.name}</span>
+      <span className="min-w-0 break-words">{me ? 'You' : team.name}</span>
     </span>
   )
 }
@@ -494,7 +494,7 @@ function Season({ board, id }: { board: LeagueBoard; id: string }) {
 }
 
 const GRID =
-  'grid items-center gap-x-3 grid-cols-[1.5rem_minmax(0,1fr)_5rem_3.25rem] lg:grid-cols-[2rem_minmax(0,1.5fr)_6.75rem_4.5rem_minmax(0,1fr)_3.5rem_3.5rem_3.5rem_8.5rem]'
+  'grid items-center gap-x-3 grid-cols-[1.75rem_minmax(0,1fr)_3.25rem] lg:grid-cols-[2rem_minmax(0,1.5fr)_6.75rem_4.5rem_minmax(0,1fr)_3.5rem_3.5rem_3.5rem_8.5rem]'
 
 function RankList({
   rows, all, top, win, math, board, players, ownerOf, meRosterId, currentWeek, backOf, onOpen,
@@ -525,7 +525,7 @@ function RankList({
       <div className={`${GRID} border-b border-line px-3 py-2.5 text-[12px] font-semibold whitespace-nowrap text-muted sm:px-4`}>
         <span>#</span>
         <span>Player</span>
-        <span title="The band he's in at his position, in bands the size of the league, and which third of it">Grade</span>
+        <span className="hidden lg:block" title="The band he's in at his position, in bands the size of the league, and which third of it">Grade</span>
         <span className="hidden lg:block" title="Exact rank at his position">Pos rank</span>
         <span className="hidden lg:block">Manager</span>
         <span className="hidden text-right lg:block" title="Projected points per game played">Proj / g</span>
@@ -576,35 +576,35 @@ function RankList({
               <span className="flex min-w-0 items-center gap-2.5">
                 <PlayerAvatar id={r.id} pos={r.pos} size={30} />
                 <span className="min-w-0">
-                  <span className="block break-words text-[13.5px] font-semibold">
-                    {shortName(p, r.id)}
-                    <InjuryTag player={p} />
+                  <span className="flex flex-wrap items-center gap-x-1.5 text-[13.5px] font-semibold">
+                    <span className="min-w-0">
+                      {shortName(p, r.id)}
+                      <InjuryTag player={p} />
+                    </span>
+                    <span className="flex lg:hidden"><GradeChip pos={r.pos} grade={r.grade} shade={r.shade} compact /></span>
                   </span>
-                  <span className="block break-words text-[11px] text-muted">
-                    {p?.team ?? 'FA'}
-                    {opp && <span className="text-faint"> · {opp === 'BYE' ? 'bye' : opp}</span>}
+                  <Dots className="text-[11px] text-muted">
+                    <span>
+                      <span className="lg:hidden"><PosText pos={r.pos} /><span className="tabular">{r.posRank}</span> </span>
+                      {p?.team ?? 'FA'}
+                    </span>
+                    {opp && <span className="text-faint">{opp === 'BYE' ? 'bye' : opp}</span>}
                     {lv && lv.state !== 'pre' && (
                       <span className={lv.state === 'live' ? 'font-semibold text-up' : 'text-faint'}>
-                        {' '}
-                        · {gameLabel(lv.game)} {fmt1(lv.actual)}
+                        {gameLabel(lv.game)}, {fmt1(lv.actual)}
                       </span>
                     )}
                     {(!lv || lv.state === 'pre') && <PracticeNote player={p} />}
                     {back && (
                       <span className={`font-semibold ${back.likely ? 'text-warn' : 'text-down'}`}>
-                        {' '}
-                        · out, {back.likely ? `projected back Wk ${back.week}` : `${pct(back.plays)} to be back by Wk ${back.week}`}
+                        out, {back.likely ? `projected back Wk\u00a0${back.week}` : `${pct(back.plays)} to be back by Wk\u00a0${back.week}`}
                       </span>
                     )}
-                    <span className="lg:hidden">
-                      {' '}
-                      · {team ? (me ? <span className="text-brand">You</span> : team.name) : <span className="text-up">Free agent</span>}
-                    </span>
-                  </span>
+                    <span className="lg:hidden">{team ? (me ? <span className="text-brand">You</span> : team.name) : <span className="text-up">Free agent</span>}</span>
+                  </Dots>
                 </span>
               </span>
-              <span className="lg:hidden"><GradeStack pos={r.pos} grade={r.grade} shade={r.shade} posRank={r.posRank} /></span>
-              <span className="hidden lg:block"><GradeChip pos={r.pos} grade={r.grade} shade={r.shade} /></span>
+              <span className="hidden lg:flex"><GradeChip pos={r.pos} grade={r.grade} shade={r.shade} /></span>
               <span className="tabular hidden text-[13px] font-semibold lg:block">
                 <PosText pos={r.pos} />
                 {r.posRank}
@@ -626,7 +626,7 @@ function RankList({
                 <span className={`tabular w-11 text-right text-[13.5px] font-semibold ${r.value < 0 ? 'text-muted' : ''}`}>
                   {signed(r.value, 1)}
                   <span className="block text-[10.5px] font-normal whitespace-nowrap text-muted lg:hidden">
-                    {win === 'week' ? `${fmt1(r.total)} pts` : `${fmt1(r.ppg)} / g`}
+                    {win === 'week' ? `${fmt1(r.total)} pts` : `${fmt1(r.ppg)}/g`}
                   </span>
                 </span>
               </span>
@@ -665,9 +665,9 @@ function TierBoard({
           const tiers = [...new Set(list.map((r) => r.posTier!))]
           return (
             <section key={m.pos} className="overflow-hidden rounded-2xl bg-panel">
-              <header className="flex items-baseline justify-between border-b border-line px-3.5 py-2.5" style={{ boxShadow: `inset 0 3px 0 ${posColor(m.pos)}` }}>
+              <header className="flex items-baseline justify-between gap-2 border-b border-line px-3.5 py-2.5" style={{ boxShadow: `inset 0 3px 0 ${posColor(m.pos)}` }}>
                 <span className="text-[14px]"><PosText pos={m.pos} /></span>
-                <span className="tabular text-[11px] text-muted">{m.starters} start · repl. {fmt1(m.replacement)}</span>
+                <Dots end className="tabular text-[11px] text-muted">{`${m.starters} start · repl.\u00a0${fmt1(m.replacement)}`}</Dots>
               </header>
               {list.length === 0 && <p className="px-3.5 py-4 text-[12px] text-faint">Nobody here matches.</p>}
               {tiers.map((t) => (

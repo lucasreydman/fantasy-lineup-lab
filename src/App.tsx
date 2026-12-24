@@ -12,7 +12,7 @@ import { SeasonOver } from './components/SeasonOver'
 import { Setup } from './components/Setup'
 import { TradeHistory } from './components/TradeHistory'
 import { WhichTeam } from './components/WhichTeam'
-import { Spinner, TeamAvatar } from './components/ui'
+import { Dots, solid, Spinner, TeamAvatar } from './components/ui'
 import { asReplayed, buildDemo, DEMO_ID } from './lib/demo'
 import { labFromLink, plainError } from './lib/links'
 import { gameLabel, useLive, type LiveWeek } from './lib/live'
@@ -463,11 +463,12 @@ export default function App() {
               <TeamAvatar url={leagueAvatar(loaded.league.avatar)} name={loaded.league.name} size={28} />
               <div className="min-w-0 leading-tight">
                 <h1 className="break-words font-sans text-[13px] font-semibold">{loaded.league.name}</h1>
-                <div className="break-words text-[11px] text-muted">
-                  {chopped && !over ? `${stillIn.length} of ${loaded.teams.length} teams left` : `${loaded.teams.length} teams`} · {scoringLabel(loaded.league.scoring_settings)} ·{' '}
+                <Dots className="text-[11px] text-muted">
+                  {chopped && !over ? `${stillIn.length} of ${loaded.teams.length} teams left` : <span className="max-sm:hidden">{loaded.teams.length} teams</span>}
+                  {scoringLabel(loaded.league.scoring_settings)}
                   {over ? `${loaded.league.season}, finished` : waiting ? `${loaded.league.season}, not started` : loaded.league.replay ? `Week ${loaded.currentWeek} of ${loaded.league.season}, replayed` : `Week ${loaded.currentWeek}`}
                   <LiveNote live={live} />
-                </div>
+                </Dots>
               </div>
               <button
                 type="button"
@@ -644,7 +645,7 @@ export default function App() {
       <footer className={`mx-auto max-w-6xl px-4 ${loaded && loaded.mine !== null ? 'pb-[calc(env(safe-area-inset-bottom)+6.5rem)] sm:pb-10' : 'pb-[calc(env(safe-area-inset-bottom)+2.5rem)]'} text-[11px] leading-relaxed text-faint`}>
         {!over && !standIn && <>Scored with your league's exact settings.</>} Not affiliated with Sleeper.
         {loaded && !install.installed && (
-          <button type="button" onClick={() => setShowInstall(true)} className="mt-3 block text-[12px] font-semibold text-brand sm:hidden">
+          <button type="button" onClick={() => setShowInstall(true)} className="mt-1.5 block py-2.5 text-[12px] font-semibold text-brand sm:hidden">
             Get the app
           </button>
         )}
@@ -667,11 +668,10 @@ function LiveNote({ live }: { live: LiveWeek | null }) {
   if (on.length)
     return (
       <span className="font-semibold text-up" title={`Scores updated ${new Date(live.at).toLocaleTimeString()}`}>
-        {' '}
-        · Live{on.length === 1 ? `: ${on[0].away} ${on[0].awayScore}, ${on[0].home} ${on[0].homeScore} · ${gameLabel(on[0])}` : ` · ${on.length} games`}
+        Live: {on.length === 1 ? [`${on[0].away} ${on[0].awayScore},`, `${on[0].home} ${on[0].homeScore},`, gameLabel(on[0])].map(solid).join(' ') : solid(`${on.length} games`)}
       </span>
     )
-  if (games.length && live.finals === games.length) return <span> · all games final</span>
+  if (games.length && live.finals === games.length) return <span>all games final</span>
   return null
 }
 
