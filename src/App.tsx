@@ -471,7 +471,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={leave}
-                className="ml-1 shrink-0 rounded-full bg-panel-3 px-3 py-1.5 text-[12px] font-medium text-muted hover:text-ink"
+                className="ml-1 shrink-0 rounded-full bg-panel-3 px-3 py-2.5 text-[12px] font-medium text-muted hover:text-ink"
               >
                 Switch
               </button>
@@ -509,7 +509,7 @@ export default function App() {
                   type="button"
                   onClick={() => show(v.id)}
                   aria-current={view === v.id ? 'page' : undefined}
-                  className={`flex-1 rounded-full px-1 py-2 text-[12px] font-semibold whitespace-nowrap sm:px-4 sm:text-[13px] transition sm:flex-none ${
+                  className={`flex-1 rounded-full px-1 py-[11px] text-[12px] sm:py-2 font-semibold whitespace-nowrap sm:px-4 sm:text-[13px] transition sm:flex-none ${
                     view === v.id ? 'bg-teal text-bg' : 'text-muted hover:text-ink'
                   }`}
                 >
@@ -655,7 +655,7 @@ export default function App() {
         )}
       </main>
 
-      <footer className="safe-bottom mx-auto max-w-6xl px-4 pb-10 text-[11px] leading-relaxed text-faint">
+      <footer className="mx-auto max-w-6xl px-4 pb-[calc(env(safe-area-inset-bottom)+2.5rem)] text-[11px] leading-relaxed text-faint">
         {!over && !standIn && <>Scored with your league's exact settings.</>} Not affiliated with Sleeper.
         {loaded && !install.installed && (
           <button type="button" onClick={() => setShowInstall(true)} className="mt-3 block text-[12px] font-semibold text-teal sm:hidden">

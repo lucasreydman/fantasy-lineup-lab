@@ -126,6 +126,14 @@ select optgroup {
 .safe-top {
   padding-top: env(safe-area-inset-top);
 }
+/* iOS zooms the page into any field under 16px. */
+@media (pointer: coarse) {
+  input,
+  select {
+    font-size: 16px;
+  }
+}
+
 .safe-bottom {
   padding-bottom: env(safe-area-inset-bottom);
 }

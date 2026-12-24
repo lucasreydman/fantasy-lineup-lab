@@ -290,7 +290,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
   if (error)
     return (
       <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-line">
-        <p className="text-[13px] text-down">Couldn't load the trade history: {error}</p>
+        <p className="text-[13px] text-down">Couldn't load the trade history. Check your connection and try again.</p>
         <button
           type="button"
           onClick={() => {

@@ -180,7 +180,7 @@ export function PlayerRow({
         <PlayerAvatar id={id} pos={pos} />
       </span>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
+        <div className={`flex items-center gap-2 ${tag ? 'flex-wrap gap-y-0.5' : ''}`}>
           <span
             role="button"
             tabIndex={0}

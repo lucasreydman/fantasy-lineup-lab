@@ -9,7 +9,7 @@ import { TeamAvatar } from './ui'
  */
 export function DropDock({ me, partner }: { me: Team; partner: Team }) {
   return (
-    <div className="drop-dock safe-bottom fixed inset-x-0 bottom-0 z-40 gap-2 border-t border-line bg-bg/95 px-3 pt-3 pb-3 backdrop-blur">
+    <div className="drop-dock fixed inset-x-0 bottom-0 z-40 gap-2 border-t border-line bg-bg/95 px-3 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] backdrop-blur">
       <Zone side="me" team={me} label="You" />
       <Zone side="partner" team={partner} label="Trade partner" />
     </div>

@@ -172,7 +172,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
           {!seasonOver && <p className="mt-0.5 text-[12.5px] text-muted">
             Live from Sleeper{updated && ` · updated ${new Date(updated).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`}
             {live.error ? <span className="text-down"> · couldn't refresh</span> : anyLive && active && ' · refreshes every minute while games are on'}
-            <button type="button" onClick={live.refresh} className="ml-2 font-semibold text-teal hover:underline">
+            <button type="button" onClick={live.refresh} className="relative ml-2 font-semibold text-teal after:absolute after:-inset-3 after:content-[''] hover:underline">
               Refresh
             </button>
           </p>}
@@ -212,7 +212,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
       ) : (
         <>
           {/* Padding inside the scroller, so the rings on the cards aren't clipped by it. */}
-          <div className="-mx-1 flex snap-x gap-2 overflow-x-auto px-1 py-1" role="tablist" aria-label="Games this week">
+          <div className="-mx-1 flex snap-x scroll-px-1 gap-2 overflow-x-auto px-1 py-1" role="tablist" aria-label="Games this week">
             {pairings.map((p) => {
               const on = !!selected && pairKey(p) === pairKey(selected)
               const mine = p.includes(meRosterId)
@@ -257,9 +257,9 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                   {labelOf(selected!)}
                   {labelOf(selected!) !== `Week ${currentWeek}` && ` · Week ${currentWeek}`}
                 </div>
-                <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 px-4 py-4">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-3 px-4 py-4">
                   <Score side={sides[0]} me={sides[0].team.rosterId === meRosterId} seed={seeds?.get(sides[0].team.rosterId) ?? null} played={seasonOver} />
-                  <span className="text-[12px] font-semibold text-faint">vs</span>
+                  <span className="self-center text-[12px] font-semibold text-faint">vs</span>
                   <Score side={sides[1]} me={sides[1].team.rosterId === meRosterId} seed={seeds?.get(sides[1].team.rosterId) ?? null} played={seasonOver} right />
                 </div>
                 {!seasonOver && <div className="px-4 pb-4">

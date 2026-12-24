@@ -610,9 +610,9 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <label className="relative flex min-w-0 cursor-pointer items-center gap-3 rounded-2xl bg-panel px-4 py-3 ring-1 ring-line transition hover:ring-faint">
+        <label className="relative flex min-w-0 cursor-pointer items-center gap-3 rounded-2xl bg-panel px-4 py-3 max-sm:w-full ring-1 ring-line transition hover:ring-faint">
           <TeamAvatar url={team.avatarUrl} name={team.name} size={44} />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <h2 className="break-words text-[18px] font-bold tracking-tight">{team.name}</h2>
               {isMe && <span className="shrink-0 rounded bg-teal/20 px-1.5 text-[10px] font-bold text-teal">YOU</span>}
@@ -1077,8 +1077,8 @@ function CutRisk({
   if (returning && all.some((x) => x.id === returning))
     return (
       <span className="mt-0.5 block text-[11.5px] leading-relaxed text-warn">
-        Careful: {shortName(who, drop)} is his {who?.team} backup. If {shortName(players.get(returning), returning)} isn't cleared,{' '}
-        {shortName(who, drop)} gets the work, so hold the cut until he is.
+        Careful: <Who id={drop} players={players} tone="text-warn" /> is his {who?.team} backup. If <Who id={returning} players={players} tone="text-warn" /> isn't cleared,{' '}
+        <Who id={drop} players={players} tone="text-warn" /> gets the work, so hold the cut until he is.
       </span>
     )
   const ahead = all.filter((x) => x.id !== returning)
@@ -1093,7 +1093,7 @@ function CutRisk({
           {x.bodyPart ? `, ${x.bodyPart.toLowerCase()}` : ''})
         </span>
       ))}{' '}
-      {ahead.length === 1 ? 'is' : 'are'} ahead of him in {who?.team}. {late && "You won't know before this locks. "}If {ahead.length === 1 ? 'he sits' : 'they sit'}, {shortName(who, drop)}{' '}
+      {ahead.length === 1 ? 'is' : 'are'} ahead of him in {who?.team}. {late && "You won't know before this locks. "}If {ahead.length === 1 ? 'he sits' : 'they sit'}, <Who id={drop} players={players} tone="text-warn" />{' '}
       gets the work{!late && ", so hold the cut until that's known"}.
     </span>
   )
@@ -1164,7 +1164,7 @@ function IrRow({ id, players, onOpen, children }: { id: string; players: Map<str
 
 /** ‹ Week N › : step through the season; the label goes back to this week. */
 export function WeekNav({ week, now, first, last, onWeek }: { week: number; now: number; first: number; last: number; onWeek: (w: number) => void }) {
-  const arrow = 'grid size-6 place-items-center rounded-full text-[14px] text-muted ring-1 ring-line transition hover:bg-panel-2 hover:text-ink disabled:opacity-30 disabled:hover:bg-transparent'
+  const arrow = 'relative grid size-6 after:absolute after:-inset-2 after:content-[""] place-items-center rounded-full text-[14px] text-muted ring-1 ring-line transition hover:bg-panel-2 hover:text-ink disabled:opacity-30 disabled:hover:bg-transparent'
   return (
     <span className="inline-flex items-center gap-1.5 align-middle">
       <button type="button" aria-label="Previous week" disabled={week <= first} onClick={() => onWeek(week - 1)} className={arrow}>
@@ -1208,5 +1208,10 @@ function LinkButton({ onClick, children }: { onClick: () => void; children: Reac
 }
 
 function Names({ ids, players }: { ids: string[]; players: Map<string, Player> }) {
-  return <span className="font-semibold">{ids.map((id) => shortName(players.get(id), id)).join(', ')}</span>
+  return ids.map((id, i) => (
+    <span key={id}>
+      {i > 0 && ', '}
+      <Who id={id} players={players} />
+    </span>
+  ))
 }
