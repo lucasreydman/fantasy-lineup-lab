@@ -236,6 +236,7 @@ export function TradeHistory({ league, teams, players, currentWeek, seasonStart,
       (loaded) => {
         if (!live) return
         gradedOnce.current = true
+        setError(null)
         setData(loaded)
       },
       // A re-grade that fails leaves the trades on screen alone.
