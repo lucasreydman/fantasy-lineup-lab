@@ -3,16 +3,80 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 /** Sleeper, faked: `reply` decides what each URL answers. A fresh copy of the module per test, so nothing is remembered between them. */
 let asked: string[] = []
 let reply: (url: string) => unknown = () => []
+const down = (status: number) => new Response('{}', { status })
 
 beforeEach(() => {
   asked = []
   vi.resetModules()
   vi.stubGlobal('fetch', async (url: string) => {
     asked.push(url)
-    return new Response(JSON.stringify(reply(url)))
+    const r = reply(url)
+    return r instanceof Response ? r : new Response(JSON.stringify(r))
   })
 })
 afterEach(() => vi.unstubAllGlobals())
+
+describe('when Sleeper is down', () => {
+  const HOUR = 3_600_000
+  /** The device's trimmed player list, saved this long ago. */
+  const saved = (age: number) => {
+    const store = new Map([['sleeper:players:v3', JSON.stringify({ t: Date.now() - age, v: [['old', 'Old', 'Copy', 'WR', 'WR', 'BUF']] })]])
+    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) })
+  }
+  const FRESH = { new: { first_name: 'New', last_name: 'Copy', position: 'WR', fantasy_positions: ['WR'], team: 'KC' } }
+
+  it('opens on an expired player list only when a new one cannot be had', async () => {
+    const { getPlayers } = await import('./sleeper')
+    saved(30 * HOUR)
+    reply = () => down(503)
+    expect([...(await getPlayers()).keys()]).toEqual(['old'])
+    reply = () => FRESH
+    expect([...(await getPlayers()).keys()]).toEqual(['new'])
+    // The new list was kept: no third download.
+    await getPlayers()
+    expect(asked).toHaveLength(2)
+  })
+
+  it('says so when there is no player list at all', async () => {
+    const { getPlayers } = await import('./sleeper')
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined })
+    reply = () => down(503)
+    await expect(getPlayers()).rejects.toThrow('503')
+  })
+
+  describe('for projections', () => {
+    beforeEach(() => void vi.useFakeTimers())
+    afterEach(() => void vi.useRealTimers())
+    const ids = Array.from({ length: 60 }, (_, i) => `p${i}`)
+    const line = { 16: { stats: { rec: 5 }, opponent: 'BUF' } }
+
+    it('leaves a player it could not load out, and asks again next time', async () => {
+      const { getProjectionsFor } = await import('./sleeper')
+      reply = (url) => (url.includes('/p7?') ? down(429) : line)
+      const first = getProjectionsFor(ids, '2026')
+      await vi.runAllTimersAsync()
+      expect((await first).size).toBe(59)
+      expect((await first).has('p7')).toBe(false)
+      reply = () => line
+      expect((await getProjectionsFor(['p7'], '2026')).get('p7')?.[16]?.stats).toEqual({ rec: 5 })
+    })
+
+    it('gives up on the rest once it is plainly an outage', async () => {
+      const { getProjectionsFor } = await import('./sleeper')
+      reply = () => down(429)
+      const got = getProjectionsFor(ids, '2026')
+      await vi.runAllTimersAsync()
+      expect((await got).size).toBe(0)
+      expect(new Set(asked).size).toBeLessThan(15)
+    })
+
+    it('does not take an outage for an empty waiver wire', async () => {
+      const { freeAgentShortlist } = await import('./waivers')
+      reply = () => down(429)
+      await expect(freeAgentShortlist('2026', 16, new Set(), new Map(), ['WR'], {})).rejects.toThrow('429')
+    })
+  })
+})
 
 describe('defenders', () => {
   const row = (player_id: string, stats: Record<string, number>) => ({ player_id, stats, opponent: 'BUF', team: 'NYJ' })

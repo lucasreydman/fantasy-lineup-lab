@@ -16,9 +16,12 @@ const API = 'https://api.sleeper.app/v1'
 const PROJ_API = 'https://api.sleeper.com/projections/nfl'
 const FANTASY_POS = new Set(['QB', 'RB', 'WR', 'TE', 'K', 'DEF', 'DL', 'DE', 'DT', 'LB', 'DB', 'CB', 'S'])
 
+/** A hung request should fail, so it can be retried or said, not spin forever. */
+const TIMEOUT = 20_000
+
 /** `fresh` skips the browser's own copy: for the feeds that move during a game. */
-async function get<T>(url: string, fresh = false): Promise<T> {
-  const res = await fetch(url, fresh ? { cache: 'no-store' } : undefined)
+async function get<T>(url: string, fresh = false, timeout = TIMEOUT): Promise<T> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeout), ...(fresh ? { cache: 'no-store' } : {}) })
   if (!res.ok) throw new Error(`Sleeper request failed (${res.status})`)
   return res.json() as Promise<T>
 }
@@ -72,38 +75,54 @@ type PlayerRow = [
   practiceNote: string | null, newsUpdated: number | null,
 ]
 
-/** The full player DB is ~15MB; keep a trimmed copy for a day, as Sleeper asks. */
+async function downloadPlayers(timeout: number): Promise<PlayerRow[]> {
+  const all = await get<Record<string, Record<string, unknown>>>(`${API}/players/nfl`, false, timeout)
+  const rows: PlayerRow[] = []
+  for (const [id, p] of Object.entries(all)) {
+    const positions = ((p.fantasy_positions as string[] | null) ?? [p.position as string]).filter(
+      (x) => FANTASY_POS.has(x),
+    )
+    if (!positions.length) continue
+    rows.push([
+      id,
+      (p.first_name as string) ?? '',
+      (p.last_name as string) ?? '',
+      (p.position as string) ?? positions[0],
+      positions.join(','),
+      (p.team as string | null) ?? null,
+      (p.injury_status as string | null) ?? null,
+      (p.status as string | null) ?? null,
+      (p.practice_participation as string | null) ?? null,
+      (p.espn_id as number | null) ?? null,
+      (p.search_rank as number | null) ?? null,
+      (p.injury_body_part as string | null) ?? null,
+      (p.injury_notes as string | null) ?? null,
+      (p.injury_start_date as string | null) ?? null,
+      (p.practice_description as string | null) ?? null,
+      (p.news_updated as number | null) ?? null,
+    ])
+  }
+  return rows
+}
+
+/**
+ * The full player DB is ~15MB; keep a trimmed copy for a day, as Sleeper asks. Past that a new
+ * one is fetched, and if it can't be had the old copy still opens the app: who's hurt this week
+ * is laid over it from the live feeds either way.
+ */
 export async function getPlayers(): Promise<Map<string, Player>> {
   const key = 'sleeper:players:v3'
   let rows = cacheRead<PlayerRow[]>(key, 24 * 3600 * 1000)
   if (!rows) {
-    const all = await get<Record<string, Record<string, unknown>>>(`${API}/players/nfl`)
-    rows = []
-    for (const [id, p] of Object.entries(all)) {
-      const positions = ((p.fantasy_positions as string[] | null) ?? [p.position as string]).filter(
-        (x) => FANTASY_POS.has(x),
-      )
-      if (!positions.length) continue
-      rows.push([
-        id,
-        (p.first_name as string) ?? '',
-        (p.last_name as string) ?? '',
-        (p.position as string) ?? positions[0],
-        positions.join(','),
-        (p.team as string | null) ?? null,
-        (p.injury_status as string | null) ?? null,
-        (p.status as string | null) ?? null,
-        (p.practice_participation as string | null) ?? null,
-        (p.espn_id as number | null) ?? null,
-        (p.search_rank as number | null) ?? null,
-        (p.injury_body_part as string | null) ?? null,
-        (p.injury_notes as string | null) ?? null,
-        (p.injury_start_date as string | null) ?? null,
-        (p.practice_description as string | null) ?? null,
-        (p.news_updated as number | null) ?? null,
-      ])
+    const old = cacheRead<PlayerRow[]>(key, Infinity)
+    try {
+      // A big download on a phone: with nothing to fall back on, give it time.
+      rows = await downloadPlayers(old ? TIMEOUT : 60_000)
+      cacheWrite(key, rows)
+    } catch (e) {
+      if (!old) throw e
+      rows = old
     }
-    cacheWrite(key, rows)
   }
   return new Map(
     rows.map(
@@ -163,19 +182,22 @@ export function getPlayerProjections(id: string, season: string): Promise<Player
   return p
 }
 
-/** Fetch projections for many players with bounded concurrency. */
+/** Fetch projections for many players with bounded concurrency. One that can't be had is missing from the result, never 0. */
 export async function getProjectionsFor(
   ids: string[],
   season: string,
 ): Promise<Map<string, PlayerProjections>> {
   const out = new Map<string, PlayerProjections>()
   const queue = [...new Set(ids)]
+  let failed = 0
   const worker = async () => {
-    for (let id = queue.shift(); id; id = queue.shift()) {
+    // Six players refused, four tries each, is an outage: say so now, not after a minute of asking for the rest.
+    for (let id = queue.shift(); id && failed < 6; id = queue.shift()) {
       try {
         out.set(id, await getPlayerProjections(id, season))
       } catch {
         // Left out of the result on purpose, so the next load asks for it again.
+        failed++
       }
     }
   }

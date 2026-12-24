@@ -110,6 +110,7 @@ export function useLeagueBoard(
       (p) => {
         if (!on) return
         loaded.current = true
+        setError(null)
         setProjections(p)
       },
       // A background refresh that fails leaves the copy on screen alone.
@@ -133,7 +134,7 @@ export function useLeagueBoard(
   )
   const liveNow = live && live.week === from && live.season === league.season ? live : null
   // How long anyone hurt has been out (games, not weeks: byes don't count).
-  const absences = useAbsences(league.season, from)
+  const absences = useAbsences(league.season, from, refresh)
   const scorer = useMemo(
     () => (base ? availabilityOn(withLive(base, liveNow, players, league.scoring_settings), players, from, absences, liveNow) : null),
     [base, liveNow, players, league.scoring_settings, from, absences],
@@ -214,18 +215,23 @@ export function availabilityOn(
   })
 }
 
-/** How long anyone hurt has been out, for the weeks before `week` (null until loaded). */
-export function useAbsences(season: string, week: number): Absences | null {
-  const [out, setOut] = useState<Absences | null>(null)
+/**
+ * How long anyone hurt has been out, for the weeks before `week`. Null until loaded, and when it
+ * can't be: not knowing isn't the same as nobody having played. A new `refresh` tries again.
+ */
+export function useAbsences(season: string, week: number, refresh = 0): Absences | null {
+  const [out, setOut] = useState<{ season: string; week: number; absences: Absences } | null>(null)
+  const have = out?.season === season && out.week === week
   useEffect(() => {
+    if (have) return
     let on = true
     getAbsences(season, week).then(
-      (a) => on && setOut(a),
-      () => on && setOut({ last: new Map(), teamWeeks: new Map() }),
+      (absences) => on && setOut({ season, week, absences }),
+      () => undefined,
     )
     return () => {
       on = false
     }
-  }, [season, week])
-  return out
+  }, [season, week, refresh, have])
+  return have ? out.absences : null
 }

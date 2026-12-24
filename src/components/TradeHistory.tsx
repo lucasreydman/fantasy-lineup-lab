@@ -153,6 +153,8 @@ export function TradeHistory({ league, teams, players, currentWeek, seasonStart,
         // Exact kickoffs for every week so far; without them the Sunday-kickoff rule stands in.
         getKickoffs(league.season, range(1, Math.min(currentWeek, endWeek))).catch(() => null),
       ])
+      // The player-by-player feed has gaps when Sleeper is refusing calls; the weekly one has the same numbers.
+      if (ids.some((id) => !projections.has(id) && !field.has(id))) throw new Error('some projections are missing')
       const scoring = league.scoring_settings
       const posOf = (id: string) => players.get(id)?.pos ?? '?'
       // Replacement level from how the whole player pool projects across the whole season:
@@ -175,7 +177,7 @@ export function TradeHistory({ league, teams, players, currentWeek, seasonStart,
         currentWeek,
         endWeek,
         projected: (id, w) => {
-          const wk = projections.get(id)?.[w]
+          const wk = (projections.get(id) ?? field.get(id))?.[w]
           if (wk) return scoreStats(wk.stats, scoring)
           // No line that week: a bye if his team was off (or the weekly feed doesn't know him), otherwise he was out.
           const row = field.get(id)

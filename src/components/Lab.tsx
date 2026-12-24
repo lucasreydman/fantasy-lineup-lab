@@ -59,7 +59,6 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
   const [viewWeek, setViewWeek] = useState(initial.horizon.start)
   const [moves, setMoves] = useState<Record<number, Moves>>({})
   const [fetched, setProjections] = useState<Map<string, PlayerProjections>>(new Map())
-  const [loading, setLoading] = useState(true)
   const blend = useBlend(mode, players, refresh)
   const [freeAgents, setFreeAgents] = useState<string[] | null>(null)
 
@@ -78,33 +77,41 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
     onStateChange({ me: me.rosterId, partner: partner.rosterId, send, receive, horizon })
   }, [me.rosterId, partner.rosterId, send, receive, horizon, onStateChange])
 
-  const fetchProjections = (ids: string[]) => {
-    const missing = ids.filter((id) => !fetched.has(id))
-    if (!missing.length) return Promise.resolve()
-    return getProjectionsFor(missing, league.season).then((got) => setProjections((prev) => new Map([...prev, ...got])))
+  /** Resolves to the ones that are loaded now. */
+  const fetchProjections = async (ids: string[]) => {
+    const need = ids.filter((id) => !fetched.has(id))
+    if (!need.length) return ids
+    const got = await getProjectionsFor(need, league.season)
+    setProjections((prev) => new Map([...prev, ...got]))
+    return ids.filter((id) => fetched.has(id) || got.has(id))
   }
 
+  // Both rosters' projections, or no lineups at all: a player who couldn't be loaded would
+  // count as 0 and move every number on the page.
+  const [attempt, setAttempt] = useState(0)
+  const wanted = useMemo(() => ({ ids: [...allPlayers(me), ...allPlayers(partner)], attempt }), [me, partner, attempt])
+  const [tried, setTried] = useState<typeof wanted | null>(null)
+  const missing = wanted.ids.filter((id) => !fetched.has(id)).length
   useEffect(() => {
     let live = true
-    setLoading(true)
-    fetchProjections([...allPlayers(me), ...allPlayers(partner)]).then(() => live && setLoading(false))
+    fetchProjections(wanted.ids).then(() => live && setTried(wanted))
     return () => {
       live = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [me, partner, league.season])
+  }, [wanted, league.season])
 
-  const known = useRef(fetched)
+  const known = useRef<string[]>([])
   useEffect(() => {
-    known.current = fetched
-  }, [fetched])
+    known.current = [...new Set([...fetched.keys(), ...wanted.ids])]
+  }, [fetched, wanted])
   // The slow beat: projections for later weeks move with the news, so fetch everyone on screen again.
   useEffect(() => {
     if (!refresh) return
     let on = true
     // A free agent scan that came back empty (the request failed) is tried again.
     setFreeAgents((cur) => (cur?.length ? cur : null))
-    getProjectionsFor([...known.current.keys()], league.season).then((got) => on && setProjections((cur) => new Map([...cur, ...got])))
+    getProjectionsFor(known.current, league.season).then((got) => on && setProjections((cur) => new Map([...cur, ...got])))
     return () => {
       on = false
     }
@@ -139,7 +146,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
     () => makeScorer(projections, league.scoring_settings, mode === 'lab' && blend.ctx ? { ctx: blend.ctx, players } : null),
     [projections, league.scoring_settings, mode, blend.ctx, players],
   )
-  const absences = useAbsences(league.season, currentWeek)
+  const absences = useAbsences(league.season, currentWeek, refresh)
   const scorer = useMemo(
     () => availabilityOn(withLive(base, liveNow, players, league.scoring_settings), players, currentWeek, absences, liveNow),
     [base, liveNow, players, league.scoring_settings, currentWeek, absences],
@@ -204,22 +211,30 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
   }, [partner, receive, send, moves, view, decide, freeAgents, meEval, isIrEligible])
 
   // The waiver wire is only scanned once a roster actually has room.
-  const needWire = meEval.scanning || partnerEval.scanning
+  const needWire = missing === 0 && (meEval.scanning || partnerEval.scanning)
+  const [wireTry, setWireTry] = useState(0)
   useEffect(() => {
     if (!needWire || freeAgents) return
     let live = true
+    let timer = 0
     const rostered = new Set(teams.flatMap(allPlayers))
     freeAgentShortlist(league.season, currentWeek, rostered, players, view.slots, league.scoring_settings, 8)
       .then(async (ids) => {
-        await fetchProjections(ids)
-        if (live) setFreeAgents(ids)
+        const loaded = await fetchProjections(ids)
+        // Some didn't load: one more go at all of them, then make do with the rest.
+        if (loaded.length < ids.length && (!loaded.length || !wireTry)) throw new Error('waiver projections missing')
+        if (live) setFreeAgents(loaded)
       })
-      .catch(() => live && setFreeAgents([]))
+      // Still scanning, as the panel says, until the wire can be read.
+      .catch(() => {
+        if (live) timer = window.setTimeout(() => setWireTry((n) => n + 1), 15_000)
+      })
     return () => {
       live = false
+      window.clearTimeout(timer)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [needWire, freeAgents, teams, league.season, players])
+  }, [needWire, freeAgents, teams, league.season, players, wireTry])
 
   const horizonPoints = (id: string) => view.weeks.reduce((s, w) => s + scorer.points(id, w), 0)
 
@@ -377,7 +392,20 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
         <ProjectionToggle mode={mode} onChange={onMode} blend={blend} />
       </div>
 
-      {loading && fetched.size === 0 ? (
+      {missing > 0 && tried === wanted ? (
+        <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-line">
+          <p className="text-[13px] text-down">
+            Couldn't load every player's projection, so there are no lineups to show.
+          </p>
+          <button
+            type="button"
+            onClick={() => setAttempt((a) => a + 1)}
+            className="mt-3 rounded-full bg-panel-3 px-4 py-2 text-[13px] font-semibold hover:bg-line"
+          >
+            Try again
+          </button>
+        </div>
+      ) : missing > 0 ? (
         <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-line">
           <Spinner label="Loading projections…" />
         </div>
@@ -394,7 +422,6 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
           <div className="flex items-center justify-between pt-2">
             <h2 className="text-[13px] font-semibold uppercase tracking-wider text-muted">
               Lineups after trade · Week {viewWeek}
-              {loading && <span className="ml-3 normal-case tracking-normal text-faint">updating…</span>}
             </h2>
             {view.weeks.length > 1 && (
               <div className="flex items-center gap-1">
