@@ -140,7 +140,6 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
     let live = true
     ;(async (): Promise<Loaded> => {
       const none = { trades: [], reversed: 0, faab: { rate: 0, claims: 0, spent: 0, estimated: false } }
-      if (!/^\d+$/.test(league.league_id)) return none // the demo league has no history
       const [all, moves, claims, drops] = await Promise.all([
         getTrades(league.league_id),
         getCommissionerMoves(league.league_id),

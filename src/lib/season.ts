@@ -66,3 +66,15 @@ export function finalWeek(league: Pick<League, 'settings'>): number {
   const { end } = playoffWeeks(settings)
   return Number(settings.playoff_week_start) > 0 ? end : Number(settings.last_scored_leg) || end
 }
+
+/** Everyone plays everyone in turn: the demo's schedule, and a stand-in when Sleeper has no pairings. */
+export function roundRobin(ids: number[], round: number): [number, number][] {
+  const list = ids.length % 2 ? [...ids, -1] : [...ids]
+  const n = list.length
+  const rest = list.slice(1)
+  const turn = round % (n - 1)
+  const rotated = [list[0], ...rest.slice(turn), ...rest.slice(0, turn)]
+  const out: [number, number][] = []
+  for (let i = 0; i < n / 2; i++) if (rotated[i] !== -1 && rotated[n - 1 - i] !== -1) out.push([rotated[i], rotated[n - 1 - i]])
+  return out
+}

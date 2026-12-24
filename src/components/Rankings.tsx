@@ -11,7 +11,7 @@ import {
 } from '../lib/power'
 import type { PowerJob } from '../lib/power.worker'
 import { makeScorer, weekLock, withLive } from '../lib/scoring'
-import { isChopped, playoffWeeks } from '../lib/season'
+import { isChopped, playoffWeeks, roundRobin } from '../lib/season'
 import { getAbsences, missedOf } from '../lib/useProjections'
 import { getBrackets, getMatchupRows, getPairings, getWeekProjections, startsDefenders } from '../lib/sleeper'
 import type { BracketMatch, League, Player, Team } from '../lib/types'
@@ -80,18 +80,6 @@ interface Loaded {
 const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
 const pct = (x: number) => (x >= 0.995 ? '>99%' : x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`
-
-/** Leagues Sleeper has no pairings for (the demo): everyone plays everyone in turn. */
-function roundRobin(ids: number[], round: number): [number, number][] {
-  const list = ids.length % 2 ? [...ids, -1] : [...ids]
-  const n = list.length
-  const rest = list.slice(1)
-  const turn = round % (n - 1)
-  const rotated = [list[0], ...rest.slice(turn), ...rest.slice(0, turn)]
-  const out: [number, number][] = []
-  for (let i = 0; i < n / 2; i++) if (rotated[i] !== -1 && rotated[n - 1 - i] !== -1) out.push([rotated[i], rotated[n - 1 - i]])
-  return out
-}
 
 const TIER_COLOR: Record<TeamPower['tier'], string> = {
   Favorite: 'var(--color-up)',

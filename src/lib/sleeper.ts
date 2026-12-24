@@ -1,3 +1,4 @@
+import { DEMO_ID, demoReply } from './demo'
 import type {
   BracketMatch,
   League,
@@ -44,6 +45,10 @@ function cacheWrite(key: string, v: unknown) {
     // Quota or privacy mode: just refetch next time.
   }
 }
+
+/** A league's own data. The demo league's is made up on the device. */
+const ofLeague = <T>(id: string, path: string, fresh = false) =>
+  id === DEMO_ID ? (demoReply(path) as Promise<T>) : get<T>(`${API}/league/${id}/${path}`, fresh)
 
 export const getState = () => get<NflState>(`${API}/state/nfl`)
 
@@ -220,6 +225,7 @@ export interface StatRow {
   team?: string | null
   /** A live copy of the player's injury report rides along with every projection row. */
   player?: {
+    position?: string
     team?: string | null
     injury_status?: string | null
     injury_body_part?: string | null
@@ -395,7 +401,7 @@ export async function getTeamWeeks(season: string, weeks: number[]): Promise<Map
 
 /** Every roster's line in a week's matchups: who it plays (`matchup_id`), its lineup and its points so far. Never the browser's own copy, which can be minutes old. */
 export const getMatchupRows = (leagueId: string, week: number) =>
-  get<MatchupRow[] | null>(`${API}/league/${leagueId}/matchups/${week}`, true).then((rows) => rows ?? [])
+  ofLeague<MatchupRow[] | null>(leagueId, `matchups/${week}`, true).then((rows) => rows ?? [])
 
 /** Pair up a week's matchup rows by `matchup_id`. During the playoffs a team on a bye, or out, has none. */
 export function pairRows(rows: { roster_id: number; matchup_id: number | null }[]): [number, number][] {
@@ -429,8 +435,8 @@ export function getBrackets(leagueId: string): Promise<{ winners: BracketMatch[]
   const hit = bracketCache.get(leagueId)
   if (hit && Date.now() - hit.at < 5 * 60_000) return hit.p
   const p = Promise.all([
-    get<BracketMatch[] | null>(`${API}/league/${leagueId}/winners_bracket`),
-    get<BracketMatch[] | null>(`${API}/league/${leagueId}/losers_bracket`),
+    ofLeague<BracketMatch[] | null>(leagueId, 'winners_bracket'),
+    ofLeague<BracketMatch[] | null>(leagueId, 'losers_bracket'),
   ])
     .then(([winners, losers]) => ({ winners: winners ?? [], losers: losers ?? [] }))
     .catch((e) => {
@@ -449,7 +455,7 @@ function getTransactions(leagueId: string): Promise<RawTrade[]> {
   let p = hit && Date.now() - hit.at < 5 * 60_000 ? hit.p : undefined
   if (!p) {
     p = Promise.all(
-      Array.from({ length: 18 }, (_, i) => get<RawTrade[] | null>(`${API}/league/${leagueId}/transactions/${i + 1}`)),
+      Array.from({ length: 18 }, (_, i) => ofLeague<RawTrade[] | null>(leagueId, `transactions/${i + 1}`)),
     )
       .then((rounds) => {
         const seen = new Set<string>()
@@ -484,7 +490,7 @@ export const getWaiverClaims = (leagueId: string) =>
 /** Who was on each roster in each of these (played) weeks: week -> roster id -> player ids. */
 export async function getRosterWeeks(leagueId: string, weeks: number[]): Promise<Map<number, Map<number, Set<string>>>> {
   const all = await Promise.all(
-    weeks.map((w) => get<{ roster_id: number; players: string[] | null }[] | null>(`${API}/league/${leagueId}/matchups/${w}`)),
+    weeks.map((w) => ofLeague<{ roster_id: number; players: string[] | null }[] | null>(leagueId, `matchups/${w}`)),
   )
   return new Map(weeks.map((w, i) => [w, new Map((all[i] ?? []).map((r) => [r.roster_id, new Set(r.players ?? [])]))]))
 }

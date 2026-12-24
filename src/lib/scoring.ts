@@ -101,7 +101,7 @@ export function makeScorer(
  * were set in. None in best ball, where the best lineup is picked after the fact.
  */
 export function weekLock(scorer: Scorer, team: Team, bestBall = false): WeekLock | null {
-  // No lineup on file (the demo league): there's nothing to lock anyone into.
+  // No lineup on file (Sleeper has none until one is set): there's nothing to lock anyone into.
   if (scorer.liveWeek === null || bestBall || !team.starters?.some((id) => id && id !== '0')) return null
   return { week: scorer.liveWeek, set: team.starters ?? [], started: (id) => (scorer.live(id)?.state ?? 'pre') !== 'pre' }
 }
