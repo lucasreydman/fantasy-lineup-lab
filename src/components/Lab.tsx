@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { irEligible, rosterLimit, starterSlots } from '../lib/lineup'
+import { tradesClosed } from '../lib/labWords'
 import type { LiveWeek } from '../lib/live'
 import { makeScorer, weekLock, withLive, type ProjectionMode } from '../lib/scoring'
 import { LAST_NFL_WEEK, playoffWeeks } from '../lib/season'
@@ -317,6 +318,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
   }
 
   const hasTrade = send.length + receive.length > 0
+  const closed = tradesClosed(league, currentWeek)
   const weekIdx = view.weeks.indexOf(viewWeek)
 
   const panelFor = (team: Team, side: 'me' | 'partner') => ({
@@ -339,6 +341,11 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
 
   return (
     <div className="space-y-4">
+      {closed && (
+        <p className="rounded-xl bg-warn/8 px-4 py-2.5 text-[12.5px] text-muted ring-1 ring-warn/35">
+          <span className="font-semibold text-warn">{closed}</span> Anything you build here is only a what-if.
+        </p>
+      )}
       <div className="grid gap-3 md:grid-cols-[1fr_auto_1fr] md:items-center">
         <TeamSelect
           label="Your team"
