@@ -30,6 +30,43 @@ export interface LiveMatchups {
   refresh: () => void
 }
 
+/** The playoff round's weeks when it runs two weeks, else just this one. */
+export const roundWeeksOf = (settings: League['settings'], week: number) => {
+  const round = roundOfWeek(settings, week)
+  return round > 0 ? (playoffRounds(settings)[round - 1] ?? [week]) : [week]
+}
+
+/** Points by roster over a round's earlier week(s). */
+export function pointsSoFar(weeks: MatchupRow[][]): Map<number, number> {
+  const sum = new Map<number, number>()
+  for (const wk of weeks) for (const row of wk) sum.set(row.roster_id, (sum.get(row.roster_id) ?? 0) + (row.points ?? 0))
+  return sum
+}
+
+/** What in-game news leaves of the projection for the focus teams' starters, for those it takes from (see `factorOf`). */
+export async function hurtInGame(
+  rows: MatchupRow[], focus: number[], games: Map<string, GameClock>, teamOf: (id: string) => string | null | undefined,
+): Promise<Map<string, number>> {
+  // Only starters whose own game is on: news since its kickoff is about this game. A defense (its id is the team's) can't be hurt.
+  const ids = rows
+    .filter((r) => focus.includes(r.roster_id))
+    .flatMap((r) => (r.starters ?? []).filter((id) => id && id !== '0' && id !== teamOf(id) && games.get(teamOf(id) ?? '')?.state === 'in'))
+  const all = await Promise.all(
+    ids.map((id) =>
+      getPlayerNews(id, 2 * 60_000).then(
+        (news) => [id, news] as const,
+        () => [id, []] as const,
+      ),
+    ),
+  )
+  const out = new Map<string, number>()
+  for (const [id, news] of all) {
+    const f = inGameFactor(news, games.get(teamOf(id) ?? '')!.kickoff)
+    if (f < 1) out.set(id, f)
+  }
+  return out
+}
+
 /**
  * Everything live about the week, shared by My team and Matchup: Sleeper's matchup rows,
  * the game clocks, the playoff brackets, the earlier week of a two-week round, and news
@@ -64,7 +101,7 @@ export function useLiveWeek(
   const asked = useRef(0)
 
   const round = roundOfWeek(league.settings, week)
-  const roundWeeks = useMemo(() => (round > 0 ? (playoffRounds(league.settings)[round - 1] ?? [week]) : [week]), [league.settings, round, week])
+  const roundWeeks = useMemo(() => roundWeeksOf(league.settings, week), [league.settings, week])
   const before = roundWeeks.filter((w) => w < week)
 
   useEffect(() => {
@@ -81,9 +118,7 @@ export function useLiveWeek(
         setGot({ week, rows: carryPairs(r, prev[prev.length - 1]) })
         if (g) setGames(g)
         if (b) setBrackets(b)
-        const sum = new Map<number, number>()
-        for (const wk of prev) for (const row of wk) sum.set(row.roster_id, (sum.get(row.roster_id) ?? 0) + (row.points ?? 0))
-        setEarlier(sum)
+        setEarlier(pointsSoFar(prev))
         setUpdated(Date.now())
         setError(null)
       },
@@ -124,26 +159,7 @@ export function useLiveWeek(
   useEffect(() => {
     if (!rows || !anyLive) return
     let live = true
-    // Only starters whose own game is on: news since its kickoff is about this game. A defense (its id is the team's) can't be hurt.
-    const ids = rows
-      .filter((r) => focus.includes(r.roster_id))
-      .flatMap((r) => (r.starters ?? []).filter((id) => id && id !== '0' && id !== teamOf(id) && games.get(teamOf(id) ?? '')?.state === 'in'))
-    Promise.all(
-      ids.map((id) =>
-        getPlayerNews(id, 2 * 60_000).then(
-          (news) => [id, news] as const,
-          () => [id, []] as const,
-        ),
-      ),
-    ).then((all) => {
-      if (!live) return
-      const out = new Map<string, number>()
-      for (const [id, news] of all) {
-        const f = inGameFactor(news, games.get(teamOf(id) ?? '')!.kickoff)
-        if (f < 1) out.set(id, f)
-      }
-      setFactors(out)
-    })
+    void hurtInGame(rows, focus, games, teamOf).then((out) => live && setFactors(out))
     return () => {
       live = false
     }

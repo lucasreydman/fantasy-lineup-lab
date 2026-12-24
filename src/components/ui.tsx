@@ -41,6 +41,9 @@ export function tierColor(pos: string, pts: number, bye = false): string {
 export const fmt1 = (n: number) => n.toFixed(1)
 export const signed = (n: number, digits = 2) =>
   `${n > 0.004 ? '+' : n < -0.004 ? '−' : '±'}${Math.abs(n).toFixed(digits)}`
+/** Points a move adds; a sliver still shows as one. */
+export const gainOf = (x: number) => (x > 0 && x < 0.05 ? '+<0.1' : signed(x, 1))
+export const kickLabel = (ms: number) => new Date(ms).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
 
 const BENCHISH = new Set(['BN', 'IR', 'TAXI', 'DROP', 'OUT', 'FA'])
 
