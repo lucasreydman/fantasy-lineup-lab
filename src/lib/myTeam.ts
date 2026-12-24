@@ -1,7 +1,7 @@
 // Everything My team works out, apart from the page itself: the league's numbers, then one team's
 // week, its list of what to do included. The league picker reads the same list (leagueCheck.ts).
 
-import { aliveTeams, survivalWeights, type Brackets, type SeasonStatus } from './bracket'
+import { aliveTeams, seasonStatus, survivalWeights, type Brackets, type SeasonStatus } from './bracket'
 import { playerFlags, type Flag } from './flags'
 import { irEligible, irTags, lateInWidest, lineupAt, rosterLimit, type Lineup } from './lineup'
 import type { LiveWeek } from './live'
@@ -29,6 +29,16 @@ const rankOf = (values: number[], i: number) => 1 + values.filter((v) => v > val
 /** On a bye, knocked out, or done: this week's lineup doesn't count for anything. */
 export const sitsOut = (status: SeasonStatus | null) =>
   !!status && (status.kind === 'bye' || status.kind === 'eliminated' || status.kind === 'missed' || status.kind === 'finished')
+
+/**
+ * Every game of `week` is final. The projections name each team with a game that week, so one
+ * missing from the scoreboard counts as unfinished, as a postponed one does.
+ */
+export function weekFinal(live: LiveWeek | null | undefined, week: number, projections: LeagueBoard['projections']): boolean {
+  if (live?.week !== week || !live.games.size || [...live.games.values()].some((g) => g.state !== 'final')) return false
+  const playing = new Set([...projections.values()].flatMap((p) => p[week]?.opponent ?? []))
+  return playing.size > 0 && [...playing].every((t) => live.games.has(t))
+}
 
 interface LeagueCtx {
   league: League
@@ -87,7 +97,7 @@ interface TeamCtx extends LeagueCtx {
   team: Team
   leagueView: ReturnType<typeof leagueNumbers>
   pairings: [number, number][]
-  week: Pick<LiveMatchups, 'roundWeeks' | 'earlier' | 'factorOf'>
+  week: Pick<LiveMatchups, 'rows' | 'roundWeeks' | 'earlier' | 'factorOf'>
   brackets: Brackets | null
   status: SeasonStatus | null
   seeds: Map<number, number> | null
@@ -99,6 +109,8 @@ interface TeamCtx extends LeagueCtx {
 export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, slots, bestBall, board, leagueView, pairings, week, brackets, status, seeds, noGame, live }: TeamCtx) {
   const points = board.scorer.points
   const i = teams.indexOf(team)
+  // Sleeper stays on a week for a while after its last game. The moves to make then are for the next one.
+  const next = weekFinal(live, currentWeek, board.projections) ? (rosWeeks[1] ?? null) : null
   const flagsOf = (id: string): Flag[] =>
     playerFlags(players.get(id), { currentWeek, rosWeeks, points: board.scorer.proj, proj: board.projections.get(id) })
 
@@ -140,10 +152,18 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
   const later = week.roundWeeks.filter((w) => w > currentWeek)
   const extraOf = (t: Team) =>
     roundExtra(week.earlier.get(t.rosterId) ?? 0, later, slots, t.active, points, leagueView.positionsOf, leagueView.posOf)
+  /** The week is over: the result Sleeper posted in the bracket, or the score until it does. */
+  const result = () => {
+    const posted = status?.kind === 'game' && status.bracket === 'winners' ? brackets?.winners.find((m) => m.m === status.match)?.w : null
+    if (posted != null) return posted === team.rosterId ? 1 : 0
+    const scored = (id: number) => (week.rows?.find((r) => r.roster_id === id)?.points ?? 0) + (week.earlier.get(id) ?? 0)
+    const gap = scored(team.rosterId) - scored(teams[oppIdx].rosterId)
+    return gap > 0 ? 1 : gap < 0 ? 0 : 0.5
+  }
   // The waiver weights' chance to win: both teams at their best, since a target is judged on the best lineup too.
   const bestWin =
     oppIdx >= 0 && oppNow
-      ? (() => {
+      ? next && !later.length ? result() : (() => {
           const xa = extraOf(leagueView.ready[i])
           const xb = extraOf(leagueView.ready[oppIdx])
           const gap = atBest.total + (xa ? xa.banked + xa.projected : 0) - oppNow.total - (xb ? xb.banked + xb.projected : 0)
@@ -158,7 +178,10 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
     lu.slots.reduce((sum, s) => sum + (s.playerId ? scoreSd(s.points, leagueView.posOf(s.playerId)) ** 2 : 0), 0)
   const futureWin = (w: number) => {
     const k = rosWeeks.indexOf(w)
-    const rivals = teams.map((_, j) => j).filter((j) => j !== i && alive.has(teams[j].rosterId))
+    // With this week's results posted, next week's opponent is known.
+    const drawn = w === next && brackets ? seasonStatus(team.rosterId, brackets, league.settings, w) : null
+    const foe = drawn?.kind === 'game' ? drawn.opponent : null
+    const rivals = teams.map((_, j) => j).filter((j) => (foe === null ? j !== i && alive.has(teams[j].rosterId) : teams[j].rosterId === foe))
     if (k < 0 || !rivals.length) return 0.5
     const me = leagueView.byWeek[i][k]
     return rivals.reduce((sum, j) => {
@@ -170,21 +193,23 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
   // This week, a pickup only helps from a game not yet started; once every game has, the week is out of reach.
   const games = live && live.week === currentWeek ? [...live.games.values()] : []
   if (games.length && games.every((g) => g.state !== 'pre')) weights.set(currentWeek, 0)
-  const weighted = [...weights.values()].some((x) => x < 1)
+  const planWeeks = next ? rosWeeks.slice(1) : rosWeeks
+  const weighted = planWeeks.some((w) => (weights.get(w) ?? 1) < 1)
   const liveWeeks = rosWeeks.filter((w) => (weights.get(w) ?? 0) > 0.005)
 
   // Free agents worth a look, each judged as a real move on the whole roster, the trade lab's
   // way: a bench player who's out goes to an open IR slot before anyone is cut, IR players
   // come back the week they're projected to play (cutting the cheapest then), and every
   // week counts at the chance it's still played.
+  const lock = leagueView.lockOf(team)
   const ctx = {
     slots,
     limit: rosterLimit(league.roster_positions),
-    weeks: rosWeeks,
+    weeks: planWeeks,
     points: (id: string, w: number) => points(id, w) * (weights.get(w) ?? 1),
     positionsOf: leagueView.positionsOf,
     noTeam: (id: string) => players.get(id)?.team === null,
-    lock: leagueView.lockOf(team),
+    lock: next ? null : lock,
   }
   const env: TeamEnv = {
     view: ctx,
@@ -198,14 +223,16 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
   // What happens anyway, with no pickup: players in the IR slot come back the week they're projected to play.
   const baseline = liveWeeks.length ? evaluateTeam(team, emptyPlan(), env) : null
   const started = (id: string) => (board.scorer.live(id)?.state ?? 'pre') !== 'pre'
+  /** Can't be moved until the week ends. */
+  const held = (id: string) => !next && started(id)
   const kickoff = (id: string) => board.scorer.live(id)?.game.kickoff ?? null
-  const first = baseline && movesNow(team, baseline, env, started, points)
+  const first = baseline && movesNow(team, baseline, env, held, points)
   const after = first?.then ?? null
   const comingBack = ((after ?? baseline)?.returns ?? []).filter((r) => liveWeeks.includes(r.week))
   // Not worth the cut his return would take, at his odds the first week he may play.
   const staying = team.reserve.flatMap((id) => {
     if (!baseline || after?.autoActivations.includes(id) || baseline.autoActivations.includes(id) || baseline.anyway.drops.includes(id) || baseline.returns.some((r) => r.id === id)) return []
-    const w = liveWeeks.find((x) => x > currentWeek && points(id, x) > 0)
+    const w = liveWeeks.find((x) => x > planWeeks[0] && points(id, x) > 0)
     return w ? [{ id, week: w }] : []
   })
   const irOpen = Math.max(0, env.irSlots - team.reserve.length)
@@ -231,41 +258,44 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
   )
 
   // What to do now, in order: the roster's own moves, the lineup and the best pickup, soonest lock first.
-  const roster = first?.ev?.rosterAfter ?? team.active
+  const moved = first?.ev?.rosterAfter ?? team.active
+  const roster = next ? team.active : moved
   const set = team.starters ?? []
   const setIn = set.filter((id) => id !== '0' && (team.active.includes(id) || started(id)))
   const startsFrom = (skip?: string[]) =>
     noGame || bestBall || !setIn.length
       ? null
       : kickoffPlans(set, roster, currentWeek, {
-          slots, points, positionsOf: leagueView.positionsOf, posOf: leagueView.posOf, lock: ctx.lock, started, kickoff, full: (id) => board.scorer.ifPlays(id, currentWeek),
+          slots, points, positionsOf: leagueView.positionsOf, posOf: leagueView.posOf, lock, started, kickoff, full: (id) => board.scorer.ifPlays(id, currentWeek),
         }, skip)
   const free = startsFrom()
   // The projection is the best lineup settled now, as on every other tab. With no game this week there's nothing to lock in.
-  const lineup = free?.settled ?? lineupAt(roster, currentWeek, { slots, points, positionsOf: leagueView.positionsOf, lock: noGame ? null : ctx.lock })
+  const lineup = free?.settled ?? lineupAt(roster, currentWeek, { slots, points, positionsOf: leagueView.positionsOf, lock: noGame ? null : lock })
   const now = standing(lineup)
   const top = pickups[0]
   // One the projections can't call isn't worth a line up there.
-  const canAdd = top && !first?.held && !after && !tossUp(top.net, leagueView.posOf(top.id)) && ![top.id, ...top.drops, ...top.toIr].some(started) ? top : null
+  const canAdd = top && !first?.held && !after && !tossUp(top.net, leagueView.posOf(top.id)) && ![top.id, ...top.drops, ...top.toIr].some(held) ? top : null
   // A pickup and a plan that need the same player: the one worth more stands.
   const adds = canAdd ? [...canAdd.drops, ...canAdd.toIr, ...canAdd.weeks.flatMap((x) => (x.week === currentWeek && x.over ? [x.over] : []))] : []
   const clash = free?.plans.filter((p) => [p.id, p.backup, ...p.shifts.map((m) => m.id)].some((id) => adds.includes(id))) ?? []
   const add = canAdd && clash.reduce((sum, p) => sum + p.gain, 0) < canAdd.net ? canAdd : null
-  const swaps = add && clash.length ? startsFrom(adds) : free
+  const swaps = next ? null : add && clash.length ? startsFrom(adds) : free
   const plans = swaps?.plans ?? []
   const steps = first ? rosterSteps(team, add ? first.moves : withoutSpareIrCuts(team, first.moves, env.irSlots), ctx.limit) : []
-  const by = (id: string) => kickoff(id)
-  const moves = inOrder(steps, swaps?.swaps ?? [], kickoff, plans)
+  const by = (id: string) => (next ? null : kickoff(id))
+  const moves = inOrder(steps, swaps?.swaps ?? [], by, plans)
   const addBy = add && firstOf([...(add.weeks[0]?.week === currentWeek ? [by(add.id)] : []), ...[...add.drops, ...add.toIr].map(by)])
   const over = add?.weeks[0]?.week === currentWeek ? add.weeks[0].over : null
   const todo = {
     moves,
+    /** This week is final: the week the moves are for. */
+    forWeek: liveWeeks.length ? next : null,
     // What has to wait for this week's games.
     after: after && (!noGame || liveWeeks.some((w) => w > currentWeek)) ? (pickups.length ? after.anyway : withoutSpareIrCuts(team, after.anyway, env.irSlots)) : null,
     add,
     addBy,
     addAt: add ? addAt(moves, { ...add, over, by: addBy }, team, ctx.limit, env.irSlots) : 0,
-    noLineup: !noGame && !bestBall && !setIn.length,
+    noLineup: !next && !noGame && !bestBall && !setIn.length,
     // The swaps' own points. One made only for a plan is counted on the plan's line.
     gain: (swaps?.swaps ?? []).reduce((sum, x) => sum + (plans.some((p) => p.sitsNow && p.id === x.in) ? 0 : x.gain), 0),
   }
@@ -298,7 +328,7 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
     anyway: first ? (pickups.length && !first.held ? first.moves : withoutSpareIrCuts(team, first.moves, env.irSlots)) : null,
     note,
     ir: { comingBack, staying, returns: (after ?? first?.ev ?? baseline)?.returns ?? [], open: irOpen, slots: env.irSlots, stashable, tags: irTags(league.settings) },
-    lineup, shown, bench, roster, laterRoster: after?.rosterAfter ?? roster, todo, alerts, pickups, now, weights, weighted, liveWeeks,
+    lineup, shown, bench, roster, laterRoster: after?.rosterAfter ?? moved, todo, alerts, pickups, now, weights, weighted, liveWeeks,
     seed: seeds?.get(team.rosterId) ?? null,
     weekRank: rankOf(leagueView.thisWeek.map((l, k) => (k === i ? lineup.total : l.total)), i),
     rosAvg: leagueView.rosAvg[i],

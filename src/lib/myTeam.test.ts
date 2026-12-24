@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest'
+import type { Brackets } from './bracket'
+import { seasonStatus } from './bracket'
+import { lineOf } from './leagueCheck'
+import { starterSlots } from './lineup'
+import { buildLive, type GameState } from './live'
+import { leagueNumbers, sitsOut, teamNow, weekFinal } from './myTeam'
+import { makeScorer, withLive } from './scoring'
+import { pairRows } from './sleeper'
+import type { BracketMatch, League, MatchupRow, Player, PlayerProjections, Team } from './types'
+
+/** Ids carry the position: rb1, def2. Everyone plays for AAA, but the 9s for CCC. */
+const posOf = (id: string) => id.replace(/\d+$/, '').toUpperCase()
+const teamOf = (id: string) => (id.endsWith('9') ? 'CCC' : 'AAA')
+const game = (home: string, away: string, state: GameState) => ({
+  home, away, kickoff: 1000, state, left: state === 'final' ? 0 : 1, period: 0, clock: '', halftime: false, homeScore: 0, awayScore: 0,
+})
+const match = (m: number, r: number, t1: number | null, t2: number | null, over: Partial<BracketMatch> = {}): BracketMatch => ({ m, r, t1, t2, w: null, l: null, ...over })
+const final = (w1: number | null = null, w2: number | null = null) => match(3, 2, w1, w2, { p: 1, t1_from: { w: 1 }, t2_from: { w: 2 } })
+const semis = (over: Partial<BracketMatch> = {}): Brackets => ({ winners: [match(1, 1, 1, 2, over), match(2, 1, 3, 4), final()], losers: [] })
+
+interface Setup {
+  points: Record<string, number>
+  active: string[]
+  reserve?: string[]
+  week?: number
+  states?: [GameState, GameState]
+  brackets?: Brackets
+  type?: number
+  score?: [number, number]
+  /** Leaves the second game off the scoreboard. */
+  missing?: boolean
+  slots?: string[]
+}
+
+/** Roster 1's week in a four-team league: semifinals in Week 16, the final in Week 17. */
+function run({ points, active, reserve = [], week = 16, states = ['final', 'final'], brackets = semis(), type = 0, score = [100, 90], missing, slots = ['RB', 'BN'] }: Setup) {
+  const league = {
+    league_id: 'L', season: '2026', roster_positions: slots, scoring_settings: { rush_yd: 0.1 },
+    settings: { playoff_week_start: 16, playoff_teams: 4, type, reserve_slots: 1 },
+  } as unknown as League
+  const team = (rosterId: number, ids: string[], ir: string[] = []) =>
+    ({ rosterId, name: `T${rosterId}`, ownerIds: [], active: ids, reserve: ir, taxi: [], starters: [ids[0]], record: { wins: 1, losses: 1, ties: 0, pf: 1 } }) as unknown as Team
+  const teams = [team(1, active, reserve), team(2, ['rb21']), team(3, ['rb31']), team(4, ['rb41'])]
+  const all = { rb21: 9, rb31: 9, rb41: 9, ...points }
+  const players = new Map(Object.keys(all).map((id) => [id, { id, first: id, last: id, pos: posOf(id), positions: [posOf(id)], team: teamOf(id), injury: null } as unknown as Player]))
+  const projections = new Map<string, PlayerProjections>(
+    [...Object.entries(all), ['wr9', 0] as const].map(([id, pts]) => [
+      id, Object.fromEntries([16, 17].map((w) => [w, { stats: { rush_yd: pts * 10 }, opponent: teamOf(id) === 'CCC' ? 'DDD' : 'BBB', away: false }])),
+    ]),
+  )
+  const games = [game('AAA', 'BBB', states[0]), game('CCC', 'DDD', states[1])]
+  const live = buildLive('2026', week, missing ? games.slice(0, 1) : games, [])
+  const scorer = withLive(makeScorer(projections, league.scoring_settings), live, players, league.scoring_settings)
+  const rosWeeks = [16, 17].filter((w) => w >= week)
+  const ctx = { league, teams, players, currentWeek: week, rosWeeks, slots: starterSlots(slots), bestBall: false, board: { projections, scorer } }
+  const status = seasonStatus(1, brackets, league.settings, week)
+  const rows = teams.map((t, i) => ({ roster_id: t.rosterId, matchup_id: i < 2 ? 1 : 2, points: score[i] ?? 80 })) as unknown as MatchupRow[]
+  const now = teamNow({
+    ...ctx, team: teams[0], leagueView: leagueNumbers({ ...ctx, rankWeeks: rosWeeks }), pairings: pairRows(rows),
+    week: { rows, roundWeeks: [week], earlier: new Map(), factorOf: () => 1 },
+    brackets, status, seeds: null, noGame: sitsOut(status), live,
+  })
+  return { ...now, line: lineOf(now.todo, now.weighted), final: weekFinal(live, week, projections) }
+}
+
+describe('once the week is final', () => {
+  const points = { rb1: 10, rb2: 2, rb5: 15 }
+  const active = ['rb1', 'rb2']
+
+  it("plans next week's pickup, with nothing left to lock", () => {
+    const { todo, line, liveWeeks } = run({ points, active })
+    expect(todo).toMatchObject({ forWeek: 17, add: { id: 'rb5', drops: ['rb2'], net: 5 }, addBy: null, after: null, noLineup: false })
+    expect(liveWeeks).toEqual([17])
+    expect(line).toMatchObject({ first: ['Add', { id: 'rb5' }, ',', 'drop', { id: 'rb2' }], gain: 5, lock: null, forWeek: 17 })
+  })
+
+  it('activates a healthy player now, not after the games, and leaves the finished week alone', () => {
+    const { todo, lineup, roster, laterRoster } = run({ points: { rb1: 10, rb2: 2, rb3: 14 }, active, reserve: ['rb3'] })
+    expect(todo.moves).toMatchObject([{ by: null, step: { in: 'rb3', out: 'rb2', to: 'cut' } }])
+    expect(todo.after).toBeNull()
+    expect(roster).toEqual(active)
+    expect(lineup.slots[0].playerId).toBe('rb1')
+    expect([...laterRoster].sort()).toEqual(['rb1', 'rb3'])
+  })
+
+  it('gives a beaten team no moves, by the score until the result is posted', () => {
+    expect(run({ points, active, score: [90, 100] }).todo).toMatchObject({ forWeek: null, add: null, moves: [] })
+    // Posted, the bracket has the last word.
+    expect(run({ points, active, score: [90, 100], brackets: semis({ w: 1, l: 2 }) }).todo.add?.id).toBe('rb5')
+    expect(run({ points, active, brackets: semis({ w: 2, l: 1 }) }).todo).toMatchObject({ forWeek: null, add: null })
+  })
+
+  it('waits for every game: one live, still to come or missing from the scoreboard', () => {
+    for (const over of [{ states: ['final', 'live'] }, { states: ['final', 'pre'] }, { missing: true }] as Partial<Setup>[]) {
+      const { todo, final } = run({ points, active, ...over })
+      expect(final).toBe(false)
+      expect(todo).toMatchObject({ forWeek: null, add: null })
+    }
+  })
+
+  it("has nothing to plan after the league's last week", () => {
+    const brackets = semis({ w: 1, l: 2 })
+    brackets.winners[2] = final(1, 3)
+    expect(run({ points, active, brackets, week: 17 }).todo).toMatchObject({ forWeek: null, add: null, moves: [] })
+  })
+})

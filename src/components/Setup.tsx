@@ -363,7 +363,7 @@ function TodoLine({ line, players }: { line: LeagueLine | 'failed' | undefined; 
   const said = 'mt-1.5 text-[12px] text-muted'
   if (!line) return <div className={said}>Checking your lineup…</div>
   if (line === 'failed') return <div className="mt-1.5 text-[12px] text-warn">Couldn't check your lineup</div>
-  if (!line.first) return <div className={said}>{line.later ? "Nothing to do until this week's games are over" : 'Nothing to do'}</div>
+  if (!line.first) return <div className={said}>{line.later ? "Nothing to do until this week's games are over" : line.forWeek ? `Nothing to do for Week ${line.forWeek} yet` : 'Nothing to do'}</div>
   const notes = [
     line.count > 1 && `${line.count} moves`,
     line.gain > 0.005 && (
@@ -371,6 +371,7 @@ function TodoLine({ line, players }: { line: LeagueLine | 'failed' | undefined; 
         {gainOf(line.gain)} {line.expected ? 'exp. pts' : 'pts'}
       </span>
     ),
+    line.forWeek && `for Week ${line.forWeek}`,
     line.lock && `first lock ${kickLabel(line.lock)}`,
   ].filter(Boolean)
   return (

@@ -46,13 +46,12 @@ const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ([
 export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, onMode, onNavigate, live, refresh, active, onMyPickups }: Props) {
   const [teamId, setTeamId] = useState(meRosterId)
   const [card, setCard] = useState<string | null>(null)
-  // The week the lineup and bench show: this one by default, earlier ones as played, later ones projected.
+  // The week the lineup and bench show, when it isn't the one the page opens on: earlier ones as played, later ones projected.
   const [picked, setPicked] = useState<number | null>(null)
-  const viewWeek = picked ?? currentWeek
-  const setViewWeek = useCallback((w: number) => setPicked(w === currentWeek ? null : w), [currentWeek])
   const [pastRows, setPastRows] = useState<{ week: number; rows: MatchupRow[] | null; also: Map<number, number>; roundOver: boolean } | null>(null)
   useEffect(() => {
-    if (viewWeek >= currentWeek) return
+    if (picked === null || picked >= currentWeek) return
+    const viewWeek = picked
     let gone = false
     // A two-week playoff round is one game: its other week's points count too, and Sleeper only pairs the first.
     const round = roundWeeksOf(league.settings, viewWeek)
@@ -65,7 +64,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
     return () => {
       gone = true
     }
-  }, [viewWeek, currentWeek, league.league_id, league.settings])
+  }, [picked, currentWeek, league.league_id, league.settings])
   const closeCard = useCallback(() => setCard(null), [])
 
   const lastWeek = Math.max(currentWeek, playoffWeeks(league.settings).end)
@@ -112,6 +111,11 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
         : null,
     [board, leagueView, team, teams, players, currentWeek, rosWeeks, slots, league, pairings, week, brackets, status, seeds, noGame, live, bestBall],
   )
+
+  // Once the week is final the page opens on the next one.
+  const openWeek = mine?.todo.forWeek ?? currentWeek
+  const viewWeek = picked ?? openWeek
+  const setViewWeek = (w: number) => setPicked(w === openWeek ? null : w)
 
   // This week's game as the Matchup tab has it: both lineups as set in Sleeper.
   const game = useMemo(() => {
@@ -596,9 +600,9 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
         <ProjectionToggle mode={mode} onChange={onMode} blend={board.blend} />
       </div>
 
-      {(todo.moves.length > 0 || todo.add || waiting.length > 0 || (!noGame && !weekDone)) && (
+      {(todo.moves.length > 0 || todo.add || waiting.length > 0 || todo.forWeek || (!noGame && !weekDone)) && (
         <Card
-          title={todo.moves.length || todo.add || waiting.length ? 'Do this, in order' : 'This week'}
+          title={todo.moves.length || todo.add || waiting.length ? 'Do this, in order' : todo.forWeek ? 'Next week' : 'This week'}
           aside={
             todo.gain > 0.005 && (
               <span className={`tabular text-[13px] font-bold ${swapsLeft.every((x) => x.tossUp) ? 'text-muted' : 'text-up'}`}>{gainOf(todo.gain)} pts from lineup swaps</span>
@@ -609,10 +613,16 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
           {todo.add && addStep(todo.add)}
           {listed.slice(todo.addAt)}
           {todo.noLineup && <Empty>No lineup set in Sleeper yet. The best one is below.</Empty>}
-          {!noGame && !bestBall && !todo.noLineup && !swapsLeft.length && (
+          {todo.forWeek && (
+            <p className="border-b border-line/60 px-4 py-2.5 text-[12.5px] text-muted last:border-b-0">
+              Week {currentWeek} is final{listed.length || todo.add ? `, so this is for Week ${todo.forWeek}` : `. Nothing to do for Week ${todo.forWeek} yet`}.{' '}
+              {bestBall ? 'Best ball sets your lineup for you.' : 'Its best lineup is below.'}
+            </p>
+          )}
+          {!todo.forWeek && !noGame && !bestBall && !todo.noLineup && !swapsLeft.length && (
             <p className="border-b border-line/60 px-4 py-2.5 text-[12.5px] text-muted last:border-b-0">{todo.moves.some((m) => m.plan) ? 'Nothing else to change in your Sleeper lineup.' : 'Your Sleeper lineup is the best one.'}</p>
           )}
-          {bestBall && !noGame && (
+          {bestBall && !noGame && !todo.forWeek && (
             <p className="border-b border-line/60 px-4 py-2.5 text-[12.5px] text-muted last:border-b-0">Best ball: your best lineup counts on its own, so there's none to set.</p>
           )}
           {waiting.length > 0 && (
@@ -700,7 +710,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
           <Card
             title={
               <>
-                {viewWeek < currentWeek ? 'Lineup' : viewWeek > currentWeek || !weekDone ? 'Best lineup' : 'Lineup'} · <WeekNav week={viewWeek} now={currentWeek} first={firstWeek} last={lastWeek} onWeek={setViewWeek} />
+                {viewWeek < currentWeek ? 'Lineup' : viewWeek > currentWeek || !weekDone ? 'Best lineup' : 'Lineup'} · <WeekNav week={viewWeek} now={openWeek} first={firstWeek} last={lastWeek} onWeek={setViewWeek} />
               </>
             }
             aside={
@@ -721,7 +731,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
           >
             {!other ? (
               <>
-            {todo.moves.some((m) => m.step?.in) && (
+            {!todo.forWeek && todo.moves.some((m) => m.step?.in) && (
               <p className="border-b border-line/60 px-4 py-2 text-[11.5px] text-faint">With the IR moves above made.</p>
             )}
             {instead.length > 0 && (
@@ -755,7 +765,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
             ) : other.kind === 'future' ? (
               <>
                 <p className="border-b border-line/60 px-4 py-2 text-[11.5px] text-faint">
-                  The best lineup from {todo.moves.some((m) => m.step) || waiting.length ? 'your roster after the moves above' : "today's roster"} on Week {viewWeek}'s projections, with anyone hurt now counted at his chance to play
+                  The best lineup from {todo.moves.some((m) => m.step) || waiting.length ? 'your roster after the moves above' : "today's roster"}{todo.forWeek && todo.add ? ', before the pickup,' : ''} on Week {viewWeek}'s projections, with anyone hurt now counted at his chance to play
                   {other.back.length > 0 && (
                     <>
                       , with <Names ids={other.back.map((r) => r.id)} players={players} /> back from the IR slot
@@ -1111,7 +1121,7 @@ export function WeekNav({ week, now, first, last, onWeek }: { week: number; now:
       <button
         type="button"
         onClick={() => onWeek(now)}
-        title={week === now ? 'This week' : 'Back to this week'}
+        title={week === now ? undefined : `Back to Week ${now}`}
         className={`tabular ${week === now ? 'text-muted' : 'text-teal'}`}
       >
         Week {week}

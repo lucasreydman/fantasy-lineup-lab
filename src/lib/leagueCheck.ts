@@ -37,6 +37,8 @@ export interface LeagueLine {
   tossUp: boolean
   /** The first kickoff to beat (ms). */
   lock: number | null
+  /** This week is final: the week the list is for. */
+  forWeek: number | null
 }
 
 /** My team's list, cut down to a line. */
@@ -70,6 +72,7 @@ export function lineOf(
     expected: onlyAdd && weighted,
     tossUp: swaps.length > 0 && swaps.every((x) => x.tossUp),
     lock: firstLock(todo),
+    forWeek: todo.forWeek,
   }
 }
 
@@ -127,7 +130,7 @@ export function checkLeague({ season, week, players, absences }: Shared, blend: 
     team,
     leagueView: leagueNumbers({ ...ctx, rankWeeks: rosWeeks }),
     pairings: pairRows(data.rows),
-    week: { roundWeeks: roundWeeksOf(league.settings, week), earlier, factorOf: (id) => factors.get(id) ?? 1 },
+    week: { rows: data.rows, roundWeeks: roundWeeksOf(league.settings, week), earlier, factorOf: (id) => factors.get(id) ?? 1 },
     brackets,
     status,
     seeds: brackets ? playoffSeeds(brackets.winners, standingOrder(teams)) : null,
