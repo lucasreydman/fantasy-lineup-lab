@@ -67,7 +67,8 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
   )
   const live = useLiveWeek(league, currentWeek, active, focusOf, teamOf, appLive)
   const { rows, games, brackets, updated, anyLive } = live
-  const loadError = live.error
+  // Rows already in hand outlive a failed refresh.
+  const loadError = rows ? null : live.error
 
   const byId = useMemo(() => new Map(teams.map((t) => [t.rosterId, t])), [teams])
   const seeds = useMemo(() => (brackets ? playoffSeeds(brackets.winners, standingOrder(teams)) : null), [brackets, teams])
@@ -198,7 +199,7 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
           </h2>
           <p className="mt-0.5 text-[12.5px] text-muted">
             Live from Sleeper{updated && ` · updated ${new Date(updated).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`}
-            {anyLive && active && ' · refreshes every minute while games are on'}
+            {live.error ? <span className="text-down"> · couldn't refresh</span> : anyLive && active && ' · refreshes every minute while games are on'}
             <button type="button" onClick={live.refresh} className="ml-2 font-semibold text-teal hover:underline">
               Refresh
             </button>

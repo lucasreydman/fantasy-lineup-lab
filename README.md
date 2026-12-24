@@ -51,7 +51,7 @@ The first tab (`src/components/MyTeam.tsx`): this week's best lineup against the
 
 ## Matchup and the playoffs
 
-The Matchup tab (`src/components/Matchup.tsx`) is this week's game, live: both lineups as set in Sleeper, each starter's points so far (Sleeper's live scoring), his game clock, and a projected final, the points so far plus his projection for the part of his game still to play (`src/lib/liveMatchup.ts`). The win chance comes from how far the projections still in play typically miss, so it firms up as games finish. It refreshes every minute while games are on. Every game in the league that week is one tap away.
+The Matchup tab (`src/components/Matchup.tsx`) is this week's game, live: both lineups as set in Sleeper, each starter's points so far (Sleeper's live scoring), his game clock, and a projected final, the points so far plus his projection for the part of his game still to play (`src/lib/liveMatchup.ts`). The win chance comes from how far the projections still in play typically miss, so it firms up as games finish. It refreshes every minute while games are on, every five otherwise, whenever you come back to it and as each game ends; if a refresh fails the last numbers stay up and it says so. Every game in the league that week is one tap away.
 
 Game clocks are the app's live week (`GET /api/live`, below). Points so far are Sleeper's own, from the week's matchup rows.
 
@@ -59,7 +59,7 @@ Once the playoffs start, everything reads Sleeper's own brackets (`src/lib/brack
 
 The live numbers are as fresh as Sleeper's (`src/lib/useLiveWeek.ts`, shared by My team and Matchup):
 
-- **Pairings and lineups** for the matchup come from the week's matchup rows, refreshed every minute while a game is on.
+- **Pairings and lineups** for the matchup come from the week's matchup rows, refreshed every minute while a game is on and every five otherwise, on coming back to the tab, as each game ends and again a minute later (Sleeper's rows trail the scoreboard).
 - **Hurt mid-game.** For the starters in the game on screen, news since kickoff is read every two minutes. "Ruled out" or "won't return" ends his projection, "doubtful to return" keeps a fifth of what's left, "questionable to return" half. The player is tagged in the matchup.
 - **Two-week rounds.** Where a playoff round spans two weeks, the matchup, the win chance and the power-rankings sim count both: the earlier week's points stand and the later week is projected.
 - **Seeds.** Seeds come from Sleeper's bracket: teams with a first-round bye on top, then standings. A tied playoff game goes to the better seed.

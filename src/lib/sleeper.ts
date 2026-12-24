@@ -336,9 +336,9 @@ export async function getTeamWeeks(season: string, weeks: number[]): Promise<Map
   return out
 }
 
-/** Every roster's line in a week's matchups: who it plays (`matchup_id`), its lineup and its points so far. */
+/** Every roster's line in a week's matchups: who it plays (`matchup_id`), its lineup and its points so far. Never the browser's own copy, which can be minutes old. */
 export const getMatchupRows = (leagueId: string, week: number) =>
-  get<MatchupRow[] | null>(`${API}/league/${leagueId}/matchups/${week}`).then((rows) => rows ?? [])
+  get<MatchupRow[] | null>(`${API}/league/${leagueId}/matchups/${week}`, true).then((rows) => rows ?? [])
 
 /** Pair up a week's matchup rows by `matchup_id`. During the playoffs a team on a bye, or out, has none. */
 export function pairRows(rows: { roster_id: number; matchup_id: number | null }[]): [number, number][] {

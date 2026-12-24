@@ -603,7 +603,11 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
             unit={mine.opp && !mine.opp.over ? 'to win' : undefined}
             note={
               !mine.opp
-                ? 'No matchup on the schedule'
+                ? week.rows
+                  ? 'No matchup on the schedule'
+                  : week.error
+                    ? "Couldn't load the matchup"
+                    : 'Loading the matchup…'
                 : mine.opp.over
                   ? `${fmt1(mine.opp.scored.me)} to ${fmt1(mine.opp.scored.them)}`
                   : mine.now.started || mine.opp.now.started

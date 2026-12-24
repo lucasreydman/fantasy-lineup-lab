@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { roundOfWeek, type Brackets } from './bracket'
 import type { LiveWeek } from './live'
 import { clocksFrom, getGameClocks, inGameFactor, type GameClock } from './liveMatchup'
@@ -6,7 +6,10 @@ import { playoffRounds } from './power'
 import { getBrackets, getMatchupRows, getPlayerNews } from './sleeper'
 import type { League, MatchupRow } from './types'
 
-const REFRESH_MS = 60_000
+const MINUTE = 60_000
+/** A copy this fresh isn't fetched again just because the tab came back to the front. */
+const FRESH = 10_000
+
 
 export interface LiveMatchups {
   /** This week's matchup rows: pairings, lineups as set right now, points so far. Null until loaded. */
@@ -30,8 +33,11 @@ export interface LiveMatchups {
 /**
  * Everything live about the week, shared by My team and Matchup: Sleeper's matchup rows,
  * the game clocks, the playoff brackets, the earlier week of a two-week round, and news
- * from games in progress for the starters of the focus teams. While `active` and a game is
- * on, it refreshes every minute.
+ * from games in progress for the starters of the focus teams. While `active` it's fetched
+ * every minute with a game on and every five otherwise (a lineup can still change), when the
+ * tab comes to the front, when a game starts or ends, and once more a minute after one ends,
+ * since Sleeper's rows trail the scoreboard. A failed fetch keeps the last good copy and
+ * sets `error`.
  */
 export function useLiveWeek(
   league: League,
@@ -43,7 +49,9 @@ export function useLiveWeek(
   /** The app's live week (game clocks, polled every 30 s with a game on), when it covers this week. */
   appLive?: LiveWeek | null,
 ): LiveMatchups {
-  const [rows, setRows] = useState<MatchupRow[] | null>(null)
+  const [got, setGot] = useState<{ week: number; rows: MatchupRow[] } | null>(null)
+  // Another week's copy (the season just rolled over) is no use.
+  const rows = got?.week === week ? got.rows : null
   const [fetched, setGames] = useState<Map<string, GameClock>>(new Map())
   const shared = appLive && appLive.week === week && appLive.season === league.season ? appLive : null
   const games = useMemo(() => (shared ? clocksFrom(shared) : fetched), [shared, fetched])
@@ -53,6 +61,7 @@ export function useLiveWeek(
   const [updated, setUpdated] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
+  const asked = useRef(0)
 
   const round = roundOfWeek(league.settings, week)
   const roundWeeks = useMemo(() => (round > 0 ? (playoffRounds(league.settings)[round - 1] ?? [week]) : [week]), [league.settings, round, week])
@@ -60,15 +69,16 @@ export function useLiveWeek(
 
   useEffect(() => {
     let live = true
+    asked.current = Date.now()
     Promise.all([
       getMatchupRows(league.league_id, week),
       shared ? Promise.resolve(null) : getGameClocks(league.season, week).catch(() => new Map<string, GameClock>()),
       round > 0 ? getBrackets(league.league_id).catch(() => null) : Promise.resolve(null),
-      Promise.all(before.map((w) => getMatchupRows(league.league_id, w).catch(() => []))),
+      Promise.all(before.map((w) => getMatchupRows(league.league_id, w))),
     ]).then(
       ([r, g, b, prev]) => {
         if (!live) return
-        setRows(r)
+        setGot({ week, rows: r })
         if (g) setGames(g)
         if (b) setBrackets(b)
         const sum = new Map<number, number>()
@@ -87,16 +97,26 @@ export function useLiveWeek(
   }, [league.league_id, league.season, week, round, roundWeeks, tick, !!shared])
 
   const anyLive = [...games.values()].some((g) => g.state === 'in')
+  const finals = [...games.values()].filter((g) => g.state === 'post').length
   useEffect(() => {
-    if (!active || !anyLive) return
-    const id = window.setInterval(() => document.visibilityState === 'visible' && setTick((t) => t + 1), REFRESH_MS)
-    const onShow = () => document.visibilityState === 'visible' && setTick((t) => t + 1)
-    document.addEventListener('visibilitychange', onShow)
-    return () => {
-      window.clearInterval(id)
-      document.removeEventListener('visibilitychange', onShow)
+    if (!active) return
+    const pull = () => {
+      if (document.visibilityState === 'visible' && Date.now() - asked.current >= FRESH) setTick((t) => t + 1)
     }
-  }, [active, anyLive])
+    pull()
+    const after = finals ? window.setTimeout(pull, MINUTE) : 0
+    const id = window.setInterval(pull, anyLive ? MINUTE : 5 * MINUTE)
+    document.addEventListener('visibilitychange', pull)
+    window.addEventListener('focus', pull)
+    window.addEventListener('online', pull)
+    return () => {
+      window.clearTimeout(after)
+      window.clearInterval(id)
+      document.removeEventListener('visibilitychange', pull)
+      window.removeEventListener('focus', pull)
+      window.removeEventListener('online', pull)
+    }
+  }, [active, anyLive, finals])
 
   // News from games in progress, for the focus teams' starters: a player hurt mid-game stops being projected.
   const focus = rows ? focusOf(rows) : []
