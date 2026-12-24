@@ -94,6 +94,23 @@ describe('once the week is final', () => {
     expect(run({ points, active, brackets: semis({ w: 2, l: 1 }) }).todo).toMatchObject({ forWeek: null, add: null })
   })
 
+  it('plans the game a beaten or consolation team still has next week, and warns what a cut for it costs', () => {
+    // A game for third place, and a consolation bracket whose lower score goes through to its last game.
+    const place = (over: Partial<BracketMatch> = {}): Brackets => {
+      const b = semis(over)
+      return { ...b, winners: [...b.winners, match(4, 2, null, null, { p: 3, t1_from: { l: 1 }, t2_from: { l: 2 } })] }
+    }
+    const lost = { points, active, score: [90, 100] as [number, number] }
+    for (const brackets of [place(), place({ w: 2, l: 1 })])
+      expect(run({ ...lost, brackets })).toMatchObject({ todo: { forWeek: 17, add: { id: 'rb5', net: 5 } }, liveWeeks: [17], weighted: false })
+    expect(run({ ...lost, brackets: place(), type: 2 })).toMatchObject({ lastGame: 'placement', todo: { add: null } })
+    // The winner plays for the title, so no warning.
+    expect(run({ points, active, brackets: place(), type: 2 })).toMatchObject({ lastGame: null, todo: { add: { id: 'rb5' } } })
+    const losers: Brackets = { winners: [match(1, 1, 3, 4), match(2, 2, null, 4, { p: 1, t1_from: { w: 1 } })], losers: [match(1, 1, 1, 2), match(2, 2, null, 5, { p: 1, t1_from: { w: 1 } })] }
+    expect(run({ ...lost, brackets: losers, type: 2 })).toMatchObject({ lastGame: 'consolation', liveWeeks: [17] })
+    expect(run({ points, active, brackets: losers }).liveWeeks).toEqual([])
+  })
+
   it('gives the team just chopped no moves, and the ones still in theirs', () => {
     expect(run({ points, active, chopped: 1 }).todo).toMatchObject({ forWeek: null, add: null, moves: [] })
     expect(run({ points, active, chopped: 0 }).todo.add?.id).toBe('rb5')

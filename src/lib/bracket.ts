@@ -89,6 +89,25 @@ export function sidesOf(m: BracketMatch, byM: Map<number, BracketMatch>): [numbe
 /** The game a side comes from, when it isn't known yet. */
 export const feederOf = (from: BracketMatch['t1_from']) => from?.w ?? from?.l ?? null
 
+/**
+ * The brackets with this round's games settled on the score, for the days before Sleeper posts
+ * them. A tie stays open. In a toilet bowl (`playoff_type` 0) the losers bracket sends the lower
+ * score through.
+ */
+export function onScore(brackets: Brackets, settings: Record<string, unknown>, week: number, scored: (rosterId: number) => number): Brackets {
+  const R = roundOfWeek(settings, week)
+  const settle = (list: BracketMatch[], lowWins: boolean) => {
+    const byM = new Map(list.map((m) => [m.m, m]))
+    return list.map((m) => {
+      const [a, b] = sidesOf(m, byM)
+      if (m.r !== R || m.w != null || a == null || b == null) return m
+      const gap = (scored(a) - scored(b)) * (lowWins ? -1 : 1)
+      return gap ? { ...m, w: gap > 0 ? a : b, l: gap > 0 ? b : a } : m
+    })
+  }
+  return { winners: settle(brackets.winners, false), losers: settle(brackets.losers, Number(settings.playoff_type) !== 1) }
+}
+
 /** Where `rosterId` stands in `week`. */
 export function seasonStatus(rosterId: number, brackets: Brackets, settings: Record<string, unknown>, week: number): SeasonStatus {
   const R = roundOfWeek(settings, week)

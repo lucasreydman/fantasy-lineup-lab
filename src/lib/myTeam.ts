@@ -1,7 +1,7 @@
 // Everything My team works out, apart from the page itself: the league's numbers, then one team's
 // week, its list of what to do included. The league picker reads the same list (leagueCheck.ts).
 
-import { aliveTeams, seasonStatus, survivalWeights, type Brackets, type SeasonStatus } from './bracket'
+import { aliveTeams, onScore, seasonStatus, survivalWeights, type Brackets, type SeasonStatus } from './bracket'
 import { irEligible, irTags, lateInWidest, lineupAt, rosterLimit, type Lineup } from './lineup'
 import type { LiveWeek } from './live'
 import { roundExtra } from './liveMatchup'
@@ -151,11 +151,15 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
   const later = week.roundWeeks.filter((w) => w > currentWeek)
   const extraOf = (t: Team) =>
     roundExtra(week.earlier.get(t.rosterId) ?? 0, later, slots, t.active, points, leagueView.positionsOf, leagueView.posOf)
+  const scored = (id: number) => (week.rows?.find((r) => r.roster_id === id)?.points ?? 0) + (week.earlier.get(id) ?? 0)
+  // With this week over, next week's game is known, for third place or in the consolation bracket too.
+  const ahead = next && brackets
+    ? seasonStatus(team.rosterId, later.length ? brackets : onScore(brackets, league.settings, currentWeek, scored), league.settings, next)
+    : null
   /** The week is over: the result Sleeper posted in the bracket, or the score until it does. */
   const result = () => {
     const posted = status?.kind === 'game' && status.bracket === 'winners' ? brackets?.winners.find((m) => m.m === status.match)?.w : null
     if (posted != null) return posted === team.rosterId ? 1 : 0
-    const scored = (id: number) => (week.rows?.find((r) => r.roster_id === id)?.points ?? 0) + (week.earlier.get(id) ?? 0)
     const gap = scored(team.rosterId) - scored(teams[oppIdx].rosterId)
     return gap > 0 ? 1 : gap < 0 ? 0 : 0.5
   }
@@ -177,9 +181,7 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
     lu.slots.reduce((sum, s) => sum + (s.playerId ? scoreSd(s.points, leagueView.posOf(s.playerId)) ** 2 : 0), 0)
   const futureWin = (w: number) => {
     const k = rosWeeks.indexOf(w)
-    // With this week's results posted, next week's opponent is known.
-    const drawn = w === next && brackets ? seasonStatus(team.rosterId, brackets, league.settings, w) : null
-    const foe = drawn?.kind === 'game' ? drawn.opponent : null
+    const foe = w === next && ahead?.kind === 'game' ? ahead.opponent : null
     const rivals = teams.map((_, j) => j).filter((j) => (foe === null ? j !== i && alive.has(teams[j].rosterId) : teams[j].rosterId === foe))
     if (k < 0 || !rivals.length) return 0.5
     const me = leagueView.byWeek[i][k]
@@ -188,7 +190,11 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
       return sum + phi((me.total - them.total) / Math.sqrt(variance(me) + variance(them) || 1))
     }, 0) / rivals.length
   }
-  const weights = survivalWeights({ weeks: rosWeeks, settings: league.settings, currentWeek, status, currentWin: bestWin, futureWin })
+  // Out of the title race with a game next week all the same: that one counts in full, and nothing after it.
+  const weights = survivalWeights({
+    weeks: rosWeeks, settings: league.settings, currentWin: bestWin, futureWin,
+    ...(next && ahead?.kind === 'game' && !ahead.title ? { currentWeek: next, status: ahead } : { currentWeek, status }),
+  })
   // Chopped this week: nothing after it counts, whether or not Sleeper has said so yet.
   if (next && chopped) for (const w of rosWeeks) if (w > currentWeek) weights.set(w, (weights.get(w) ?? 1) * (1 - chopped))
   // This week, a pickup only helps from a game not yet started; once every game has, the week is out of reach.
@@ -275,7 +281,8 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
   const now = standing(lineup)
   // Out of the title race in a league that carries players over, one more game isn't worth losing anyone but a
   // kicker or defense for: those cuts are marked, and a pickup that takes one stays out of the list.
-  const lastGame = env.keepers && status?.kind === 'game' && !status.title ? (status.bracket === 'losers' ? 'consolation' : 'placement') : null
+  const game = ahead?.kind === 'game' ? ahead : status
+  const lastGame = env.keepers && game?.kind === 'game' && !game.title ? (game.bracket === 'losers' ? 'consolation' : 'placement') : null
   const forGood = (id: string) => !!lastGame && !['K', 'DEF'].includes(leagueView.posOf(id))
   const top = pickups.find((x) => !x.drops.some(forGood))
   // One the projections can't call isn't worth a line up there.
