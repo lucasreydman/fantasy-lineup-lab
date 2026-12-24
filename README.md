@@ -190,3 +190,11 @@ These come from this app's own functions, no keys needed:
 ## Phones
 
 Installable PWA (manifest, icons, offline app shell; offline, Sleeper data falls back to the last copy for up to a week and market data for a day; past weeks' stats and headshots are kept on the device). "Get the app" walks through installing on each platform. Drag works by touch: press and hold a player, and a dock with both teams appears at the bottom of the screen. Tap any player for their actions. By keyboard, Enter or Space on a player opens his card; Escape or Back closes it and returns to him.
+
+## Brand
+
+- **Mark**: a goalpost that holds its liquid like a beaker (`public/icon.svg`, `src/components/LogoMark.tsx`). Green tile, chalk posts, lime liquid.
+- **Colors** (`src/index.css`): turf `#0d2b20` behind turf panels `#143829`, chalk text `#f4f6ec`, and one accent, lime `#d6f25c`, for what's selected, tappable or yours. Positions keep Sleeper's colors, which is why the accent is none of them. Green means up, coral down, yellow careful.
+- **Type**: Archivo (SIL Open Font License, served from `src/assets`). Headings and big numbers use the same face, narrower and heavier (the `display` class).
+- **Win chance** is drawn as field position (`FieldBar`): yard lines every ten, midfield marked.
+- Sentence case, no outlines around cards, no shortened names, a headshot by every player.

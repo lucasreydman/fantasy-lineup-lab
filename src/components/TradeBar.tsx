@@ -56,7 +56,7 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
   return (
     <div className="min-w-0 flex-1">
       <div className="mb-2 flex items-baseline gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">{title}</span>
+        <span className="text-[12px] font-semibold text-muted">{title}</span>
         <span className="break-words text-[11px] text-faint">{subtitle}</span>
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -95,7 +95,7 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
           <button
             type="button"
             onClick={() => setOpen((o) => !o)}
-            className="flex h-8 items-center gap-1.5 rounded-full border border-dashed border-line px-3 text-[13px] text-muted transition hover:border-teal hover:text-teal"
+            className="flex h-8 items-center gap-1.5 rounded-full border border-dashed border-line px-3 text-[13px] text-muted transition hover:border-brand hover:text-brand"
           >
             <span className="text-base leading-none">+</span> Add player
           </button>
@@ -109,7 +109,7 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
                   placeholder="Search roster…"
                   className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-[13px] outline-none placeholder:text-faint"
                 />
-                <button type="button" onClick={() => setOpen(false)} className="px-3 py-2.5 text-[13px] font-semibold text-teal hover:underline">
+                <button type="button" onClick={() => setOpen(false)} className="px-3 py-2.5 text-[13px] font-semibold text-brand hover:underline">
                   Done
                 </button>
               </div>
@@ -167,7 +167,7 @@ interface Props {
 export function TradeBar(props: Props) {
   const empty = props.send.length === 0 && props.receive.length === 0
   return (
-    <div className="relative rounded-2xl bg-panel p-4 ring-1 ring-line">
+    <div className="relative rounded-2xl bg-panel p-4 ring-1 ring-transparent">
       <ResetButton disabled={!props.dirty} onClick={props.onReset} />
       <div className="flex flex-col gap-4 pr-24 md:flex-row md:items-start md:pr-28">
         <TradeSide

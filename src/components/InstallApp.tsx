@@ -65,7 +65,7 @@ export function InstallButton({ onClick }: { onClick: () => void }) {
     <button
       type="button"
       onClick={onClick}
-      className="flex shrink-0 items-center gap-1.5 rounded-full bg-teal/15 px-3 py-1.5 text-[12px] font-semibold text-teal transition hover:bg-teal/25 active:scale-95"
+      className="flex shrink-0 items-center gap-1.5 rounded-full bg-brand/15 px-3 py-1.5 text-[12px] font-semibold text-brand transition hover:bg-brand/25 active:scale-95"
     >
       <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <rect x="4" y="1.5" width="8" height="13" rx="2" />
@@ -88,7 +88,7 @@ const PlusSquare = () => (
     <path d="M8 5v6M5 8h6" />
   </svg>
 )
-const Dots = () => <span className="font-bold tracking-tighter">⋮</span>
+const Dots = () => <span className="font-bolder">⋮</span>
 
 const STEPS: Record<Platform, { label: string; steps: ReactNode[] }> = {
   ios: {
@@ -148,12 +148,12 @@ export function InstallSheet({ onClose }: { onClose: () => void }) {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="pop-in safe-bottom max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-panel ring-1 ring-line sm:rounded-3xl"
+        className="pop-in safe-bottom max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-panel ring-1 ring-transparent sm:rounded-3xl"
       >
         <div className="flex items-center gap-4 px-6 pt-6">
           <LogoMark size={56} />
           <div>
-            <h2 id="install-title" className="text-[20px] font-bold tracking-tight">
+            <h2 id="install-title" className="text-[20px] font-bold">
               Install Lineup Lab
             </h2>
             <p className="text-[13px] text-muted">Free, no app store. Opens full-screen like any app.</p>
@@ -167,7 +167,7 @@ export function InstallSheet({ onClose }: { onClose: () => void }) {
               onClick={async () => {
                 if (await install.prompt()) onClose()
               }}
-              className="w-full rounded-xl bg-teal px-4 py-3.5 text-[15px] font-semibold text-bg transition hover:brightness-110 active:scale-[0.98]"
+              className="w-full rounded-xl bg-brand px-4 py-3.5 text-[15px] font-semibold text-bg transition hover:brightness-110 active:scale-[0.98]"
             >
               Install Lineup Lab
             </button>
@@ -193,7 +193,7 @@ export function InstallSheet({ onClose }: { onClose: () => void }) {
         <ol className="space-y-3 px-6 py-5">
           {STEPS[tab].steps.map((s, i) => (
             <li key={i} className="flex gap-3 text-[14px] leading-relaxed">
-              <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-teal/15 text-[12px] font-bold text-teal">
+              <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand/15 text-[12px] font-bold text-brand">
                 {i + 1}
               </span>
               <span>{s}</span>

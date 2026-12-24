@@ -102,7 +102,7 @@ const KIND_COLOR: Record<TradeKind, string> = {
   robbery: 'var(--color-down)',
   held: 'var(--color-wr)',
   flipped: 'var(--color-warn)',
-  aged: 'var(--color-teal)',
+  aged: 'var(--color-brand)',
   fizzled: 'var(--color-muted)',
   even: 'var(--color-muted)',
   ungraded: 'var(--color-muted)',
@@ -111,7 +111,7 @@ const KIND_COLOR: Record<TradeKind, string> = {
 /** Trades shown at a time. */
 const PAGE = 10
 const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
-const SIDE_COLOR = ['var(--color-teal)', 'var(--color-wr)', 'var(--color-te)', 'var(--color-k)']
+const SIDE_COLOR = ['var(--color-brand)', 'var(--color-wr)', 'var(--color-te)', 'var(--color-k)']
 const dateFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 
 export function TradeHistory({ league, nflSeason, teams, players, currentWeek: weekNow, seasonStart, meRosterId, live: liveWeek, refresh = 0 }: Props) {
@@ -289,7 +289,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
 
   if (error)
     return (
-      <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-line">
+      <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
         <p className="text-[13px] text-down">Couldn't load the trade history. Check your connection and try again.</p>
         <button
           type="button"
@@ -305,13 +305,13 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
     )
   if (!data || !trades)
     return (
-      <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-line">
+      <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-transparent">
         <Spinner label="Grading every trade…" />
       </div>
     )
   if (!trades.length)
     return (
-      <div className="rounded-2xl bg-panel px-5 py-12 text-center text-[14px] text-muted ring-1 ring-line">
+      <div className="rounded-2xl bg-panel px-5 py-12 text-center text-[14px] text-muted ring-1 ring-transparent">
         <h2 className="sr-only">Trade history</h2>
         No trades in this league yet this season.
       </div>
@@ -408,7 +408,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-xl font-bold tracking-tight">Trade history</h2>
+        <h2 className="text-xl font-bold">Trade history</h2>
         <p className="mt-0.5 text-[12.5px] leading-relaxed text-muted">
           {trades.length} {trades.length === 1 ? 'trade' : 'trades'} {over ? `in ${league.season}` : 'this season'}, each graded on the day it was made and {over ? 'on how it finished' : 'as it stands now'}.{' '}
           {count('ungraded') > 0 &&
@@ -450,7 +450,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
               className={`flex min-w-0 flex-col justify-start rounded-xl px-3.5 py-3 text-left ring-1 transition disabled:opacity-50 ${
                 cards.length % 2 === 1 && i === cards.length - 1 ? 'col-span-2 lg:col-span-1' : ''
               } ${
-                lensId === c.id ? 'bg-panel-2 ring-teal' : 'bg-panel ring-line hover:bg-panel-2 hover:ring-faint'
+                lensId === c.id ? 'bg-panel-2 ring-brand' : 'bg-panel ring-line hover:bg-panel-2 hover:ring-faint'
               }`}
             >
               <span className="flex w-full items-baseline justify-between gap-2">
@@ -502,7 +502,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
             value={lensId}
             onChange={(e) => showLens(e.target.value as LensId)}
             aria-label="Rank trades by"
-            className="rounded-full bg-teal px-3.5 py-2 text-[12.5px] font-semibold text-bg"
+            className="rounded-full bg-brand px-3.5 py-2 text-[12.5px] font-semibold text-bg"
           >
             {[...LENSES, ...PLAYER_LENSES].map((l) => (
               <option key={l.id} value={l.id}>
@@ -514,7 +514,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
             value={filter}
             onChange={(e) => showTeam(e.target.value === 'all' ? 'all' : Number(e.target.value))}
             aria-label="Filter by team"
-            className="rounded-full bg-panel-2 px-3.5 py-2 text-[12.5px] font-semibold outline-none ring-1 ring-line focus:ring-teal"
+            className="rounded-full bg-panel-2 px-3.5 py-2 text-[12.5px] font-semibold outline-none ring-1 ring-line focus:ring-brand"
           >
             <option value="all">All teams</option>
             {teams.map((t) => (
@@ -531,13 +531,13 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
       </div>
 
       {(lens ? shown.length : playerRows.length) === 0 && (
-        <div className="rounded-2xl bg-panel px-5 py-10 text-center text-[13px] text-muted ring-1 ring-line">
+        <div className="rounded-2xl bg-panel px-5 py-10 text-center text-[13px] text-muted ring-1 ring-transparent">
           Nothing on this list{filter !== 'all' ? ` for ${nameOf(filter)}` : ''}.
         </div>
       )}
 
       {playerLens && playerRows.length > 0 && (
-        <ol className="overflow-hidden rounded-2xl bg-panel ring-1 ring-line">
+        <ol className="overflow-hidden rounded-2xl bg-panel">
           {playerRows.map((x, i) => {
             const p = players.get(x.g.id)
             return (
@@ -577,7 +577,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
           {shown.slice(0, limit).map((t, i) => (
             <Fragment key={t.id}>
                 {split && (i === 0 || i === yours) && (
-                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted lg:col-span-2">{i === 0 ? 'Your trades' : 'Everyone else'}</h3>
+                  <h3 className="text-[12px] font-semibold text-muted lg:col-span-2">{i === 0 ? 'Your trades' : 'Everyone else'}</h3>
                 )}
                 <TradeCard
                   trade={t}
@@ -611,7 +611,7 @@ function Verdict({
 }: { label: string; winner: number | null; margin: number; nameOf: (id: number) => string; ungraded: boolean }) {
   return (
     <div className="min-w-0 flex-1 rounded-xl bg-panel-2 px-3 py-2">
-      <div className="text-[10px] font-semibold uppercase tracking-wider text-faint">{label}</div>
+      <div className="text-[12px] font-semibold text-faint">{label}</div>
       {winner === null ? (
         <div className="text-[13px] font-semibold text-muted">{ungraded ? 'No verdict' : 'Even'}</div>
       ) : (
@@ -752,12 +752,12 @@ function TradeCard({
   return (
     <article
       id={`trade-${trade.id}`}
-      className={`min-w-0 rounded-2xl bg-panel p-4 ring-1 transition-shadow duration-500 ${focused ? 'ring-2 ring-teal' : 'ring-line'}`}
+      className={`min-w-0 rounded-2xl bg-panel p-4 ring-1 transition-shadow duration-500 ${focused ? 'ring-2 ring-brand' : 'ring-line'}`}
     >
       <header className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2 text-[12px] font-semibold text-muted">
           {rank !== null && (
-            <span className="tabular shrink-0 rounded-lg bg-teal px-2 py-0.5 text-[13px] font-bold text-bg">#{rank}</span>
+            <span className="tabular shrink-0 rounded-lg bg-brand px-2 py-0.5 text-[13px] font-bold text-bg">#{rank}</span>
           )}
           <span className="break-words">
             {rank !== null && metric ? <span className="text-ink">{metric} · </span> : null}
@@ -767,7 +767,7 @@ function TradeCard({
         <span className="flex shrink-0 flex-wrap justify-end gap-1.5">
         {trade.mood && (
           <span
-            className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wider ${
+            className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-bold ${
               trade.mood === 'win-win' ? 'bg-up/15 text-up' : 'bg-down/15 text-down'
             }`}
           >
@@ -776,7 +776,7 @@ function TradeCard({
         )}
         {trade.kind !== 'even' && (
           <span
-            className="rounded-full px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-wider"
+            className="rounded-full px-2.5 py-0.5 text-[10.5px] font-bold"
             style={{ color: KIND_COLOR[trade.kind], background: `color-mix(in srgb, ${KIND_COLOR[trade.kind]} 15%, transparent)` }}
           >
             {KIND_LABEL[trade.kind]}
@@ -785,7 +785,7 @@ function TradeCard({
         </span>
       </header>
 
-      <h4 className="mt-2 text-[16px] leading-snug font-bold tracking-tight">{headline}</h4>
+      <h4 className="mt-2 text-[16px] leading-snug font-bold">{headline}</h4>
       <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
         {detail.split(MARK).map((part, i) => (i % 2 ? <Who key={i} id={part} players={players} /> : part))}
       </p>
@@ -874,7 +874,7 @@ function SideBlock({
           </span>
         </span>
         <span className="shrink-0 text-right leading-tight">
-          <span className="block text-[9.5px] font-bold uppercase tracking-wider" style={{ color: r.color }}>
+          <span className="block text-[9.5px] font-bold" style={{ color: r.color }}>
             {ungraded ? 'Players only' : over ? r.final : r.label}
           </span>
           <span className="tabular block text-[15px] font-bold" style={{ color: result === 'even' ? 'var(--color-ink)' : r.color }}>
@@ -882,7 +882,7 @@ function SideBlock({
           </span>
         </span>
       </div>
-      <div className="mt-2 text-[10px] font-semibold uppercase tracking-wider text-faint">Got</div>
+      <div className="mt-2 text-[12px] font-semibold text-faint">Got</div>
       <ul className="mt-1 space-y-1">
         {side.gets.map((g) => {
           const p = players.get(g.id)

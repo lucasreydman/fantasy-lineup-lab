@@ -27,14 +27,14 @@ export function NotStarted({ league, team, players, why, view, title, onPlayers 
   const roster = [...team.active, ...team.reserve, ...team.taxi].sort((a, b) => place(a) - place(b))
   return (
     <div className="space-y-4">
-      <h2 className="text-xl font-bold tracking-tight">{title}</h2>
-      <div className="rounded-2xl bg-panel px-4 py-4 text-[13px] text-muted ring-1 ring-line">
+      <h2 className="text-xl font-bold">{title}</h2>
+      <div className="rounded-2xl bg-panel px-4 py-4 text-[13px] text-muted ring-1 ring-transparent">
         <p className="font-semibold text-ink">{draft ? 'The draft comes first.' : `Sleeper hasn't posted its ${league.season} projections yet.`}</p>
         <p className="mt-0.5">
           {later} once {draft ? 'your league has drafted' : 'it does'}.
         </p>
         {draft && view === 'team' && onPlayers && (
-          <button type="button" onClick={onPlayers} className="mt-3 rounded-full bg-teal px-4 py-2 font-semibold text-bg hover:brightness-110">
+          <button type="button" onClick={onPlayers} className="mt-3 rounded-full bg-brand px-4 py-2 font-semibold text-bg hover:brightness-110">
             See the player rankings
           </button>
         )}

@@ -236,8 +236,8 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
 
   return (
     <div className="mx-auto max-w-xl pt-6 sm:pt-14">
-      <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
-        See the trade <span className="text-teal">in your lineup.</span>
+      <h1 className="text-[52px] leading-[0.95] sm:text-[72px]">
+        Set your <span className="text-brand">best lineup.</span>
       </h1>
       <p className="mt-3 text-[15px] leading-relaxed text-muted">
         Lineup Lab helps you decide who to start, who to pick up, and whether a trade helps, using your Sleeper league's
@@ -254,12 +254,12 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
           autoCorrect="off"
           spellCheck={false}
           autoComplete="username"
-          className="min-w-0 flex-1 rounded-xl bg-panel px-4 py-3 text-[15px] outline-none ring-1 ring-line placeholder:text-faint focus:ring-teal"
+          className="min-w-0 flex-1 rounded-xl bg-panel px-4 py-3 text-[15px] outline-none ring-1 ring-line placeholder:text-faint focus:ring-brand"
         />
         <button
           type="submit"
           disabled={busy || !entry.trim()}
-          className="rounded-xl bg-teal px-5 py-3 text-[15px] font-semibold text-bg transition hover:brightness-110 disabled:opacity-40"
+          className="rounded-xl bg-brand px-5 py-3 text-[15px] font-semibold text-bg transition hover:brightness-110 disabled:opacity-40"
         >
           Go
         </button>
@@ -278,7 +278,7 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
         <div className="mt-6 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">{leagues[0]?.season ?? season} leagues</div>
+              <div className="text-[12px] font-semibold text-muted">{leagues[0]?.season ?? season} leagues</div>
               {scored.length > 0 && <div className="tabular text-[11.5px] text-muted">Scores as of {clock(Math.min(...scored))}</div>}
             </div>
             {canFilter && (
@@ -290,7 +290,7 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
                     onClick={() => pickAlive(on)}
                     aria-pressed={aliveOnly === on}
                     className={`rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition ${
-                      aliveOnly === on ? 'bg-teal text-bg' : 'text-muted hover:text-ink'
+                      aliveOnly === on ? 'bg-brand text-bg' : 'text-muted hover:text-ink'
                     }`}
                   >
                     {on ? 'Still alive' : 'All'} <span className="tabular">{on ? (checking ? '…' : alive.length) : all.length}</span>
@@ -300,25 +300,25 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
             )}
           </div>
           {leagues.length === 0 && (
-            <p className="rounded-xl bg-panel px-4 py-4 text-[13px] text-muted ring-1 ring-line">
+            <p className="rounded-xl bg-panel px-4 py-4 text-[13px] text-muted ring-1 ring-transparent">
               No NFL leagues for {season} on this account.
             </p>
           )}
           {filtering && checking && <Spinner label="Checking your playoff brackets…" />}
           {filtering && !checking && alive.length === 0 && (
-            <p className="rounded-xl bg-panel px-4 py-4 text-[13px] text-muted ring-1 ring-line">
+            <p className="rounded-xl bg-panel px-4 py-4 text-[13px] text-muted ring-1 ring-transparent">
               None of your teams are still in the title race.
             </p>
           )}
           {shown.map((l, i) => (
             <Fragment key={l.league_id}>
             {i > 0 && l.season !== shown[i - 1].season && (
-              <div className="pt-3 text-[11px] font-semibold uppercase tracking-wider text-muted">{l.season} leagues, not renewed yet</div>
+              <div className="pt-3 text-[12px] font-semibold text-muted">{l.season} leagues, not renewed yet</div>
             )}
             <button
               type="button"
               onClick={() => pick(l.league_id, userId)}
-              className="pop-in flex w-full items-center gap-3 rounded-xl bg-panel px-4 py-3 text-left ring-1 ring-line transition hover:bg-panel-2 hover:ring-teal"
+              className="pop-in flex w-full items-center gap-3 rounded-xl bg-panel px-4 py-3 text-left ring-1 ring-transparent transition hover:bg-panel-2 hover:ring-brand"
             >
               <TeamAvatar url={leagueAvatar(l.avatar)} name={l.name} />
               <div className="min-w-0 flex-1">
@@ -341,7 +341,7 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
       <button
         type="button"
         onClick={() => pick('demo', null)}
-        className="mt-10 w-full rounded-xl bg-panel px-4 py-3 text-[13px] font-semibold text-teal ring-1 ring-line transition hover:bg-panel-2"
+        className="mt-10 w-full rounded-xl bg-panel px-4 py-3 text-[13px] font-semibold text-brand ring-1 ring-transparent transition hover:bg-panel-2"
       >
         Try a demo league →
       </button>
@@ -350,7 +350,7 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
         <button
           type="button"
           onClick={onInstall}
-          className="mt-3 flex w-full items-center gap-3 rounded-xl bg-panel px-4 py-3 text-left ring-1 ring-line transition hover:bg-panel-2 active:scale-[0.99]"
+          className="mt-3 flex w-full items-center gap-3 rounded-xl bg-panel px-4 py-3 text-left ring-1 ring-transparent transition hover:bg-panel-2 active:scale-[0.99]"
         >
           <LogoMark size={36} />
           <div className="min-w-0 flex-1">

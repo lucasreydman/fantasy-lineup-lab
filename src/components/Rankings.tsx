@@ -83,7 +83,7 @@ const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ([
 
 const TIER_COLOR: Record<TeamPower['tier'], string> = {
   Favorite: 'var(--color-up)',
-  Contender: 'var(--color-teal)',
+  Contender: 'var(--color-brand)',
   Bubble: 'var(--color-warn)',
   Longshot: 'var(--color-muted)',
   Eliminated: 'var(--color-faint)',
@@ -262,7 +262,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
   if (over) return <FinishedSeason winners={over} teams={teams} meRosterId={meRosterId} />
   if (error)
     return (
-      <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-line">
+      <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
         <p className="text-[13px] text-down">Couldn't build the rankings: {error}</p>
         <button
           type="button"
@@ -278,7 +278,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
     )
   if (!data)
     return (
-      <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-line">
+      <div className="flex justify-center rounded-2xl bg-panel py-16 ring-1 ring-transparent">
         <Spinner label="Playing out the rest of the season…" />
       </div>
     )
@@ -304,7 +304,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
         <div>
-          <h2 className="text-xl font-bold tracking-tight">Power rankings</h2>
+          <h2 className="text-xl font-bold">Power rankings</h2>
           <p className="mt-0.5 text-[12.5px] text-muted">
             Rest of season, Weeks {weeks[0]}
             {weeks.length > 1 && `–${weeks[weeks.length - 1]}`} · {result.sims.toLocaleString()} simulated seasons ·{' '}
@@ -316,8 +316,8 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
           </p>
         </div>
         {mine && (
-          <div className="rounded-xl bg-panel px-4 py-2.5 text-[13px] ring-1 ring-line">
-            You're <span className="font-bold text-teal">{ordinal(mine.rank)}</span> of {result.teams.length}
+          <div className="rounded-xl bg-panel px-4 py-2.5 text-[13px] ring-1 ring-transparent">
+            You're <span className="font-bold text-brand">{ordinal(mine.rank)}</span> of {result.teams.length}
             {inPlayoffs ? (
               mine.alive ? (
                 <>
@@ -364,8 +364,8 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
 
       {tab === 'outlook' && <Outlook result={result} teams={byId} meRosterId={meRosterId} />}
 
-      <div className={`overflow-hidden rounded-2xl bg-panel ring-1 ring-line ${tab === 'power' ? '' : 'hidden'}`}>
-        <div className={`${grid} border-b border-line px-3 py-2.5 text-[10.5px] font-semibold uppercase tracking-wider text-muted sm:px-4`}>
+      <div className={`overflow-hidden rounded-2xl bg-panel ${tab === 'power' ? '' : 'hidden'}`}>
+        <div className={`${grid} border-b border-line px-3 py-2.5 text-[12px] font-semibold text-muted sm:px-4`}>
           <span>#</span>
           <span>Team</span>
           <span className="text-right md:text-left">Pts / wk</span>
@@ -387,7 +387,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
           const isOpen = open === t.rosterId
           const fill = hi > lo ? 18 + (82 * (t.power - lo)) / (hi - lo) : 100
           return (
-            <div key={t.rosterId} className={`border-b border-line last:border-b-0 ${isMe ? 'bg-teal/[0.06]' : ''}`}>
+            <div key={t.rosterId} className={`border-b border-line last:border-b-0 ${isMe ? 'bg-brand/[0.06]' : ''}`}>
               <button
                 type="button"
                 onClick={() => setOpen(isOpen ? null : t.rosterId)}
@@ -402,7 +402,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
                   <span className="min-w-0">
                     <span className={`flex items-center gap-x-1.5 ${inPlayoffs ? 'flex-wrap' : ''}`}>
                       <span className={`break-words text-[14px] font-semibold ${inPlayoffs ? 'min-w-0' : ''}`}>{team.name}</span>
-                      {isMe && <span className="shrink-0 rounded bg-teal/20 px-1.5 text-[10px] font-bold text-teal">YOU</span>}
+                      {isMe && <span className="shrink-0 rounded bg-brand/20 px-1.5 text-[10px] font-bold text-brand">YOU</span>}
                     </span>
                     <span className="block break-words text-[11.5px] text-muted">
                       {!chopped && `${team.record.wins}-${team.record.losses}${team.record.ties ? `-${team.record.ties}` : ''} · `}
@@ -490,7 +490,7 @@ function TeamDetail({ t, result, players }: { t: TeamPower; result: PowerResult;
   return (
     <div className="pop-in grid gap-5 border-t border-line/60 bg-panel-2/50 px-4 py-4 md:grid-cols-3">
       <div>
-        <div className="mb-2 text-[10.5px] font-semibold uppercase tracking-wider text-muted">Best players, expected pts / game</div>
+        <div className="mb-2 text-[12px] font-semibold text-muted">Best players, expected pts / game</div>
         <ul className="space-y-1.5">
           {t.core.map((c) => {
             const p = players.get(c.id)
@@ -507,7 +507,7 @@ function TeamDetail({ t, result, players }: { t: TeamPower; result: PowerResult;
         </ul>
       </div>
       <div>
-        <div className="mb-2 text-[10.5px] font-semibold uppercase tracking-wider text-muted">Starters by position, pts / wk</div>
+        <div className="mb-2 text-[12px] font-semibold text-muted">Starters by position, pts / wk</div>
         <ul className="space-y-1.5">
           {result.positions.map((pos) => {
             const mine = t.positions[pos]
@@ -529,13 +529,13 @@ function TeamDetail({ t, result, players }: { t: TeamPower; result: PowerResult;
         </p>
       </div>
       <div>
-        <div className="mb-2 text-[10.5px] font-semibold uppercase tracking-wider text-muted">Expected score by week</div>
+        <div className="mb-2 text-[12px] font-semibold text-muted">Expected score by week</div>
         <div className="flex h-24 items-end gap-1.5">
           {result.weeks.map((w, i) => (
             <div key={w} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
               <span className="tabular text-[10.5px] text-muted">{Math.round(t.weekly[i])}</span>
               <span
-                className="w-full rounded-t bg-teal/70"
+                className="w-full rounded-t bg-brand/70"
                 style={{ height: `${Math.max(6, (100 * (t.weekly[i] - floor)) / Math.max(1, top - floor)) * 0.6}%` }}
               />
               <span className="tabular text-[10px] text-faint">W{w}</span>

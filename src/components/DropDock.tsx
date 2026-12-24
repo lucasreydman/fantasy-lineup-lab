@@ -22,12 +22,12 @@ function Zone({ side, team, label }: { side: string; team: Team; label: string }
     <div
       {...bind}
       className={`dock-zone flex min-w-0 flex-1 items-center gap-2.5 rounded-2xl border-2 border-dashed px-3 py-3 transition ${
-        over ? 'scale-[1.03] border-solid border-teal bg-teal/20' : 'border-teal/50 bg-panel'
+        over ? 'scale-[1.03] border-solid border-brand bg-brand/20' : 'border-brand/50 bg-panel'
       }`}
     >
       <TeamAvatar url={team.avatarUrl} name={team.name} size={32} />
       <div className="min-w-0">
-        <div className="text-[10.5px] font-semibold uppercase tracking-wider text-teal">{label}</div>
+        <div className="text-[12px] font-semibold text-brand">{label}</div>
         <div className="break-words text-[13px] font-semibold">{team.name}</div>
       </div>
     </div>

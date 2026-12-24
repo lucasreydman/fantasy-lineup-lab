@@ -12,10 +12,10 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { broken: 
     if (!this.state.broken) return this.props.children
     return (
       <div role="alert" className="mx-auto max-w-md px-4 pt-24 text-center">
-        <h1 className="text-[20px] font-bold tracking-tight">Something broke on this page.</h1>
+        <h1 className="text-[20px] font-bold">Something broke on this page.</h1>
         <p className="mt-2 text-[14px] leading-relaxed text-muted">Reloading usually fixes it. If it doesn't, open your league again.</p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
-          <button type="button" onClick={() => location.reload()} className="rounded-xl bg-teal px-5 py-3 text-[14px] font-semibold text-bg hover:brightness-110">
+          <button type="button" onClick={() => location.reload()} className="rounded-xl bg-brand px-5 py-3 text-[14px] font-semibold text-bg hover:brightness-110">
             Reload
           </button>
           <button

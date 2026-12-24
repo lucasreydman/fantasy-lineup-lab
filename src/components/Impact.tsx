@@ -35,7 +35,7 @@ export function HorizonPicker({ current, lastWeek, playoffs, value, onChange }: 
       : []),
   ].filter((p, i, all) => all.findIndex((q) => q.h.start === p.h.start && q.h.end === p.h.end) === i)
   const weeks = Array.from({ length: lastWeek - current + 1 }, (_, i) => current + i)
-  const select = 'rounded-lg bg-panel-3 px-2 py-1.5 text-[12px] font-medium outline-none ring-1 ring-line focus:ring-teal'
+  const select = 'rounded-lg bg-panel-3 px-2 py-1.5 text-[12px] font-medium outline-none ring-1 ring-line focus:ring-brand'
   return (
     <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
       <div className="flex max-w-full min-w-0 flex-wrap rounded-2xl bg-panel-2 p-1 ring-1 ring-line sm:flex-nowrap sm:rounded-full sm:whitespace-nowrap">
@@ -47,7 +47,7 @@ export function HorizonPicker({ current, lastWeek, playoffs, value, onChange }: 
               type="button"
               onClick={() => onChange(p.h)}
               className={`rounded-full px-3.5 py-1.5 text-[12px] font-semibold transition ${
-                active ? 'bg-teal text-bg' : 'text-muted hover:text-ink'
+                active ? 'bg-brand text-bg' : 'text-muted hover:text-ink'
               }`}
             >
               {p.label}
@@ -100,9 +100,9 @@ export function Impact({ me, partner, week, onWeek, hasTrade, players }: ImpactP
   const n = me.ev.weeks.length
   const range = n === 1 ? `Week ${me.ev.weeks[0].week}` : `Weeks ${me.ev.weeks[0].week}–${me.ev.weeks[n - 1].week}`
   return (
-    <div className="rounded-2xl bg-panel p-4 ring-1 ring-line">
+    <div className="rounded-2xl bg-panel p-4 ring-1 ring-transparent">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-[13px] font-semibold uppercase tracking-wider text-muted">Projected impact · {range}</h3>
+        <h3 className="text-[16px]">Projected impact · {range}</h3>
         {hasTrade && <Verdict me={me.ev.delta} partner={partner.ev.delta} />}
       </div>
       <div className="grid gap-3 md:grid-cols-2">
@@ -128,7 +128,7 @@ function ImpactCard({
       <div className="flex items-center gap-3">
         <TeamAvatar url={avatarUrl} name={name} size={36} />
         <div className="min-w-0 flex-1">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted">{label}</div>
+          <div className="text-[12px] font-semibold text-muted">{label}</div>
           <div className="break-words text-[14px] font-medium">{name}</div>
         </div>
         <div className="text-right">

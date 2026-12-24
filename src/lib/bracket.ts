@@ -172,7 +172,7 @@ export function seasonStatus(rosterId: number, brackets: Brackets, settings: Rec
   return { kind: 'missed', ...next }
 }
 
-export type StatusTone = 'up' | 'teal' | 'warn' | 'down' | 'muted'
+export type StatusTone = 'up' | 'brand' | 'warn' | 'down' | 'muted'
 
 /** A short pill and a line of detail for a status, e.g. "Bye" / "Semifinal in Week 16 vs the winner of A vs B". */
 export function describeStatus(
@@ -198,7 +198,7 @@ export function describeStatus(
         const [a, b] = f ? sidesOf(f, byW) : [null, null]
         if (a != null && b != null) vs = ` vs the winner of ${nameOf(a)} and ${nameOf(b)}`
       }
-      return { pill: 'Bye', tone: 'teal', detail: `${s.label}${s.nextWeek ? ` in Week ${s.nextWeek}` : ''}${vs}` }
+      return { pill: 'Bye', tone: 'brand', detail: `${s.label}${s.nextWeek ? ` in Week ${s.nextWeek}` : ''}${vs}` }
     }
     case 'eliminated':
       return { pill: 'Eliminated', tone: 'down', detail: `${s.label}. ${s.next ? `Next: ${s.next}` : 'Season over'}.` }
@@ -208,7 +208,7 @@ export function describeStatus(
       return s.place === 1
         ? { pill: 'Champion', tone: 'warn', detail: 'Won the league' }
         : s.place === 2
-          ? { pill: 'Runner-up', tone: 'teal', detail: 'Lost in the championship' }
+          ? { pill: 'Runner-up', tone: 'brand', detail: 'Lost in the championship' }
           : s.place
             ? { pill: `${ordinal(s.place)} place`, tone: 'muted', detail: 'Season over' }
             : { pill: 'Season over', tone: 'muted', detail: '' }
@@ -217,7 +217,7 @@ export function describeStatus(
 
 export const TONE_CLASS: Record<StatusTone, string> = {
   up: 'bg-up/15 text-up',
-  teal: 'bg-teal/15 text-teal',
+  brand: 'bg-brand/15 text-brand',
   warn: 'bg-warn/15 text-warn',
   down: 'bg-down/15 text-down',
   muted: 'bg-panel-3 text-muted',

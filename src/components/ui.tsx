@@ -165,13 +165,13 @@ export function Delta({ value, className = '', digits = 2 }: { value: number; cl
 export function Spinner({ label }: { label?: string }) {
   return (
     <div className="flex items-center gap-3 text-sm text-muted">
-      <span className="h-4 w-4 animate-spin rounded-full border-2 border-line border-t-teal" />
+      <span className="h-4 w-4 animate-spin rounded-full border-2 border-line border-t-brand" />
       {label}
     </div>
   )
 }
 
-const GRADE_TONE = ['var(--color-up)', 'var(--color-teal)', 'var(--color-ink)']
+const GRADE_TONE = ['var(--color-up)', 'var(--color-brand)', 'var(--color-ink)']
 
 /**
  * "High-end WR1": the band a player sits in at his position (bands the size of the
