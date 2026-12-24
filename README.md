@@ -125,7 +125,7 @@ Draft picks are listed but not valued. Sleeper keeps each past week's final proj
 
 ## Player news and trade alerts
 
-- **Player card**: tap a player (or click a name on desktop) for injury and practice detail, this week's projection breakdown, the latest news from Sleeper's feed (Rotowire, FantasyPros, RotoBaller, with analysis), and that player's actions.
+- **Player card**: tap a player (or click a name on desktop) for injury and practice detail, this week's projection breakdown, the latest news from Sleeper's feed (Rotowire, FantasyPros, RotoBaller, with analysis), and that player's actions. On the Players tab, another team's player also gets a "Build a trade" link into the trade lab while the league can still trade.
 - **Flags** (`src/lib/flags.ts`): injury designation with body part and notes, practice report, roster status, not on an NFL team, upcoming bye, a zero rest-of-season projection, news in the last 3 days.
 - **Heads up before you trade**: every player the trade brings you (in the deal, or a pickup or IR activation that follows from it) with a problem is listed under the verdict with his latest headline. Recent news alone lists him only when the headline sounds like trouble, not for a game recap. Sleeper's injury tag can lag the news by a day, so when the newest headline says a tagged player is good to go (or ruled out) the alert says so.
 

@@ -64,11 +64,13 @@ interface Props {
   /** Where his game stands, when `week` is the week in progress. */
   live?: PlayerLive | null
   actions?: RowAction[]
+  /** Opens the trade lab with him coming to you: another team's player, while trades are open. */
+  tradeLink?: string
   onClose: () => void
 }
 
 /** A player's card: what's wrong (if anything), this week's projection, the latest news, and what you can do. */
-export function PlayerSheet({ id, player, flags, week, opponent, points, blend, live, actions = [], onClose }: Props) {
+export function PlayerSheet({ id, player, flags, week, opponent, points, blend, live, actions = [], tradeLink, onClose }: Props) {
   const playing = live && live.state !== 'pre' ? live : null
   const [news, setNews] = useState<NewsItem[] | null>(null)
   const [newsError, setNewsError] = useState(false)
@@ -215,6 +217,14 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
             </div>
           </Block>
         </div>
+
+        {tradeLink && (
+          <div className="shrink-0 border-t border-line px-5 pt-3 pb-4">
+            <a href={tradeLink} className={`block rounded-2xl px-4 py-3 text-center text-[14px] font-semibold transition active:scale-[0.98] ${ACTION_TONE.teal}`}>
+              Build a trade
+            </a>
+          </div>
+        )}
 
         {actions.length > 0 && (
           <div className="flex shrink-0 flex-col gap-2 border-t border-line px-5 pt-3 pb-4 sm:flex-row sm:flex-wrap">

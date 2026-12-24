@@ -3,7 +3,7 @@ import { starterSlots } from '../lib/lineup'
 import { edgeReliability, rankPlayers, type PlayerRank, type PlayerRankings, type PositionMath } from '../lib/playerRanks'
 import { gameLabel, type LiveWeek } from '../lib/live'
 import type { ProjectionMode } from '../lib/scoring'
-import { playoffWeeks } from '../lib/season'
+import { playoffWeeks, tradesOpen } from '../lib/season'
 import type { League, Player, Team } from '../lib/types'
 import { useLeagueBoard } from '../lib/useProjections'
 import type { SharedPickups } from '../lib/trade'
@@ -133,6 +133,11 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
           ? `over Weeks ${rankWeeks[0]}–${rankWeeks[rankWeeks.length - 1]}`
           : `in Week ${rankWeeks[0]}`
   const math = new Map(rankings.positions.map((m) => [m.pos, m]))
+  const tradeLink = (id: string) => {
+    const owner = ownerOf.get(id)
+    if (!owner || owner.rosterId === meRosterId || !tradesOpen(league, currentWeek)) return undefined
+    return `?${new URLSearchParams({ league: league.league_id, view: 'trade', me: String(meRosterId), vs: String(owner.rosterId), recv: id, proj: mode })}`
+  }
   // A player with nothing projected this week who isn't on bye is out: the week his projection resumes, if it does.
   const backWeek = (id: string) => {
     if (board.scorer.proj(id, currentWeek) > 0 || opponentOf(board.projections.get(id), currentWeek) === 'BYE') return null
@@ -357,7 +362,7 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
       </p>
 
       {card && (
-        <BoardSheet id={card} board={board} players={players} currentWeek={currentWeek} rosWeeks={rosWeeks} onClose={closeCard} />
+        <BoardSheet id={card} board={board} players={players} currentWeek={currentWeek} rosWeeks={rosWeeks} tradeLink={tradeLink(card)} onClose={closeCard} />
       )}
     </div>
   )

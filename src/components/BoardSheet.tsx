@@ -12,13 +12,14 @@ export function opponentOf(proj: PlayerProjections | undefined, week: number): s
 
 /** The player card, fed from a league-wide board (My team, Player rankings). */
 export function BoardSheet({
-  id, board, players, currentWeek, rosWeeks, onClose,
+  id, board, players, currentWeek, rosWeeks, tradeLink, onClose,
 }: {
   id: string
   board: LeagueBoard
   players: Map<string, Player>
   currentWeek: number
   rosWeeks: number[]
+  tradeLink?: string
   onClose: () => void
 }) {
   const proj = board.projections.get(id)
@@ -37,6 +38,7 @@ export function BoardSheet({
       points={board.scorer.points(id, currentWeek)}
       blend={board.scorer.detail(id, currentWeek)}
       live={board.scorer.live(id)}
+      tradeLink={tradeLink}
       onClose={onClose}
     />
   )
