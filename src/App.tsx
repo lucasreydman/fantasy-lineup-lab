@@ -609,9 +609,7 @@ export default function App() {
       </main>
 
       <footer className="safe-bottom mx-auto max-w-6xl px-4 pb-10 text-[11px] leading-relaxed text-faint">
-        {!over && !standIn && <>Projections from Sleeper, or Lineup Lab's (sportsbook props, game lines, ESPN, matchup, health), scored with your league's exact scoring settings. Lineups are the optimal
-        projected lineup for each week. The current week is live: a game in progress counts the points scored so far plus the projection for the time left, a finished game
-        counts what was actually scored, and a player whose game has kicked off is locked where his manager had him.</>} Not affiliated with Sleeper.
+        {!over && !standIn && <>Scored with your league's exact settings.</>} Not affiliated with Sleeper.
         {loaded && !install.installed && (
           <button type="button" onClick={() => setShowInstall(true)} className="mt-3 block text-[12px] font-semibold text-teal sm:hidden">
             Get the app

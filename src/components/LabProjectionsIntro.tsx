@@ -2,27 +2,6 @@ import type { ReactNode } from 'react'
 import type { BlendCtx } from '../lib/blend'
 import { useDialog } from '../lib/dialog'
 
-const FOREVER = 'lineuplab:introHidden'
-const SESSION = 'lineuplab:introSeen'
-
-/** First switch to Lineup Lab projections explains them, unless hidden for this session or for good. */
-export function shouldShowIntro(): boolean {
-  try {
-    return !localStorage.getItem(FOREVER) && !sessionStorage.getItem(SESSION)
-  } catch {
-    return true
-  }
-}
-
-function remember(forever: boolean) {
-  try {
-    sessionStorage.setItem(SESSION, '1')
-    if (forever) localStorage.setItem(FOREVER, '1')
-  } catch {
-    /* private mode: it'll just show again */
-  }
-}
-
 const STEPS: { title: string; body: ReactNode }[] = [
   {
     title: 'Sportsbooks lead',
@@ -44,27 +23,27 @@ const STEPS: { title: string; body: ReactNode }[] = [
     title: 'Health',
     body: 'Out and IR players go to zero. A Questionable player counts at his chance of playing, from the latest practice report (ESPN and NFL.com): about 98% after a full practice, 80% limited, 11% if he missed the week’s last one. Quarterbacks and concussions run lower.',
   },
+  {
+    title: 'During games',
+    body: 'A game in progress counts the points scored so far plus the projection for the time left; a finished game counts what was actually scored. Lineups are the best projected one for each week, but a player whose game has kicked off stays where his manager had him.',
+  },
 ]
 
 export function LabProjectionsIntro({ ctx, onClose }: { ctx: BlendCtx | null; onClose: () => void }) {
-  const close = (forever: boolean) => {
-    remember(forever)
-    onClose()
-  }
-  const dialog = useDialog(() => close(false))
+  const dialog = useDialog(onClose)
 
   return (
     <div
       ref={dialog}
       tabIndex={-1}
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 outline-none backdrop-blur-sm sm:items-center sm:p-4"
-      onClick={() => close(false)}
+      onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="lab-intro-title"
     >
-      {/* Buttons sit outside the scroll area: on a phone the explanation scrolls, and the
-          live counts loading in must never shift the buttons under a thumb. */}
+      {/* The button sits outside the scroll area: on a phone the explanation scrolls, and the
+          live counts loading in must never shift it under a thumb. */}
       <div
         onClick={(e) => e.stopPropagation()}
         className="pop-in safe-bottom flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-3xl bg-panel ring-1 ring-line sm:rounded-3xl"
@@ -107,20 +86,13 @@ export function LabProjectionsIntro({ ctx, onClose }: { ctx: BlendCtx | null; on
           player's points to see how each step moved them; the small number underneath is Sleeper's.
         </div>
         </div>
-        <div className="flex shrink-0 flex-col gap-2 border-t border-line px-6 pt-4 pb-5 sm:flex-row-reverse">
+        <div className="shrink-0 border-t border-line px-6 pt-4 pb-5">
           <button
             type="button"
-            onClick={() => close(false)}
-            className="flex-1 rounded-xl bg-wr px-4 py-3 text-[14px] font-semibold text-bg transition hover:brightness-110 active:scale-[0.98]"
+            onClick={onClose}
+            className="w-full rounded-xl bg-wr px-4 py-3 text-[14px] font-semibold text-bg transition hover:brightness-110 active:scale-[0.98]"
           >
             Got it
-          </button>
-          <button
-            type="button"
-            onClick={() => close(true)}
-            className="flex-1 rounded-xl bg-panel-3 px-4 py-3 text-[14px] font-semibold text-ink transition hover:bg-line active:scale-[0.98]"
-          >
-            Got it, don't show again
           </button>
         </div>
       </div>

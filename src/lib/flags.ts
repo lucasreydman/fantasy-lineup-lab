@@ -95,8 +95,6 @@ export function unsaid(flags: Flag[], p: Player | undefined): Flag[] {
   return flags.filter((f) => f.level !== 'info' && !said.includes(f.label) && !f.label.startsWith('On bye'))
 }
 
-export const worstLevel = (flags: Flag[]): FlagLevel | null => flags[0]?.level ?? null
-
 const CLEARED = /\b(good to go|off (the )?injury report|no injury designation|without (an )?injury designation|won'?t carry (an )?(injury )?designation|cleared to play|will play|expected to play|full participant|fully participat|activated)\b/i
 const RULED_OUT = /\b(ruled out|won'?t play|will not play|is out for|out for (the )?(season|year|week)|(placed on|shifts to|lands on) (injured reserve|ir)|season-ending|out indefinitely)\b/i
 

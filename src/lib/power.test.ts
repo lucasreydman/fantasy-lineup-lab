@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { injuryStart, outlook } from './availability'
 import {
-  faabRate, gradeTrade, highlights, replacementByPosition, splitReversed, tradeWeek, traderBoard, traderRankings, type HistoryCtx,
+  faabRate, gradeTrade, replacementByPosition, splitReversed, tradeWeek, traderBoard, traderRankings, type HistoryCtx,
 } from './history'
 import {
   finalPlaces, fromTables, playoffRounds, positionDepth, powerRankings, projectedBracket, replacementLevels, toTables, type PowerInput,
@@ -355,8 +355,6 @@ describe('trade history', () => {
     expect(robbery).toMatchObject({ kind: 'robbery', winnerThen: 1, winnerNow: 1 })
     const level: HistoryCtx = { ...ctx, projected: (_, w) => (w < 6 ? 12 : 12), actual: (id) => (id === 'star' ? 30 : 12) }
     expect(gradeTrade(trade({}), level)).toMatchObject({ kind: 'aged', winnerThen: null, winnerNow: 1 })
-    const notes = highlights([robbery], (r) => `T${r}`, (id) => id)
-    expect(notes.map((h) => h.key)).toContain('robbery')
   })
 
   it('keeps the labels proportionate and never contradictory', () => {

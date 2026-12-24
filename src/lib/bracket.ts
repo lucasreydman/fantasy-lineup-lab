@@ -196,12 +196,6 @@ export const TONE_CLASS: Record<StatusTone, string> = {
   muted: 'bg-panel-3 text-muted',
 }
 
-/** Every game on the title path whose two sides are known and that's still to be decided, in `round`. */
-export function liveTitleGames(winners: BracketMatch[], round: number) {
-  const byW = new Map(winners.map((m) => [m.m, m]))
-  return titleGames(winners).filter((m) => m.r === round).map((m) => ({ match: m, sides: sidesOf(m, byW) }))
-}
-
 /** Teams still in the title chase: in the winners bracket and not beaten in a title-path game. */
 export function aliveTeams(winners: BracketMatch[]): Set<number> {
   const alive = new Set<number>()
