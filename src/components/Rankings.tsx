@@ -306,6 +306,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
             Rest of season, Weeks {weeks[0]}
             {weeks.length > 1 && `–${weeks[weeks.length - 1]}`} · {result.sims.toLocaleString()} simulated seasons ·{' '}
             {data.lab ? 'Lineup Lab projections' : "Sleeper projections (market data didn't load)"}
+            {inPlayoffs && '. Win chances here are simulated, so they can differ from Matchup’s.'}
           </p>
         </div>
         {mine && (
