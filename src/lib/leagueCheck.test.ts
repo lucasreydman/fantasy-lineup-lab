@@ -5,7 +5,7 @@ import type { League, MatchupRow, Player, Team } from './types'
 
 const none = { activations: [], toIr: [], drops: [] }
 // `addAt` past the end: the pickup comes last.
-const todo = { moves: [], after: null, add: null, addBy: null, addAt: 9, noLineup: false, gain: 0, forWeek: null }
+const todo = { moves: [], after: null, add: null, addBy: null, addAt: 9, noLineup: false, addRest: 0, gain: 0, forWeek: null }
 const swap = (over = {}) => ({ slot: 'WR', in: 'a', out: 'b', shifts: [], gain: 4, tossUp: false, by: 200, ...over })
 const step = (over = {}) => ({ in: null, out: null, to: null, fromIr: false, ...over })
 const add = { id: 'fa', net: 3, drops: ['cut'], toIr: ['hurt'] }
@@ -46,6 +46,14 @@ describe('a league in one line', () => {
     const start = { by: 200, swap: swap({ in: 'fa', tossUp: true }) }
     expect(lineOf({ ...todo, moves: [start], add, addAt: 0 }, true)).toMatchObject({ first: ['Add', { id: 'fa' }, ',', 'move', { id: 'hurt' }, 'to IR', ',', 'drop', { id: 'cut' }], count: 2, gain: 3, expected: true, tossUp: false })
     expect(lineOf({ ...todo, gain: 4, moves: [start, { by: 300, swap: swap() }], add, addAt: 0 }, true)).toMatchObject({ count: 3, gain: 4, expected: false })
+  })
+
+  it("adds what the pickup's start is worth beyond him, which is no toss-up", () => {
+    const start = { by: 200, swap: swap({ in: 'fa', gain: 9 }) }
+    const close = { by: 300, swap: swap({ tossUp: true, gain: 0.5 }) }
+    expect(lineOf({ ...todo, gain: 6, addRest: 6, moves: [start], add, addAt: 0 }, false)).toMatchObject({ gain: 9, tossUp: false })
+    expect(lineOf({ ...todo, gain: 6.5, addRest: 6, moves: [start, close], add, addAt: 0 }, false)).toMatchObject({ gain: 6.5, tossUp: false })
+    expect(lineOf({ ...todo, gain: 0.7, addRest: 0.2, moves: [start, close], add, addAt: 0 }, false)).toMatchObject({ gain: 0.7, tossUp: true })
   })
 
   it('says a toss-up is one only when every swap is', () => {

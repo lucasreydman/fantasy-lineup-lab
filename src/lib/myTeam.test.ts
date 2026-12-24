@@ -163,9 +163,9 @@ describe('the pickup in the list', () => {
     const { todo, line, lineup, shown } = run({ points: { rb1: 5, rb2: 8, rb3: 1, rb5: 15 }, active: ['rb1', 'rb2', 'rb3'], states: ['pre', 'pre'], slots: ['RB', 'BN', 'BN'] })
     expect(todo).toMatchObject({ add: { id: 'rb5', drops: ['rb3'] }, addAt: 0, joined: true, moves: [{ swap: { slot: 'RB', in: 'rb5', out: 'rb1' } }] })
     expect(todo.moves).toHaveLength(1)
-    // His points are on the pickup's line, not the swaps' total too.
-    expect(todo.gain).toBe(0)
-    expect(line).toMatchObject({ first: ['Add', { id: 'rb5' }, ',', 'drop', { id: 'rb3' }], count: 2, gain: todo.add!.net })
+    // Set for 5, the bench could make it 8 and he makes it 15: 7 of it is the pickup's, the other 3 the swaps'.
+    expect(todo).toMatchObject({ addRest: 3, gain: 3 })
+    expect(line).toMatchObject({ first: ['Add', { id: 'rb5' }, ',', 'drop', { id: 'rb3' }], count: 2, gain: todo.add!.net + 3 })
     // The projection and the lineup below stay today's roster's.
     expect([lineup.total, shown[0].playerId]).toEqual([8, 'rb2'])
   })

@@ -12,7 +12,7 @@ import { starterSlots } from './lineup'
 import { loadLive, type LiveWeek } from './live'
 import { clocksFrom, gameFor, withLineups } from './liveMatchup'
 import { loadBlendFeeds } from './market'
-import { firstLock, leagueNumbers, sitsOut, teamNow, type Todo } from './myTeam'
+import { firstLock, leagueNumbers, sitsOut, teamNow, tooClose, type Todo } from './myTeam'
 import { withCurrentInjuries } from './reports'
 import { makeScorer, withLive, type ProjectionMode } from './scoring'
 import { isChopped, playoffWeeks, weekFor } from './season'
@@ -31,7 +31,7 @@ export interface LeagueLine {
   later: boolean
   /** How many things are on the list. */
   count: number
-  /** Points this week from the lineup as set to the best one, or the pickup's when that's all there is. */
+  /** Points this week from the lineup as set to the best one, with the pickup's when that's all there is. */
   gain: number
   /** `gain` is weighed by the chance of still playing. */
   expected: boolean
@@ -81,7 +81,6 @@ export function lineOf(
   weighted: boolean,
 ): LeagueLine {
   const { moves, after, add, noLineup } = todo
-  const swaps = moves.flatMap((m) => (m.swap && m.swap.in !== add?.id ? [m.swap] : []))
   const makeRoom = (out: string, ir: boolean): Words => [ir ? 'move' : 'drop', { id: out }, ...(ir ? ['to IR'] : [])]
   const then = (parts: Words[]): Words => parts.flatMap((p, i) => (i ? [',', ...p] : p))
   let first: Words | null = null
@@ -103,9 +102,9 @@ export function lineOf(
     first,
     later: !!after && after.activations.length + after.toIr.length + after.drops.length > 0,
     count: moves.length + (noLineup ? 1 : 0) + (add ? 1 : 0),
-    gain: onlyAdd ? add.net : todo.gain,
+    gain: onlyAdd ? add.net + todo.gain : todo.gain,
     expected: onlyAdd && weighted,
-    tossUp: swaps.length > 0 && swaps.every((x) => x.tossUp),
+    tossUp: moves.some((m) => m.swap && m.swap.in !== add?.id) && tooClose(todo),
     lock: firstLock(todo),
     forWeek: todo.forWeek,
   }

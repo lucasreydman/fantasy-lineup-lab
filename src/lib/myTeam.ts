@@ -319,6 +319,11 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
   // Too healthy for the IR slot he's in, and nothing on the page moves him: no add goes through until something does.
   const moving = [...steps, ...(waits ? rosterSteps(team, waits, ctx.limit) : [])].flatMap((s) => [s.in, s.out])
   const blocking = liveWeeks.length ? team.reserve.filter((id) => !env.irEligible(id) && !moving.includes(id)) : []
+  // His swap can be worth more than the pickup adds: the starter he replaces is dead weight whoever takes the spot.
+  // That part is the lineup's as it's set, so it counts with the swaps.
+  const share = joined ? add!.ev.weeks[0].after.total - add!.ev.weeks[0].before.total : 0
+  const his = joined?.swaps.find((x) => x.in === add!.id)
+  const addRest = his ? Math.round((his.gain - share) * 100) / 100 : 0
   const todo = {
     moves: list.moves,
     /** This week is final: the week the moves are for. */
@@ -331,8 +336,10 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
     /** The swaps count on the pickup: who he starts over is in them, not on his own line. */
     joined: !!joined,
     noLineup: !next && !noGame && !bestBall && !setIn.length,
+    /** What the swap that starts the pickup is worth beyond the pickup's own points. */
+    addRest,
     // The swaps' own points. One made only for a plan is counted on the plan's line, the pickup's own on his.
-    gain: (swaps?.swaps ?? []).reduce((sum, x) => sum + (x.in === add?.id || plans.some((p) => p.sitsNow && p.id === x.in) ? 0 : x.gain), 0),
+    gain: Math.max(0, (swaps?.swaps ?? []).reduce((sum, x) => sum + (x.in === add?.id || plans.some((p) => p.sitsNow && p.id === x.in) ? 0 : x.gain), addRest)),
   }
 
   // Where the best lineup goes on screen: late games in the flex, for free. Never a move in the list.
@@ -368,6 +375,10 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
 }
 
 export type Todo = ReturnType<typeof teamNow>['todo']
+
+/** Every swap is too close to call, with nothing much more to gain from the one that starts the pickup. */
+export const tooClose = (todo: { moves: Todo['moves']; add: { id: string } | null; addRest: number }) =>
+  todo.addRest < 1 && todo.moves.every((m) => !m.swap || m.swap.tossUp || m.swap.in === todo.add?.id)
 
 /** The first kickoff anything on the list has to beat (ms). */
 export const firstLock = (todo: Pick<Todo, 'moves' | 'addBy'>) => firstOf([...todo.moves.map((m) => m.by), todo.addBy])

@@ -6,7 +6,7 @@ import { gameLabel, type LiveWeek } from '../lib/live'
 import { chopFor, chopLabel, chopTone } from '../lib/chopped'
 import { bestNote, gameFor, winLabel, withLineups } from '../lib/liveMatchup'
 import { tossUp, type RosterStep, type Swap } from '../lib/moves'
-import { firstLock, leagueNumbers, sitsOut, teamNow } from '../lib/myTeam'
+import { firstLock, leagueNumbers, sitsOut, teamNow, tooClose } from '../lib/myTeam'
 import type { Plan } from '../lib/plan'
 import type { ProjectionMode } from '../lib/scoring'
 import { isChopped, playoffWeeks, tradesOpen } from '../lib/season'
@@ -504,6 +504,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
                 {x.tossUp && <span className="text-[11px] font-medium"> toss-up</span>}
               </span>
             )}
+            {x && x.in === todo.add?.id && todo.addRest > 0.05 && <span className="tabular text-[14px] font-bold text-up">{gainOf(todo.addRest)}</span>}
             {plan && (
               <span className="tabular text-[14px] font-bold text-warn">
                 {gainOf(plan.gain)}
@@ -640,7 +641,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
           title={todo.moves.length || todo.add || waiting.length ? 'Do this, in order' : todo.forWeek ? 'Next week' : 'This week'}
           aside={
             todo.gain > 0.005 && (
-              <span className={`tabular text-[13px] font-bold ${swapsLeft.every((x) => x.tossUp || x.in === todo.add?.id) ? 'text-muted' : 'text-up'}`}>{gainOf(todo.gain)} pts from lineup swaps</span>
+              <span className={`tabular text-[13px] font-bold ${tooClose(todo) ? 'text-muted' : 'text-up'}`}>{gainOf(todo.gain)} pts from lineup swaps</span>
             )
           }
         >
