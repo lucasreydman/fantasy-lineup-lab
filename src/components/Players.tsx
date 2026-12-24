@@ -188,7 +188,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
   // A player ruled out this week: the week he's likely to be back, or his odds of making the last one.
   const backOf = (id: string) => {
     const tag = tagOf(players.get(id))
-    if (!tag || !['Out', 'Doubtful', 'IR', 'PUP', 'Sus'].includes(tag)) return null
+    if (!tag || !['Out', 'Doubtful', 'IR', 'PUP', 'Sus', 'NA', 'DNR'].includes(tag)) return null
     if (board.scorer.proj(id, currentWeek) > 0 || opponentOf(board.projections.get(id), currentWeek) === 'BYE') return null
     return returnOdds(board.scorer, id, rosWeeks, tag !== 'Sus')
   }

@@ -113,7 +113,8 @@ export function injuryStart(
   if (!p || !SKILL.has(p.pos)) return null
   const ir = p.status === 'Injured Reserve' || p.status === 'PUP' || p.injury === 'IR' || p.injury === 'PUP'
   const tag = p.injury ?? ''
-  if (!ir && tag !== 'Out' && tag !== 'Doubtful') return null
+  // Suspended or off the roster count as Out: how long isn't known, but he isn't sure to be back next week.
+  if (!ir && !['Out', 'Doubtful', 'Sus', 'NA', 'DNR'].includes(tag)) return null
   const qb = p.pos === 'QB'
   const group = injuryGroup(p)
   // Hurt in this week's game.

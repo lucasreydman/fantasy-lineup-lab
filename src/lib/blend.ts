@@ -380,6 +380,7 @@ export function blendPlayer(
     if (pos === 'WR' && 'bonus_rec_wr' in stats) stats.bonus_rec_wr = stats.rec
   }
   const propped = new Set<string>()
+  let doubt = 1
 
   if (priced) {
     // 0. consensus with ESPN
@@ -388,7 +389,12 @@ export function blendPlayer(
     // player who isn't expected to play looks like before his tag changes. (Not defenses: their
     // stats aren't among the ones read from ESPN.)
     const espnLine = !!ext && Object.keys(ext.stats).length > 0
-    if (ext && (espnLine || (wk && ctx.espnPosted && pos !== 'DEF'))) {
+    const espnZero = !!ext && !espnLine && !!wk && ctx.espnPosted && pos !== 'DEF'
+    // With a health doubt on him already, the zero is that same doubt: it caps his chance of playing
+    // below, unless a book still prices him, and leaves what he'd score if he plays alone.
+    if (espnZero && healthFactor(player) < 1) {
+      if (!ctx.propsById.has(id)) doubt = ESPN_WEIGHT
+    } else if (ext && (espnLine || espnZero)) {
       if (wk) {
         const keys = new Set([...Object.keys(ext.stats), ...Object.keys(stats).filter((k) => ESPN_KEYS.has(k))])
         for (const k of keys) stats[k] = ESPN_WEIGHT * (ext.stats[k] ?? 0) + (1 - ESPN_WEIGHT) * (stats[k] ?? 0)
@@ -496,7 +502,7 @@ export function blendPlayer(
   let ifPlays = points
   // 4. health, priced week only (later weeks: Sleeper's own line already reflects long absences)
   if (priced) {
-    const f = healthFactor(player)
+    const f = Math.min(healthFactor(player), doubt)
     if (f === 0) ifPlays = 0
     if (f < 1) {
       contrib.health = r2(points * f - points)

@@ -353,6 +353,7 @@ describe('injuryStart and outlook', () => {
 
   it('a first game Out: the measured rate, moved by the injury', () => {
     expect(injuryStart(player({ injury: 'Out' }), 1, pre)!.first).toBeCloseTo(0.35, 2)
+    for (const injury of ['Sus', 'NA', 'DNR']) expect(injuryStart(player({ injury }), 1, pre)!.first).toBeCloseTo(0.35, 2)
     expect(injuryStart(player({ injury: 'Out', pos: 'QB' }), 1, pre)!.first).toBeCloseTo(0.21, 2)
     expect(injuryStart(player({ injury: 'Out', bodyPart: 'Concussion' }), 1, pre)!.first).toBeCloseTo(0.35 * 1.34, 2)
     expect(injuryStart(player({ injury: 'Out', bodyPart: 'Ankle' }), 1, pre)!.first).toBeCloseTo(0.35 * 0.71, 2)

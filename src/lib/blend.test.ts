@@ -82,6 +82,23 @@ describe('blendPlayer', () => {
     expect(consensus(250, { pos: 'DEF' }).points).toBe(16)
   })
 
+  it("counts ESPN's zero and a health doubt once, as the lower chance of the two", () => {
+    const week = (plays: number) => ({ week: { status: 'Questionable', fromReport: true, practice: 'limited' as const, cleared: false, plays } })
+    expect(consensus(250, week(0.8))).toMatchObject({ points: 8, ifPlays: 16 })
+    expect(consensus(250, week(0.11))).toMatchObject({ points: 1.76, ifPlays: 16 })
+    expect(consensus(50, week(0.8))).toMatchObject({ points: 12.8, ifPlays: 16 })
+  })
+
+  it("lets a book that still prices a doubtful player overrule ESPN's zero", () => {
+    const others = Array.from({ length: 250 }, (_, i) => player(`x${i}`, 'A', `Player${i}`, 'WR', 'NYG', { espnId: 1000 + i }))
+    const hurt = { ...wr, espnId: 7, week: { status: 'Questionable', fromReport: true, practice: 'limited' as const, cleared: false, plays: 0.8 } }
+    const all = new Map([hurt, ...others].map((x) => [x.id, x as Player]))
+    const lines = others.map((x) => ({ espnId: x.espnId!, name: 'x', team: 'NYG', pos: 'WR', stats: { rec: 3 }, status: 'ACTIVE' }))
+    const zero = { espnId: 7, name: `${wr.first} ${wr.last}`, team: wr.team, pos: 'WR', stats: {}, status: 'QUESTIONABLE' }
+    const at = (espn: typeof lines) => blendPlayer(buildBlendCtx({ ...market, espn } as typeof market, null, all), wr.id, hurt, 5, wk, PPR).points
+    expect(at([...lines, zero as unknown as (typeof lines)[number]])).toBe(at(lines))
+  })
+
   it('keeps the number without the odds for a player who takes the field', () => {
     const week = { status: 'Questionable', fromReport: false, practice: 'none' as const, cleared: false, plays: 0.02 }
     const r = blendPlayer(ctx, wr.id, { ...wr, week }, 5, wk, PPR)
