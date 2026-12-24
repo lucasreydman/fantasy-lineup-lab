@@ -165,6 +165,17 @@ describe('the week\'s game, as My team and Matchup both show it', () => {
     expect(bestNote(play([row(1, ['later'], ['later']), row(2, ['later2'], ['bye', 'later2'])]))).toBeNull()
   })
 
+  it('counts a healthy player on IR in the best lineup, not in the one set', () => {
+    const rows: [MatchupRow, MatchupRow] = [row(1, ['bye'], ['bye', 'later']), row(2, ['later2'], ['later2'])]
+    const mine = { ...team(1, ['bye']), reserve: ['later'] }
+    const g = gameFor([mine, team(2, ['later2'])], {
+      league: { roster_positions: ['WR', 'BN', 'IR'], settings: {} } as unknown as League,
+      players: PLAYERS, week: WEEK, board: { scorer, projections }, rows, games: clocksFrom(live), roundWeeks: [WEEK], earlier: new Map(), factorOf: () => 1,
+    })
+    expect(g.win).toBeLessThan(0.25)
+    expect(g.bestWin).toBeCloseTo(0.5)
+  })
+
   it('is over once everyone in both lineups has played, whoever sat', () => {
     const g = play([row(1, ['done'], ['done', 'later'], { done: 22.2 }), row(2, ['benchDone'], ['benchDone'], { benchDone: 3.1 })])
     expect(g).toMatchObject({ over: true, win: 1 })

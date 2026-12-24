@@ -5,6 +5,7 @@
 import type { LiveGame, LiveSnapshot } from '../../shared/live'
 import { gameLabel, type LiveWeek } from './live'
 import { lineupAt, optimizeLineup, starterSlots } from './lineup'
+import { readyRoster } from './moves'
 import { phi, scoreSd } from './power'
 import { onPace, weekLock, type Scorer } from './scoring'
 import type { League, MatchupRow, Player, PlayerProjections, Team } from './types'
@@ -276,7 +277,9 @@ export function gameFor(
 
   const sideOf = (team: Team) => {
     const row = ctx.rows.find((r) => r.roster_id === team.rosterId)
-    const best = lineupAt(team.active, week, {
+    // A best lineup can use a player who only has to be moved off IR. In best ball he scores nothing until he is.
+    const roster = bestBall ? team.active : readyRoster(team, week, scorer.points, players, league.settings)
+    const best = lineupAt(roster, week, {
       slots, points: scorer.points, positionsOf, lock: weekLock(scorer, { ...team, starters: row?.starters ?? [] }, bestBall),
     })
     const bestIds = best.slots.map((s) => s.playerId)
@@ -301,7 +304,7 @@ export function gameFor(
     const bench = (row?.players ?? []).filter((id) => !sidelined.has(id)).map(lineOf)
     bench.sort((a, b) => b.actual - a.actual || b.proj - a.proj)
     // A two-week round: the earlier week's points and the later week's projection count too.
-    const extra = roundExtra(ctx.earlier.get(team.rosterId) ?? 0, later, slots, team.active, scorer.points, positionsOf, posOf)
+    const extra = roundExtra(ctx.earlier.get(team.rosterId) ?? 0, later, slots, roster, scorer.points, positionsOf, posOf)
     const totalOf = (lines: (LiveLine | null)[]) => withRound(liveTotal(lines.filter((l) => l !== null), posOf), extra)
     const total = totalOf(starters.map((s) => s.line))
     if (bestBall) {

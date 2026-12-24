@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { playerFlags, type Flag } from '../lib/flags'
-import { irEligible, irTags, lineupAt, rosterLimit, starterSlots, type Lineup } from '../lib/lineup'
+import { irEligible, irTags, lineupAt, rosterLimit, SLOT_LABEL, starterSlots, type Lineup } from '../lib/lineup'
 import { aliveTeams, describeStatus, playoffSeeds, seasonStatus, standingOrder, survivalWeights, TONE_CLASS } from '../lib/bracket'
 import { gameLabel, type LiveWeek } from '../lib/live'
 import { bestNote, gameFor, roundExtra, winLabel } from '../lib/liveMatchup'
+import { firstOf, movesNow, readyRoster, rosterSteps, startSit, tossUp } from '../lib/moves'
 import { edgeReliability, rankPlayers } from '../lib/playerRanks'
 import { positionDepth, scoreSd } from '../lib/power'
 import { weekLock, type ProjectionMode } from '../lib/scoring'
@@ -113,8 +114,10 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
     // This week a player whose game has kicked off is locked where his manager had him.
     const lockOf = (t: Team) => weekLock(board.scorer, t, bestBall)
     const lineup = (t: Team, w: number) => lineupAt(t.active, w, { slots, points, positionsOf, lock: lockOf(t) })
-    const thisWeek = teams.map((t) => lineup(t, currentWeek))
-    const byWeek = teams.map((t) => rosWeeks.map((w) => lineup(t, w)))
+    // Anyone who can come straight off IR counts, on every team alike.
+    const ready = teams.map((t) => ({ ...t, active: readyRoster(t, currentWeek, points, players, league.settings) }))
+    const thisWeek = ready.map((t) => lineup(t, currentWeek))
+    const byWeek = ready.map((t) => rosWeeks.map((w) => lineup(t, w)))
     const rosAvg = byWeek.map((lus) => lus.reduce((sum, lu) => sum + lu.total, 0) / rosWeeks.length)
     const depth = positionDepth(slots)
     const strength = Object.fromEntries(
@@ -141,28 +144,15 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       posOf,
       reliability: edgeReliability(currentWeek),
     })
-    return { thisWeek, byWeek, rosAvg, strength, ranks, owned, posOf, positionsOf, lockOf, lineup }
-  }, [board, players, slots, teams, currentWeek, rosWeeks, rankWeeks, bestBall])
+    return { ready, thisWeek, byWeek, rosAvg, strength, ranks, owned, posOf, positionsOf, lockOf, lineup }
+  }, [board, players, slots, teams, currentWeek, rosWeeks, rankWeeks, bestBall, league.settings])
 
   const mine = useMemo(() => {
     if (!board || !leagueView) return null
     const points = board.scorer.points
     const i = teams.indexOf(team)
-    // With no game this week there's nothing to lock in.
-    const lineup = noGame
-      ? lineupAt(team.active, currentWeek, { slots, points, positionsOf: leagueView.positionsOf, lock: null })
-      : leagueView.thisWeek[i]
     const flagsOf = (id: string): Flag[] =>
       playerFlags(players.get(id), { currentWeek, rosWeeks, points: board.scorer.proj, proj: board.projections.get(id) })
-
-    // The lineup set in Sleeper against the best one still possible: locked starters are in both.
-    const set = (team.starters ?? []).filter((id) => id !== '0' && team.active.includes(id))
-    const best = lineup.slots.flatMap((s) => (s.playerId ? [s.playerId] : []))
-    const setTotal = set.reduce((sum, id) => sum + points(id, currentWeek), 0)
-    const check =
-      set.length > 0
-        ? { gain: lineup.total - setTotal, start: best.filter((id) => !set.includes(id)), sit: set.filter((id) => !best.includes(id)) }
-        : null
 
     // Where the week stands: points on the board, starters still to play, and how wide the rest can swing.
     const standing = (lu: Lineup) => {
@@ -194,15 +184,10 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
         started: lu.slots.some((s) => s.playerId && (board.scorer.live(s.playerId)?.state ?? 'pre') !== 'pre'),
       }
     }
-    const now = standing(lineup)
-
-    const alerts = [...best, ...lineup.bench, ...team.reserve]
-      .map((id) => ({ id, starting: best.includes(id), flags: flagsOf(id).filter((f) => f.level !== 'info') }))
-      .filter((a) => a.flags.length > 0)
-
     const pair = pairings.find((p) => p.includes(team.rosterId))
     const oppIdx = pair ? teams.findIndex((t) => t.rosterId === pair.find((id) => id !== team.rosterId)) : -1
     const oppNow = oppIdx >= 0 ? standing(leagueView.thisWeek[oppIdx]) : null
+    const atBest = standing(leagueView.thisWeek[i])
     // A two-week playoff round: the earlier week's points stand and the later week is projected.
     const later = week.roundWeeks.filter((w) => w > currentWeek)
     const extraOf = (t: Team) =>
@@ -211,10 +196,10 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
     const bestWin =
       oppIdx >= 0 && oppNow
         ? (() => {
-            const xa = extraOf(team)
-            const xb = extraOf(teams[oppIdx])
-            const gap = now.total + (xa ? xa.banked + xa.projected : 0) - oppNow.total - (xb ? xb.banked + xb.projected : 0)
-            const spread = Math.sqrt(now.variance + oppNow.variance + (xa?.variance ?? 0) + (xb?.variance ?? 0))
+            const xa = extraOf(leagueView.ready[i])
+            const xb = extraOf(leagueView.ready[oppIdx])
+            const gap = atBest.total + (xa ? xa.banked + xa.projected : 0) - oppNow.total - (xb ? xb.banked + xb.projected : 0)
+            const spread = Math.sqrt(atBest.variance + oppNow.variance + (xa?.variance ?? 0) + (xb?.variance ?? 0))
             return spread > 0.01 ? phi(gap / spread) : gap > 0 ? 1 : gap < 0 ? 0 : 0.5
           })()
         : null
@@ -293,6 +278,43 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       },
     )
 
+    // What to do now, in order: the roster's own moves, then the lineup, then the best pickup.
+    const started = (id: string) => (board.scorer.live(id)?.state ?? 'pre') !== 'pre'
+    const kickoff = (id: string) => board.scorer.live(id)?.game.kickoff ?? null
+    const first = baseline && movesNow(team, baseline, env, started)
+    const roster = first?.ev?.rosterAfter ?? team.active
+    const set = team.starters ?? []
+    const setIn = set.filter((id) => id !== '0' && (team.active.includes(id) || started(id)))
+    const swaps =
+      noGame || bestBall || !setIn.length
+        ? null
+        : startSit(set, roster, currentWeek, { slots, points, positionsOf: leagueView.positionsOf, posOf: leagueView.posOf, lock: ctx.lock, started, kickoff })
+    // With no game this week there's nothing to lock in.
+    const lineup = swaps?.lineup ?? lineupAt(roster, currentWeek, { slots, points, positionsOf: leagueView.positionsOf, lock: noGame ? null : ctx.lock })
+    const now = standing(lineup)
+    const top = pickups[0]
+    const add = top && !first?.held && ![top.id, ...top.drops, ...top.toIr].some(started) ? top : null
+    // Cutting a man straight from IR only clears the way for an add.
+    const steps = first ? rosterSteps(team, first.moves, ctx.limit).filter((s) => s.in || !s.fromIr || add) : []
+    const by = (id: string | null) => (id ? kickoff(id) : null)
+    const todo = {
+      steps: steps.map((s) => ({ ...s, by: firstOf([by(s.out), ...(swaps?.swaps ?? []).filter((x) => x.in === s.in || (s.out && x.out === s.out)).map((x) => x.by)]) })),
+      swaps: swaps?.swaps ?? [],
+      add,
+      addBy: add && firstOf([...(add.weeks[0]?.week === currentWeek ? [by(add.id)] : []), ...[...add.drops, ...add.toIr].map(by)]),
+      noLineup: !noGame && !bestBall && !setIn.length,
+      gain: swaps ? lineup.total - setIn.reduce((sum, id) => sum + points(id, currentWeek), 0) : 0,
+    }
+
+    const best = lineup.slots.flatMap((s) => (s.playerId ? [s.playerId] : []))
+    const alerts = [...new Set([...best, ...lineup.bench, ...team.active, ...team.reserve])]
+      .map((id) => ({
+        id,
+        role: team.reserve.includes(id) ? 'IR' : best.includes(id) ? 'starting' : 'bench',
+        flags: flagsOf(id).filter((f) => f.level !== 'info'),
+      }))
+      .filter((a) => a.flags.length > 0)
+
     const cuts = pickups.flatMap((x) => x.drops)
     const note = [
       env.keepers && (cuts.length || baseline?.anyway.drops.length || comingBack.some((r) => r.drop))
@@ -306,11 +328,12 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
     )
     return {
       anyway: baseline?.anyway ?? null,
+      held: !!first?.held,
       note,
-      ir: { comingBack, staying, returns: baseline?.returns ?? [], open: irOpen, slots: env.irSlots, stashable, tags: irTags(league.settings) },
-      lineup, check, alerts, pickups, now, weights, weighted, liveWeeks,
+      ir: { comingBack, staying, returns: (first?.ev ?? baseline)?.returns ?? [], open: irOpen, slots: env.irSlots, stashable, tags: irTags(league.settings) },
+      lineup, roster, todo, alerts, pickups, now, weights, weighted, liveWeeks,
       seed: seeds?.get(team.rosterId) ?? null,
-      weekRank: rankOf(leagueView.thisWeek.map((l) => l.total), i),
+      weekRank: rankOf(leagueView.thisWeek.map((l, k) => (k === i ? lineup.total : l.total)), i),
       rosAvg: leagueView.rosAvg[i],
       rosRank: rankOf(leagueView.rosAvg, i),
       standing: table.indexOf(team) + 1,
@@ -318,7 +341,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
         pos, value: values[i], rank: rankOf(values, i), best: Math.max(...values), avg: values.reduce((s, x) => s + x, 0) / values.length,
       })),
     }
-  }, [board, leagueView, team, teams, players, currentWeek, rosWeeks, slots, league.roster_positions, league.settings, pairings, week, brackets, status, seeds, noGame, live])
+  }, [board, leagueView, team, teams, players, currentWeek, rosWeeks, slots, league.roster_positions, league.settings, pairings, week, brackets, status, seeds, noGame, live, bestBall])
 
   // This week's game as the Matchup tab has it: both lineups as set in Sleeper.
   const game = useMemo(() => {
@@ -334,7 +357,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       // Players due back from the IR slot by then are in, and the cut that makes room for each is out.
       const back = (mine?.ir.returns ?? []).filter((r) => r.week <= viewWeek)
       const cut = new Set(back.flatMap((r) => (r.drop ? [r.drop] : [])))
-      const ids = [...team.active.filter((id) => !cut.has(id)), ...back.map((r) => r.id)]
+      const ids = [...(mine?.roster ?? team.active).filter((id) => !cut.has(id)), ...back.map((r) => r.id)]
       const lu = lineupAt(ids, viewWeek, { slots, points: board.scorer.points, positionsOf: leagueView.positionsOf, lock: null })
       return { kind: 'future' as const, lineup: lu, back }
     }
@@ -511,6 +534,113 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
     )
   }
 
+  // The best pickup is in the list at the top when it can be made now; the rest stay below.
+  const { todo } = mine
+  const others = mine.pickups.filter((x) => x !== todo.add)
+  const noteUp = !!mine.note && (todo.steps.some((s) => s.to === 'cut') || !!todo.add?.drops.length)
+  const waiting = mine.held && mine.anyway
+    ? [
+        ...mine.anyway.activations.map((id) => ({ id, verb: 'activate' })),
+        ...mine.anyway.toIr.map((id) => ({ id, verb: 'move to IR' })),
+        ...mine.anyway.drops.map((id) => ({ id, verb: 'drop' })),
+      ]
+    : []
+  const nextLock = firstOf([...[...todo.steps, ...todo.swaps].map((x) => x.by), todo.addBy])
+  /** When a step has to be done by, marked when it's the first to lock. */
+  const lockNote = (by: number | null) =>
+    by && (
+      <span className={by === nextLock ? 'font-semibold text-teal' : 'text-muted'}>
+        {by === nextLock && 'locks next, '}
+        <span className="whitespace-nowrap">by {kickLabel(by)}</span>
+      </span>
+    )
+
+  /** A waiver target: who he'd start over and when, and who makes way. */
+  const pickupRow = (pick: (typeof mine.pickups)[number]) => {
+    const p = players.get(pick.id)
+    const r = leagueView.ranks.byId.get(pick.id)
+    const span = mine.liveWeeks.length > 1 ? `Weeks ${mine.liveWeeks[0]}–${mine.liveWeeks[mine.liveWeeks.length - 1]}` : `Week ${mine.liveWeeks[0]}`
+    return (
+      <button
+        key={pick.id}
+        type="button"
+        onClick={() => setCard(pick.id)}
+        className="flex w-full items-start gap-3 border-b border-line/60 px-4 py-3 text-left transition last:border-b-0 hover:bg-panel-2"
+      >
+        <PlayerAvatar id={pick.id} pos={p?.pos ?? '?'} size={32} />
+        <span className="min-w-0 flex-1 space-y-0.5">
+          <span className="flex items-center gap-1.5">
+            <span className="text-[13.5px] font-semibold">{pick === todo.add ? 'Add ' : ''}{shortName(p, pick.id)}</span>
+            <InjuryTag player={p} />
+            {r && <GradeChip pos={r.pos} grade={r.grade} compact />}
+          </span>
+          <span className="block text-[11px] text-muted">
+            <PosText pos={p?.pos ?? '?'} /> {p?.team ?? 'FA'}
+            {r && ` · ${r.pos}${r.posRank} rest of season`}
+            {pick === todo.add && todo.addBy && <> · {lockNote(todo.addBy)}</>}
+          </span>
+          {pick.weeks.length > 0 ? (
+            pick.weeks.slice(0, 3).map((x) => (
+              <span key={x.week} className="tabular block text-[11.5px] text-ink/90">
+                <span className="text-muted">W{x.week}</span> starts{' '}
+                {x.over ? (
+                  <>
+                    over <Who id={x.over} players={players} /> · {fmt1(x.proj)} vs {fmt1(x.overProj)}
+                  </>
+                ) : (
+                  <>in an empty slot · {fmt1(x.proj)} proj</>
+                )}
+              </span>
+            ))
+          ) : (
+            <span className="block text-[11.5px] text-muted">Depth: doesn't crack the lineup on these projections</span>
+          )}
+          {pick.toIr.map((id) => (
+            <span key={id} className="block text-[11.5px] text-muted">
+              Move <Who id={id} players={players} /> ({players.get(id)?.injury ?? 'out'}) to
+              your open IR slot, freeing his bench spot
+            </span>
+          ))}
+          {pick.returns.map((r) => (
+            <span key={r.id} className="block text-[11.5px] text-muted">
+              W{r.week}: <Who id={r.id} players={players} /> back
+              {players.get(r.id)?.injury ? ` (${players.get(r.id)!.injury} now)` : ''}, off the IR slot
+              {r.drop ? (
+                <>
+                  , drop <Who id={r.drop} players={players} tone="text-down" />
+                </>
+              ) : (
+                ''
+              )}
+            </span>
+          ))}
+          {pick.drops.map((id, i) => (
+            <span key={id} className="block text-[11.5px] text-muted">
+              Drop <Who id={id} players={players} tone="text-down" />
+              {` (${players.get(id)?.pos ?? '?'} · ${fmt1(pick.dropProj[i])} proj ${mine.liveWeeks.length > 1 ? 'left' : `W${mine.liveWeeks[0]}`})`}
+              {id === pick.swap && `, you're full at ${players.get(id)?.pos ?? 'his position'}`}
+              <CutRisk drop={id} week={mine.liveWeeks[0]} risk={cutRisk} players={players} />
+            </span>
+          ))}
+          {pick.drops.length === 0 && (
+            <span className="block text-[11.5px] text-muted">
+              {pick.toIr.length ? 'No drop needed now' : 'Open roster spot, no drop needed'}
+            </span>
+          )}
+        </span>
+        <span
+          className="shrink-0 text-right"
+          title={`Lineup points added over ${span}${mine.weighted ? ', each week counted at your chance of still playing' : ''}`}
+        >
+          <span className={`tabular block text-[16px] leading-tight font-bold ${tossUp(pick.net, p?.pos ?? '?') ? 'text-muted' : 'text-up'}`}>
+            {pick.net > 0 ? `+${fmt1(pick.net)}` : '±0'}
+          </span>
+          <span className="block text-[10.5px] text-muted">{mine.weighted ? 'exp. pts' : 'pts'}</span>
+        </span>
+      </button>
+    )
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -555,7 +685,69 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
         <ProjectionToggle mode={mode} onChange={onMode} blend={board.blend} />
       </div>
 
-      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+      {(todo.steps.length > 0 || todo.swaps.length > 0 || todo.add || (!noGame && !bestBall && !weekDone)) && (
+        <Card
+          title="Do this, in order"
+          aside={
+            todo.gain > 0.005 && (
+              <span className={`tabular text-[13px] font-bold ${todo.swaps.every((x) => x.tossUp) ? 'text-muted' : 'text-up'}`}>{gainOf(todo.gain)} pts this week</span>
+            )
+          }
+        >
+          {todo.steps.map((s) => (
+            <Step key={s.in ?? s.out} badge="IR" note={lockNote(s.by)}>
+              {s.in && (
+                <>
+                  Activate <Who id={s.in} players={players} onOpen={setCard} />
+                </>
+              )}
+              {s.out && (
+                <>
+                  {s.in ? ', ' : ''}
+                  {s.to === 'ir' ? (s.in ? 'move ' : 'Move ') : s.in ? 'drop ' : 'Drop '}
+                  <Who id={s.out} players={players} onOpen={setCard} />
+                  {s.to === 'ir' ? ' to IR' : s.fromIr ? ' from IR' : ''}
+                </>
+              )}
+              {s.out && s.to === 'cut' && <CutRisk drop={s.out} week={mine.liveWeeks[0]} risk={cutRisk} players={players} />}
+            </Step>
+          ))}
+          {todo.swaps.map((x) => (
+            <Step
+              key={x.in}
+              badge={x.slot}
+              gain={
+                <span className={`tabular text-[14px] font-bold ${x.tossUp ? 'text-muted' : x.gain < 0 ? 'text-down' : 'text-up'}`}>
+                  {gainOf(x.gain)}
+                  {x.tossUp && <span className="text-[11px] font-medium"> toss-up</span>}
+                </span>
+              }
+              note={lockNote(x.by)}
+            >
+              Start <Who id={x.in} players={players} onOpen={setCard} />
+              {x.out && (
+                <>
+                  {' '}
+                  over <Who id={x.out} players={players} onOpen={setCard} />
+                </>
+              )}
+              {x.shifts.map((m) => (
+                <span key={m.id}>
+                  , <Who id={m.id} players={players} onOpen={setCard} /> to {SLOT_LABEL[m.slot] ?? m.slot}
+                </span>
+              ))}
+            </Step>
+          ))}
+          {todo.noLineup && <Empty>No lineup set in Sleeper yet. The best one is below.</Empty>}
+          {!noGame && !bestBall && !todo.noLineup && !todo.swaps.length && (
+            <p className="border-b border-line/60 px-4 py-2.5 text-[12.5px] text-muted last:border-b-0">Your Sleeper lineup is the best one.</p>
+          )}
+          {todo.add && pickupRow(todo.add)}
+          {noteUp && <p className="px-4 py-2 text-[11.5px] text-warn">{mine.note}</p>}
+        </Card>
+      )}
+
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-3">
         {noGame ? (
           <Tile
             label={`Week ${currentWeek} ${mine.now.started ? 'so far' : 'projection'}`}
@@ -585,6 +777,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
         />
         {status && noGame && statusText ? (
           <Tile
+            wide
             label={`Week ${currentWeek}`}
             value={status.kind === 'bye' ? 'Bye' : status.kind === 'finished' ? statusText.pill : 'Out'}
             note={status.kind === 'bye' ? `Next: ${statusText.detail}` : status.kind === 'missed' ? 'Missed the playoffs · season over' : statusText.detail}
@@ -593,6 +786,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
           />
         ) : (
           <Tile
+            wide
             label={
               them
                 ? `${status?.kind === 'game' ? (status.title || status.bracket !== 'losers' ? `${status.label} · ` : 'Consolation · ') : ''}vs ${them.team.name}`
@@ -609,27 +803,12 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
                     : 'Loading the matchup…'
                 : game?.over
                   ? `${fmt1(us.total.actual)} to ${fmt1(them.total.actual)}`
-                  : `${us.total.actual || them.total.actual ? `${fmt1(us.total.actual)} to ${fmt1(them.total.actual)} now · ` : ''}${fmt1(us.total.live)} to ${fmt1(them.total.live)} on pace, ${bestBall ? 'best lineups' : 'lineups as set'}${best ? ` · ${best}` : ''} · live matchup →`
+                  : `${us.total.actual || them.total.actual ? `${fmt1(us.total.actual)} to ${fmt1(them.total.actual)} now · ` : ''}${fmt1(us.total.live)} to ${fmt1(them.total.live)} ${bestBall ? 'on pace' : 'as set'}${best ? ` · ${best}` : ''} →`
             }
             tone={game ? (game.win >= 0.55 ? 'text-up' : game.win <= 0.45 ? 'text-te' : 'text-ink') : 'text-muted'}
             onClick={game ? () => onNavigate('matchup') : undefined}
           />
         )}
-        <Tile
-          label="Lineup check"
-          value={noGame ? '–' : mine.check ? (mine.check.gain > 0.05 ? `+${fmt1(mine.check.gain)}` : 'Set') : '–'}
-          unit={!noGame && mine.check && mine.check.gain > 0.05 ? 'pts on the bench' : undefined}
-          note={
-            noGame
-              ? 'No game this week, so no lineup to set'
-              : !mine.check
-              ? 'No lineup set in Sleeper yet'
-              : mine.check.gain > 0.05
-                ? `${mine.check.start.length} swap${mine.check.start.length === 1 ? '' : 's'} would add points`
-                : 'Your Sleeper lineup is the best one'
-          }
-          tone={noGame ? 'text-muted' : mine.check && mine.check.gain > 0.05 ? 'text-warn' : mine.check ? 'text-up' : 'text-muted'}
-        />
       </div>
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
@@ -658,20 +837,6 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
           >
             {!other ? (
               <>
-            {!noGame && mine.check && mine.check.gain > 0.05 && (
-              <div className="border-b border-warn/30 bg-warn/[0.07] px-4 py-2.5 text-[12.5px] leading-relaxed text-warn">
-                <span className="font-semibold">+{fmt1(mine.check.gain)} pts</span> over the lineup set in Sleeper
-                {mine.now.started ? ', from players yet to play' : ''}. Start{' '}
-                <Names ids={mine.check.start} players={players} />
-                {mine.check.sit.length > 0 && (
-                  <>
-                    {' '}
-                    over <Names ids={mine.check.sit} players={players} />
-                  </>
-                )}
-                .
-              </div>
-            )}
             {mine.lineup.slots.map((s, i) =>
               s.playerId ? (
                 row(s.playerId, s.slot)
@@ -763,8 +928,8 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
             {!other ? (
               <>
             {mine.lineup.bench.length === 0 && <Empty>No one on the bench.</Empty>}
-            {mine.lineup.bench.map((id) => row(id, 'BN'))}
-            {team.reserve.map((id) => row(id, 'IR'))}
+            {[...mine.lineup.bench, ...team.active.filter((id) => !mine.roster.includes(id))].map((id) => row(id, 'BN'))}
+            {team.reserve.filter((id) => !mine.roster.includes(id)).map((id) => row(id, 'IR'))}
             {team.taxi.map((id) => row(id, 'TAXI'))}
               </>
             ) : other.kind === 'future' ? (
@@ -817,7 +982,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
                   <span className="min-w-0 flex-1">
                     <span className="block break-words text-[13px] font-semibold">
                       {shortName(p, a.id)}{' '}
-                      <span className="text-[11px] font-normal text-muted">{a.starting ? 'starting' : 'bench'}</span>
+                      <span className="text-[11px] font-normal text-muted">{a.role}</span>
                     </span>
                     <span className="mt-1 flex flex-wrap gap-1">
                       {a.flags.slice(0, 2).map((f) => (
@@ -876,28 +1041,18 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
                   ))}
               </div>
             )}
-            {mine.note && <p className="border-b border-line/60 px-4 py-2.5 text-[11.5px] text-warn">{mine.note}</p>}
-            {mine.anyway && (mine.anyway.activations.length > 0 || mine.anyway.drops.length > 0) && (
-              <div className="space-y-0.5 border-b border-line/60 px-4 py-2.5 text-[11.5px] text-muted">
-                <span className="block font-semibold text-ink">First, with or without a pickup:</span>
-                {(mine.anyway.activations.length > 0 || mine.anyway.drops.some((id) => team.reserve.includes(id))) && <span className="block">Sleeper blocks adds while anyone on IR no longer qualifies for it.</span>}
-                {mine.anyway.activations.map((id) => (
-                  <span key={id} className="block">
-                    Activate <Who id={id} players={players} /> from IR
+            {mine.note && !noteUp && <p className="border-b border-line/60 px-4 py-2.5 text-[11.5px] text-warn">{mine.note}</p>}
+            {waiting.length > 0 && mine.pickups.length > 0 && (
+              <p className="border-b border-line/60 px-4 py-2.5 text-[11.5px] text-muted">
+                Before any add, once their games are over:{' '}
+                {waiting.map((x, i) => (
+                  <span key={x.id}>
+                    {i > 0 && ', '}
+                    {x.verb} <Who id={x.id} players={players} />
                   </span>
                 ))}
-                {mine.anyway.toIr.map((id) => (
-                  <span key={id} className="block">
-                    Move <Who id={id} players={players} /> to IR
-                  </span>
-                ))}
-                {mine.anyway.drops.map((id) => (
-                  <span key={id} className="block">
-                    Drop <Who id={id} players={players} tone="text-down" />
-                    {team.reserve.includes(id) && ' from IR'}
-                  </span>
-                ))}
-              </div>
+                .
+              </p>
             )}
             {mine.liveWeeks.length === 0 && <Empty>No games left that count, so no pickup can help now.</Empty>}
             {mine.liveWeeks.length > 0 && mine.pickups.length === 0 && (
@@ -906,89 +1061,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
                 {mine.ir.comingBack.length ? ' once the players above are back' : ' right now'}.
               </Empty>
             )}
-            {mine.pickups.map((pick) => {
-              const p = players.get(pick.id)
-              const r = leagueView.ranks.byId.get(pick.id)
-              const span = mine.liveWeeks.length > 1 ? `Weeks ${mine.liveWeeks[0]}–${mine.liveWeeks[mine.liveWeeks.length - 1]}` : `Week ${mine.liveWeeks[0]}`
-              return (
-                <button
-                  key={pick.id}
-                  type="button"
-                  onClick={() => setCard(pick.id)}
-                  className="flex w-full items-start gap-3 border-b border-line/60 px-4 py-3 text-left transition last:border-b-0 hover:bg-panel-2"
-                >
-                  <PlayerAvatar id={pick.id} pos={p?.pos ?? '?'} size={32} />
-                  <span className="min-w-0 flex-1 space-y-0.5">
-                    <span className="flex items-center gap-1.5">
-                      <span className="text-[13.5px] font-semibold">{shortName(p, pick.id)}</span>
-                      <InjuryTag player={p} />
-                      {r && <GradeChip pos={r.pos} grade={r.grade} compact />}
-                    </span>
-                    <span className="block text-[11px] text-muted">
-                      <PosText pos={p?.pos ?? '?'} /> {p?.team ?? 'FA'}
-                      {r && ` · ${r.pos}${r.posRank} rest of season`}
-                    </span>
-                    {pick.weeks.length > 0 ? (
-                      pick.weeks.slice(0, 3).map((x) => (
-                        <span key={x.week} className="tabular block text-[11.5px] text-ink/90">
-                          <span className="text-muted">W{x.week}</span> starts{' '}
-                          {x.over ? (
-                            <>
-                              over <Who id={x.over} players={players} /> · {fmt1(x.proj)} vs {fmt1(x.overProj)}
-                            </>
-                          ) : (
-                            <>in an empty slot · {fmt1(x.proj)} proj</>
-                          )}
-                        </span>
-                      ))
-                    ) : (
-                      <span className="block text-[11.5px] text-muted">Depth: doesn't crack the lineup on these projections</span>
-                    )}
-                    {pick.toIr.map((id) => (
-                      <span key={id} className="block text-[11.5px] text-muted">
-                        Move <Who id={id} players={players} /> ({players.get(id)?.injury ?? 'out'}) to
-                        your open IR slot, freeing his bench spot
-                      </span>
-                    ))}
-                    {pick.returns.map((r) => (
-                      <span key={r.id} className="block text-[11.5px] text-muted">
-                        W{r.week}: <Who id={r.id} players={players} /> back
-                        {players.get(r.id)?.injury ? ` (${players.get(r.id)!.injury} now)` : ''}, off the IR slot
-                        {r.drop ? (
-                          <>
-                            , drop <Who id={r.drop} players={players} tone="text-down" />
-                          </>
-                        ) : (
-                          ''
-                        )}
-                      </span>
-                    ))}
-                    {pick.drops.map((id, i) => (
-                      <span key={id} className="block text-[11.5px] text-muted">
-                        Drop <Who id={id} players={players} tone="text-down" />
-                        {` (${players.get(id)?.pos ?? '?'} · ${fmt1(pick.dropProj[i])} proj ${mine.liveWeeks.length > 1 ? 'left' : `W${mine.liveWeeks[0]}`})`}
-                        {id === pick.swap && `, you're full at ${players.get(id)?.pos ?? 'his position'}`}
-                        <CutRisk drop={id} week={mine.liveWeeks[0]} risk={cutRisk} players={players} />
-                      </span>
-                    ))}
-                    {pick.drops.length === 0 && (
-                      <span className="block text-[11.5px] text-muted">
-                        {pick.toIr.length ? 'No drop needed now' : 'Open roster spot, no drop needed'}
-                      </span>
-                    )}
-                  </span>
-                  <span
-                    className="shrink-0 text-right"
-                    title={`Lineup points added over ${span}${mine.weighted ? ', each week counted at your chance of still playing' : ''}`}
-                  >
-                    <span className={`tabular block text-[16px] leading-tight font-bold ${pick.net > 0 ? 'text-up' : 'text-muted'}`}>
-                      {pick.net > 0 ? `+${fmt1(pick.net)}` : '±0'}
-                    </span>
-                    <span className="block text-[10.5px] text-muted">{mine.weighted ? 'exp. pts' : 'pts'}</span>
-                  </span>
-                </button>
-              )
-            })}
+            {others.map(pickupRow)}
             {tradesOpen(league, currentWeek) ? (
               <div className="border-t border-line/60 px-4 py-3">
                 <button
@@ -1017,12 +1090,12 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
   )
 }
 
-function Tile({ label, value, unit, note, tone, onClick }: { label: string; value: string; unit?: string; note: string; tone: string; onClick?: () => void }) {
+function Tile({ label, value, unit, note, tone, onClick, wide }: { label: string; value: string; unit?: string; note: string; tone: string; onClick?: () => void; wide?: boolean }) {
   const Box = onClick ? 'button' : 'div'
   return (
     <Box
       {...(onClick ? { type: 'button' as const, onClick } : {})}
-      className={`min-w-0 rounded-2xl bg-panel px-4 py-3 text-left ring-1 ring-line ${onClick ? 'transition hover:ring-teal' : ''}`}
+      className={`min-w-0 rounded-2xl bg-panel px-4 py-3 text-left ring-1 ring-line ${wide ? 'col-span-2 lg:col-span-1' : ''} ${onClick ? 'transition hover:ring-teal' : ''}`}
     >
       <div className="break-words text-[10.5px] font-semibold uppercase tracking-wider text-muted">{label}</div>
       <div className="mt-1 flex items-baseline gap-1.5">
@@ -1077,16 +1150,35 @@ function CutRisk({
   )
 }
 
+/** Points a move adds; a sliver still shows as one. */
+const gainOf = (x: number) => (x > 0 && x < 0.05 ? '+<0.1' : signed(x, 1))
+const kickLabel = (ms: number) => new Date(ms).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+
 const pctOf = (x: number) => `${Math.max(1, Math.min(99, Math.round(x * 100)))}%`
 
 /** A player named in a sentence: small headshot, then the name. */
-function Who({ id, players, tone = 'text-ink' }: { id: string; players: Map<string, Player>; tone?: string }) {
+function Who({ id, players, tone = 'text-ink', onOpen }: { id: string; players: Map<string, Player>; tone?: string; onOpen?: (id: string) => void }) {
   const p = players.get(id)
+  const Box = onOpen ? 'button' : 'span'
   return (
-    <span className="inline-flex items-center gap-1 align-middle">
-      <PlayerAvatar id={id} pos={p?.pos ?? '?'} size={18} />
+    <Box {...(onOpen ? { type: 'button' as const, onClick: () => onOpen(id) } : {})} className="inline-flex items-center gap-1 text-left align-middle">
+      <PlayerAvatar id={id} pos={p?.pos ?? '?'} size={onOpen ? 20 : 18} />
       <span className={`font-semibold ${tone}`}>{shortName(p, id)}</span>
-    </span>
+    </Box>
+  )
+}
+
+/** One move in the list at the top: its slot, what to do, what it adds and when it has to be done by. */
+function Step({ badge, gain, note, children }: { badge: string; gain?: ReactNode; note?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-2.5 border-b border-line/60 px-3 py-1.5 last:border-b-0 sm:px-4">
+      <SlotBadge slot={badge} />
+      <div className="min-w-0 flex-1 text-[13px] leading-6">{children}</div>
+      <div className="flex w-24 shrink-0 flex-col text-right text-[11px] leading-tight sm:w-auto sm:flex-row-reverse sm:items-baseline sm:gap-3">
+        {gain}
+        {note}
+      </div>
+    </div>
   )
 }
 
