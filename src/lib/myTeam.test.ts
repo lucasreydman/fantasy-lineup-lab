@@ -35,12 +35,13 @@ interface Setup {
   /** Leaves the second game off the scoreboard. */
   missing?: boolean
   slots?: string[]
+  injured?: Record<string, string>
   chopped?: number
   field?: number
 }
 
 /** Roster 1's week in a four-team league: semifinals in Week 16, the final in Week 17. */
-function run({ points, active, reserve = [], week = 16, later, states = ['final', 'final'], brackets = semis(), type = 0, score = [100, 90], missing, slots = ['RB', 'BN'], chopped, field, kickoff }: Setup) {
+function run({ points, active, reserve = [], week = 16, later, states = ['final', 'final'], brackets = semis(), type = 0, score = [100, 90], missing, slots = ['RB', 'BN'], chopped, field, kickoff, injured = {} }: Setup) {
   const league = {
     league_id: 'L', season: '2026', roster_positions: slots, scoring_settings: { rush_yd: 0.1 },
     settings: { playoff_week_start: 16, playoff_teams: 4, type, reserve_slots: 1 },
@@ -49,7 +50,7 @@ function run({ points, active, reserve = [], week = 16, later, states = ['final'
     ({ rosterId, name: `T${rosterId}`, ownerIds: [], active: ids, reserve: ir, taxi: [], starters: [ids[0]], record: { wins: 1, losses: 1, ties: 0, pf: 1 } }) as unknown as Team
   const teams = [team(1, active, reserve), team(2, ['rb21']), team(3, ['rb31']), team(4, ['rb41'])]
   const all = { rb21: 9, rb31: 9, rb41: 9, ...points }
-  const players = new Map(Object.keys(all).map((id) => [id, { id, first: id, last: id, pos: posOf(id), positions: [posOf(id)], team: teamOf(id), injury: null } as unknown as Player]))
+  const players = new Map(Object.keys(all).map((id) => [id, { id, first: id, last: id, pos: posOf(id), positions: [posOf(id)], team: teamOf(id), injury: injured[id] ?? null } as unknown as Player]))
   const projections = new Map<string, PlayerProjections>(
     [...Object.entries(all), ['wr9', 0] as const].map(([id, pts]) => [
       id, Object.fromEntries([16, 17].map((w) => [w, { stats: { rush_yd: (w === 17 ? (later?.[id] ?? pts) : pts) * 10 }, opponent: teamOf(id) === 'CCC' ? 'DDD' : 'BBB', away: false }])),
@@ -172,6 +173,23 @@ describe('the pickup in the list', () => {
   it('says who he starts over where there is no lineup to set', () => {
     const bye: Brackets = { winners: [match(1, 1, 3, 4), match(2, 2, 1, null, { p: 1, t2_from: { w: 1 } })], losers: [] }
     expect(run({ points: { rb1: 5, rb2: 1, rb5: 15 }, active: ['rb1', 'rb2'], states: ['pre', 'pre'], brackets: bye }).todo).toMatchObject({ add: { id: 'rb5' }, joined: false, moves: [] })
+  })
+})
+
+describe('a player too healthy for the IR slot he is in', () => {
+  const base: Setup = { points: { rb1: 10, rb2: 9, rb3: 2 }, active: ['rb1', 'rb2'], reserve: ['rb3'], states: ['pre', 'pre'], slots: ['RB', 'BN'] }
+
+  it('is named when nothing on the list moves him', () => {
+    const { todo, ir } = run(base)
+    expect(todo).toMatchObject({ add: null, moves: [] })
+    expect(ir.blocking).toEqual(['rb3'])
+    expect(run({ ...base, injured: { rb3: 'IR' } }).ir.blocking).toEqual([])
+  })
+
+  it('goes first when there is a pickup, and is named no more', () => {
+    const { todo, ir } = run({ ...base, points: { ...base.points, rb5: 15 } })
+    expect(todo).toMatchObject({ add: { id: 'rb5' }, addAt: 1, moves: [{ step: { out: 'rb3', fromIr: true } }, { swap: { in: 'rb5' } }] })
+    expect(ir.blocking).toEqual([])
   })
 })
 

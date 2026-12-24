@@ -976,6 +976,11 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
                   ))}
               </div>
             )}
+            {mine.ir.blocking.map((id) => (
+              <p key={id} className="border-b border-line/60 px-4 py-2 text-[12.5px] text-muted">
+                <Who id={id} players={players} onOpen={setCard} /> can't stay on IR ({players.get(id)?.injury ?? 'healthy'}): Sleeper blocks adds until you activate or drop him.
+              </p>
+            ))}
             {below && <p className="border-b border-line/60 px-4 py-2.5 text-[11.5px] text-warn">{below}</p>}
             {mine.liveWeeks.length === 0 && <Empty>No games left that count, so no pickup can help now.</Empty>}
             {mine.liveWeeks.length > 0 && mine.pickups.length === 0 && (

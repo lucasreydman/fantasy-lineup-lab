@@ -315,12 +315,16 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
         steps, swaps?.swaps ?? [], by, plans, team, ctx.limit, env.irSlots,
       )
     : { moves: inOrder(steps, swaps?.swaps ?? [], by, plans), addBy: null, addAt: 0 }
+  const waits = after && (!noGame || liveWeeks.some((w) => w > currentWeek)) ? (pickups.length ? after.anyway : withoutSpareIrCuts(team, after.anyway, env.irSlots)) : null
+  // Too healthy for the IR slot he's in, and nothing on the page moves him: no add goes through until something does.
+  const moving = [...steps, ...(waits ? rosterSteps(team, waits, ctx.limit) : [])].flatMap((s) => [s.in, s.out])
+  const blocking = liveWeeks.length ? team.reserve.filter((id) => !env.irEligible(id) && !moving.includes(id)) : []
   const todo = {
     moves: list.moves,
     /** This week is final: the week the moves are for. */
     forWeek: liveWeeks.length ? next : null,
     // What has to wait for this week's games.
-    after: after && (!noGame || liveWeeks.some((w) => w > currentWeek)) ? (pickups.length ? after.anyway : withoutSpareIrCuts(team, after.anyway, env.irSlots)) : null,
+    after: waits,
     add,
     addBy: list.addBy,
     addAt: list.addAt,
@@ -350,7 +354,7 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
     note,
     /** Said beside the pickups themselves: the list at the top only has one. */
     either: new Set(cuts).size < cuts.length ? 'Pickups that drop the same player are alternatives: choose one.' : '',
-    ir: { comingBack, staying, returns: (after ?? first?.ev ?? baseline)?.returns ?? [], open: irOpen, slots: env.irSlots, stashable, tags: irTags(league.settings) },
+    ir: { blocking, comingBack, staying, returns: (after ?? first?.ev ?? baseline)?.returns ?? [], open: irOpen, slots: env.irSlots, stashable, tags: irTags(league.settings) },
     lastGame, forGood, lineup, shown, bench, roster, laterRoster: after?.rosterAfter ?? moved, todo, pickups, now, weights, weighted, liveWeeks,
     seed: seeds?.get(team.rosterId) ?? null,
     weekRank: rankOf(leagueView.thisWeek.map((l, k) => (k === i ? lineup.total : l.total)), i),

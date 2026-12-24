@@ -47,7 +47,9 @@ class PlainRoster {
       if (this.ir.size > this.rules.irSlots) throw new Error('IR is full')
     }
   }
-  add(a: Add) {
+  /** `list`: what's still to do. While someone who can come off IR is on it, Sleeper takes no adds. */
+  add(a: Add, list: { step?: RosterStep }[] = []) {
+    for (const { step } of list) if (step && [step.in, step.fromIr && step.out].some((id) => id && this.ir.has(id))) throw new Error('IR has to be cleared first')
     for (const id of a.drops) if (this.active.has(id)) this.leave(id)
     else if (!this.ir.delete(id)) throw new Error(`${id} isn't on the team`)
     for (const id of a.toIr) this.roster({ in: null, out: id, to: 'ir', fromIr: false })
@@ -105,7 +107,7 @@ const follow = (s: ReturnType<typeof setup>, add?: Add) => {
   const at = add ? addAt(s.list, add, s.team, s.ctx.limit, s.irSlots) : -1
   if (add) s.plain = s.fresh()
   s.list.forEach((m, i) => {
-    if (i === at) s.plain.add(add!)
+    if (i === at) s.plain.add(add!, s.list.slice(i))
     if (m.step) s.plain.roster(m.step)
     else if (m.swap) s.plain.swap(m.swap)
   })
@@ -179,20 +181,35 @@ describe('the move list', () => {
   })
 
   it('puts the pickup where it locks, after what makes its room or moves the players it is about', () => {
-    const t = team({ active: ['qb1', 'rb1', 'rb2', 'wr1', 'wr2'], reserve: ['qb2'], starters: ['qb1', 'rb1', 'wr1'] })
-    const kick = { qb1: 300, qb2: 300, rb1: 300, rb2: 300, wr1: 200, wr2: 200 }
-    const s = setup(t, { qb1: 16, qb2: 27, rb1: 12, rb2: 3, wr1: 5, wr2: 9 }, { slots: ['QB', 'RB', 'WR'], kick, limit: 5 })
-    expect(s.list.map((m) => m.step?.in ?? m.swap?.in)).toEqual(['wr2', 'qb2', 'qb2'])
+    const t = team({ active: ['qb1', 'qb2', 'rb1', 'wr1', 'wr2'], starters: ['qb1', 'rb1', 'wr1'] })
+    const kick = { qb1: 300, qb2: 300, rb1: 300, wr1: 200, wr2: 200 }
+    const s = setup(t, { qb1: 16, qb2: 27, rb1: 12, wr1: 5, wr2: 9 }, { slots: ['QB', 'RB', 'WR'], kick, limit: 5 })
+    expect(s.list.map((m) => m.swap?.in)).toEqual(['wr2', 'qb2'])
     const at = (over: Partial<Add>) => addAt(s.list, { id: 'k9', drops: ['rb1'], toIr: [], over: null, by: 100, ...over }, t, 5, 2)
     expect(at({})).toBe(0)
     expect(at({ by: 250 })).toBe(1)
-    expect(at({ by: null })).toBe(3)
+    expect(at({ by: null })).toBe(2)
     // wr1 is only free to go once wr2 has his slot; nobody can start over wr2 before he starts.
-    expect([at({ drops: ['wr1'] }), at({ over: 'wr2' }), at({ drops: ['qb1'] })]).toEqual([1, 1, 3])
+    expect([at({ drops: ['wr1'] }), at({ over: 'wr2' }), at({ drops: ['qb1'] })]).toEqual([1, 1, 2])
     // Room comes only from the stash below it.
     const ir = team({ active: ['qb1', 'rb1', 'wr1'], reserve: [], starters: ['qb1', 'rb1'] })
     const stash = [{ step: { in: null, out: 'wr1', to: 'ir' as const, fromIr: false }, by: 300 }]
     expect(addAt(stash, { id: 'k9', drops: [], toIr: [], over: null, by: 100 }, ir, 3, 1)).toBe(1)
+  })
+
+  it('clears IR before the pickup, and in time for it', () => {
+    // qb2 is fit again and plays later than the pickup, who has to be in by 100.
+    const t = team({ active: ['qb1', 'rb1', 'rb2', 'wr1'], reserve: ['qb2'], starters: ['qb1', 'rb1'] })
+    const kick = (id: string) => ({ qb1: 300, qb2: 300, rb1: 300, rb2: 300, wr1: 50, wr2: 50 })[id] ?? null
+    const steps: RosterStep[] = [{ in: 'qb2', out: 'rb2', to: 'cut', fromIr: false }]
+    const add: Add = { id: 'k9', drops: ['rb1'], toIr: [], over: null, by: 100 }
+    const { swaps } = setup(t, { qb1: 16, qb2: 27, rb1: 12, rb2: 3 }, { slots: ['QB', 'RB'], kick: { qb1: 300, qb2: 300 } })
+    const list = inOrderWith(add, steps, swaps, kick, [], t, 4, 2)
+    expect(list).toMatchObject({ addAt: 1, addBy: 100, moves: [{ by: 100, step: { in: 'qb2' } }, { by: 300, swap: { in: 'qb2' } }] })
+    // Cut straight from IR, the same; a stash the pickup doesn't need stays below it.
+    const [cut, stash]: RosterStep[] = [{ in: null, out: 'qb2', to: 'cut', fromIr: true }, { in: null, out: 'wr1', to: 'ir', fromIr: false }]
+    expect(inOrderWith(add, [cut], [], (id) => (id === 'qb2' ? 300 : null), [], t, 4, 2)).toMatchObject({ addAt: 1, moves: [{ by: 100 }] })
+    expect(inOrderWith(add, [stash], [], () => 300, [], t, 4, 2)).toMatchObject({ addAt: 0, moves: [{ by: 300 }] })
   })
 
   it('calls a gap under a point a toss-up, under three for a kicker, but never against an empty chair', () => {
@@ -253,7 +270,7 @@ describe('the move list', () => {
         const uses = list.moves.findIndex((m) => m.swap?.in === 'rb98')
         const plain = s.fresh()
         for (let i = 0; i <= list.moves.length; i++) {
-          if (i === list.addAt) plain.add(him)
+          if (i === list.addAt) plain.add(him, list.moves.slice(i))
           const m = list.moves[i]
           if (m?.step) plain.roster(m.step)
           else if (m?.swap) plain.swap(m.swap)
