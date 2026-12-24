@@ -418,7 +418,8 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
       <Fold title="How grades work">
         <p className="text-[12.5px] leading-relaxed text-muted">
           Value is points above replacement: what a player scores over the waiver-wire starter you'd play instead, counted in the
-          weeks he was projected to beat that starter (the weeks you'd have played him), good games and bad.{' '}
+          weeks he was projected to beat that starter (the weeks you'd have played him), good games and bad. A player dropped or traded on counts only while he was held, plus what he was worth the day he was
+          traded on.{' '}
           {faab.rate > 0
             ? `FAAB counts too: ${
                 faab.estimated
@@ -638,20 +639,7 @@ function story(
   const now = trade.winnerNow
   const then = trade.winnerThen
   const told = verdict()
-  return { headline: told.headline, detail: told.detail + injuries() + moved() }
-
-  /** Players the side that traded for them has since dropped or traded on. */
-  function moved(): string {
-    return trade.sides
-      .flatMap((x) => x.gets.map((g) => ({ g, to: x.rosterId })))
-      .filter((x) => x.g.dropped || x.g.flip)
-      .map((x) =>
-        x.g.dropped
-          ? ` ${nameOf(x.to)} dropped ${playerName(x.g.id)} in Week ${x.g.dropped}, so he counts here only for the ${x.g.games} game${x.g.games === 1 ? '' : 's'} before that.`
-          : ` ${nameOf(x.to)} traded ${playerName(x.g.id)} on in Week ${x.g.flip!.week}, so he counts here up to then, plus the ${fmt1(x.g.flip!.value)} he was worth that day.`,
-      )
-      .join('')
-  }
+  return { headline: told.headline, detail: told.detail + injuries() }
 
   /** How much of the result is players getting hurt after the deal, and what it would be without that. */
   function injuries(): string {
