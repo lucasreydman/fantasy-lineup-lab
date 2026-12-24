@@ -268,13 +268,15 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
         return [{ week: w, proj: points(pick.id, w), over, overProj: over ? points(over, w) : 0 }]
       })
       const now = weeks[0]?.week === currentWeek ? weeks[0] : null
-      const by = next ? null : firstOf([...(now ? [pick.id, now.over] : []), ...pick.drops, ...pick.toIr].map((id) => (id ? kickoff(id) : null)))
+      const by = next ? null : firstOf([...(now ? [pick.id, now.over] : []), ...pick.drops].map((id) => (id ? kickoff(id) : null)))
+      // A move to IR needs no waiver run: it only has to beat that player's own game.
+      const room = next ? null : firstOf(pick.toIr.map(kickoff))
       const run = claim(by)
       return {
         ...pick,
         weeks,
         /** The first kickoff he has to beat: his own and that of whoever he replaces if he plays this week, and of anyone who makes way. The waiver run before it where he has to be claimed. */
-        by: run ?? by,
+        by: firstOf([run ?? by, room]),
         /** Whoever he cuts or replaces locks before the next waiver run. */
         noRun: run === null,
         dropProj: pick.drops.map((id) => liveWeeks.reduce((sum, w) => sum + points(id, w), 0)),
@@ -327,10 +329,10 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
     const over = add && plays && !joined ? add.weeks[0].over : null
     const list = add
       ? inOrderWith(
-          { ...add, over, by: firstOf([...(plays ? [add.id] : []), ...(over ? [over] : []), ...add.drops, ...add.toIr].map(by)) },
+          { ...add, over, by: firstOf([...(plays ? [add.id] : []), ...(over ? [over] : []), ...add.drops].map(by)), room: firstOf(add.toIr.map(by)) },
           steps, swaps?.swaps ?? [], by, plans, team, ctx.limit, env.irSlots, claim,
         )
-      : { moves: inOrder(steps, swaps?.swaps ?? [], by, plans), addBy: null, addAt: 0, claim: undefined }
+      : { moves: inOrder(steps, swaps?.swaps ?? [], by, plans), addBy: null, addAt: 0, claim: undefined, roomBy: null }
     return { add, before, joined, swaps, plans, steps, list }
   }
   // The best one that can still be had: where there's no waiver run left in time for it, the next.
@@ -357,6 +359,8 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
     addBy: list.addBy,
     /** He's on waivers: `addBy` is the last run he can be claimed at. */
     claim: !!list.claim,
+    /** When the move to IR that makes his room has to be done, if that's before the run. */
+    roomBy: list.roomBy,
     addAt: list.addAt,
     /** The swaps count on the pickup: who he starts over is in them, not on his own line. */
     joined: !!joined,
@@ -411,4 +415,4 @@ export const INACTIVES_MS = 90 * 60_000
 export const newsLate = (kickoff: number | null | undefined, by: number | null) => !!by && !!kickoff && kickoff - INACTIVES_MS > by
 
 /** The first kickoff anything on the list has to beat (ms). */
-export const firstLock = (todo: Pick<Todo, 'moves' | 'addBy'>) => firstOf([...todo.moves.map((m) => m.by), todo.addBy])
+export const firstLock = (todo: Pick<Todo, 'moves' | 'addBy' | 'roomBy'>) => firstOf([...todo.moves.map((m) => m.by), todo.addBy, todo.roomBy])

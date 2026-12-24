@@ -222,6 +222,13 @@ describe('where every pickup is a claim', () => {
     expect(open.todo.add?.id).not.toBe('rb5')
   })
 
+  it('makes room on IR by that game, and claims him by the run after it', () => {
+    // rb2 is hurt and plays Saturday; Sunday's back can still be claimed after Saturday's run, into the spot rb2 leaves.
+    const { todo, line } = run({ ...week, active: ['rb19', 'rb2'], points: { rb19: 3, rb2: 0, rb9: 14 }, injured: { rb2: 'Out' }, settings: { ...settings, reserve_allow_out: 1 }, at: run1am(26) + 1 })
+    expect(todo).toMatchObject({ add: { id: 'rb9', toIr: ['rb2'], drops: [] }, claim: true, addBy: run1am(27), roomBy: sat })
+    expect(line).toMatchObject({ lock: sat, claim: false })
+  })
+
   it('changes nothing in a league with other settings', () => {
     for (const other of [{}, { ...settings, daily_waivers_days: 14679 }])
       expect(run({ ...week, settings: other, at: run1am(26) + 1 }).todo).toMatchObject({ add: { id: 'rb5' }, claim: false, addBy: sat })

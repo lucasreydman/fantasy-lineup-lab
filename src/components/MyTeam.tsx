@@ -564,6 +564,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
             , move <Who id={id} players={players} onOpen={setCard} /> to IR
           </span>
         ))}
+        {todo.roomBy && <span className="text-[12px]"> ({lockNote(todo.roomBy)})</span>}
         {pick.drops.map((id) => (
           <span key={id}>
             , drop <Who id={id} players={players} onOpen={setCard} />

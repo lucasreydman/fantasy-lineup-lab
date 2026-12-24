@@ -287,6 +287,8 @@ export interface Add {
   /** Who he starts over this week, if anyone, when the list has no line that starts him. */
   over: string | null
   by: number | null
+  /** When whoever goes to IR for him kicks off. That needs no waiver run, so where he's claimed it only has to be done by then. */
+  room?: number | null
 }
 
 /**
@@ -325,16 +327,18 @@ export function addAt(list: Move[], add: Add, team: Team, limit: number, irSlots
  * The list with a pickup in it: made in time for the line that uses him, if one does, or by the last waiver run
  * before that (`claimBy`, null when there's none left) where he has to be claimed.
  */
-export function inOrderWith(add: Add, steps: RosterStep[], swaps: Swap[], kickoff: (id: string) => number | null, plans: Plan[], team: Team, limit: number, irSlots: number, claimBy: (deadline: number | null) => number | null | undefined = () => undefined): { moves: Move[]; addBy: number | null; addAt: number; claim: number | null | undefined } {
+export function inOrderWith(add: Add, steps: RosterStep[], swaps: Swap[], kickoff: (id: string) => number | null, plans: Plan[], team: Team, limit: number, irSlots: number, claimBy: (deadline: number | null) => number | null | undefined = () => undefined): { moves: Move[]; addBy: number | null; addAt: number; claim: number | null | undefined; roomBy: number | null } {
   const usesOf = (list: Move[]) => list.filter((m) => named(m).includes(add.id))
   const deadline = firstOf([add.by, ...usesOf(inOrder([], swaps, kickoff, plans)).map((m) => m.by)])
   const claim = claimBy(deadline)
-  const addBy = claim ?? deadline
+  const addBy = claim ?? firstOf([deadline, add.room ?? null])
+  const roomBy = claim && add.room && add.room < claim ? add.room : null
+  const starts = roomBy ?? addBy
   const build = (pickup?: string) => {
-    const moves = inOrder(steps, swaps, kickoff, plans, pickup, addBy)
+    const moves = inOrder(steps, swaps, kickoff, plans, pickup, starts)
     const uses = usesOf(moves)
-    const at = addAt(moves, { ...add, by: addBy }, team, limit, irSlots)
-    return { list: { moves, addBy, addAt: at, claim }, early: moves.slice(0, at).some((m) => uses.includes(m)) }
+    const at = addAt(moves, { ...add, by: starts }, team, limit, irSlots)
+    return { list: { moves, addBy, addAt: at, claim, roomBy }, early: moves.slice(0, at).some((m) => uses.includes(m)) }
   }
   const { list, early } = build()
   // A line that starts him can lock before the steps that make his room: then those go first.

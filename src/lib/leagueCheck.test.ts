@@ -5,7 +5,7 @@ import type { League, MatchupRow, Player, Team } from './types'
 
 const none = { activations: [], toIr: [], drops: [] }
 // `addAt` past the end: the pickup comes last.
-const todo = { moves: [], after: null, add: null, addBy: null, claim: false, addAt: 9, noLineup: false, addRest: 0, gain: 0, forWeek: null }
+const todo = { moves: [], after: null, add: null, addBy: null, claim: false, roomBy: null, addAt: 9, noLineup: false, addRest: 0, gain: 0, forWeek: null }
 const swap = (over = {}) => ({ slot: 'WR', in: 'a', out: 'b', shifts: [], gain: 4, tossUp: false, by: 200, ...over })
 const step = (over = {}) => ({ in: null, out: null, to: null, fromIr: false, ...over })
 const add = { id: 'fa', net: 3, drops: ['cut'], toIr: ['hurt'] }
