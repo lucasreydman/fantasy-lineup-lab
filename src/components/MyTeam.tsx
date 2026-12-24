@@ -607,7 +607,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
                     : 'Loading the matchup…'
                 : game?.over
                   ? `${fmt1(us.total.actual)} to ${fmt1(them.total.actual)}`
-                  : `${us.total.actual || them.total.actual ? `${fmt1(us.total.actual)} to ${fmt1(them.total.actual)} now · ` : ''}${fmt1(us.total.live)} to ${fmt1(them.total.live)} on pace, lineups as set${best ? ` · ${best}` : ''} · live matchup →`
+                  : `${us.total.actual || them.total.actual ? `${fmt1(us.total.actual)} to ${fmt1(them.total.actual)} now · ` : ''}${fmt1(us.total.live)} to ${fmt1(them.total.live)} on pace, ${bestBall ? 'best lineups' : 'lineups as set'}${best ? ` · ${best}` : ''} · live matchup →`
             }
             tone={game ? (game.win >= 0.55 ? 'text-up' : game.win <= 0.45 ? 'text-te' : 'text-ink') : 'text-muted'}
             onClick={game ? () => onNavigate('matchup') : undefined}

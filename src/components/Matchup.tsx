@@ -294,7 +294,10 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
 
               <p className="text-[11.5px] leading-relaxed text-faint">
                 Points are Sleeper's live scoring. The projected final is each starter's points so far plus his projection for the part of
-                his game still to play; the win chance comes from how far those projections typically miss. Lineups are the ones set in Sleeper.
+                his game still to play; the win chance comes from how far those projections typically miss.{' '}
+                {league.settings.best_ball === 1
+                  ? 'Best ball: each lineup is the best one on pace, and the score is the best one so far.'
+                  : 'Lineups are the ones set in Sleeper.'}
               </p>
             </>
           )}

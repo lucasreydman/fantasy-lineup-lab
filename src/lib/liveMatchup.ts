@@ -249,7 +249,8 @@ export interface WeekGame {
 
 /**
  * This week's game between two teams, the one answer My team and Matchup both show. The
- * lineups are the ones set in Sleeper, the points so far Sleeper's own.
+ * lineups are the ones set in Sleeper, the points so far Sleeper's own. In best ball nobody
+ * sets one: it's the best lineup on pace, which ends up the best one after the fact.
  */
 export function gameFor(
   pair: [Team, Team],
@@ -270,11 +271,16 @@ export function gameFor(
   const slots = starterSlots(league.roster_positions)
   const posOf = (id: string) => players.get(id)?.pos ?? '?'
   const positionsOf = (id: string) => players.get(id)?.positions ?? []
+  const bestBall = league.settings.best_ball === 1
   const later = ctx.roundWeeks.filter((w) => w > week)
 
   const sideOf = (team: Team) => {
     const row = ctx.rows.find((r) => r.roster_id === team.rosterId)
-    const set = row?.starters ?? []
+    const best = lineupAt(team.active, week, {
+      slots, points: scorer.points, positionsOf, lock: weekLock(scorer, { ...team, starters: row?.starters ?? [] }, bestBall),
+    })
+    const bestIds = best.slots.map((s) => s.playerId)
+    const set = bestBall ? bestIds : (row?.starters ?? [])
     const lineOf = (id: string) =>
       liveLine(
         id,
@@ -287,18 +293,23 @@ export function gameFor(
         ctx.factorOf(id),
         posOf(id),
       )
-    const starters = slots.map((slot, i) => ({ slot, line: set[i] && set[i] !== '0' ? lineOf(set[i]) : null }))
+    const starters = slots.map((slot, i) => {
+      const id = set[i]
+      return { slot, line: id && id !== '0' ? lineOf(id) : null }
+    })
     const sidelined = new Set([...team.reserve, ...team.taxi, ...set])
     const bench = (row?.players ?? []).filter((id) => !sidelined.has(id)).map(lineOf)
     bench.sort((a, b) => b.actual - a.actual || b.proj - a.proj)
     // A two-week round: the earlier week's points and the later week's projection count too.
     const extra = roundExtra(ctx.earlier.get(team.rosterId) ?? 0, later, slots, team.active, scorer.points, positionsOf, posOf)
     const totalOf = (lines: (LiveLine | null)[]) => withRound(liveTotal(lines.filter((l) => l !== null), posOf), extra)
-    const best = lineupAt(team.active, week, { slots, points: scorer.points, positionsOf, lock: weekLock(scorer, { ...team, starters: set }) })
-    return {
-      side: { team, starters, bench, extra, total: totalOf(starters.map((s) => s.line)) },
-      best: totalOf(best.slots.map((s) => (s.playerId ? lineOf(s.playerId) : null))),
+    const total = totalOf(starters.map((s) => s.line))
+    if (bestBall) {
+      // Sleeper's score is the best lineup so far, and anyone still to play can break into it.
+      total.actual = (row?.points ?? 0) + (extra?.banked ?? 0)
+      total.yetToPlay += bench.filter((l) => l.remaining > 0 && l.proj > 0).length
     }
+    return { side: { team, starters, bench, extra, total }, best: bestBall ? total : totalOf(bestIds.map((id) => (id ? lineOf(id) : null))) }
   }
 
   const [a, b] = pair.map(sideOf)

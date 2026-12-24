@@ -170,6 +170,20 @@ describe('the week\'s game, as My team and Matchup both show it', () => {
     expect(g).toMatchObject({ over: true, win: 1 })
     expect(g.sides.map((s) => s.total.actual)).toEqual([22.2, 3.1])
   })
+
+  it('takes the best lineup in best ball, whatever Sleeper lists', () => {
+    const rows: [MatchupRow, MatchupRow] = [
+      { ...row(1, ['0'], ['done', 'later'], { done: 22.2 }), points: 22.2 },
+      { ...row(2, ['bye'], ['bye', 'later2']), points: 0 },
+    ]
+    const g = play(rows, { best_ball: 1 })
+    expect(g.sides.map((s) => s.starters.map((x) => x.line?.id))).toEqual([['done'], ['later2']])
+    expect(g.sides.map((s) => s.total.actual)).toEqual([22.2, 0])
+    // His lineup is final for now, but the man on the bench could still beat it.
+    expect(g.sides[0].total.yetToPlay).toBe(1)
+    expect(g.over).toBe(false)
+    expect(bestNote(g)).toBeNull()
+  })
 })
 
 describe('power rankings with a week in progress', () => {
