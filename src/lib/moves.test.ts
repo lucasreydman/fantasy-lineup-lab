@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { lineupAt, slotAccepts, type WeekLock } from './lineup'
-import { movesNow, readyRoster, rosterSteps, startSit, tossUp, type RosterStep, type Swap } from './moves'
+import { inOrder, movesNow, readyRoster, rosterSteps, startSit, tossUp, withoutSpareIrCuts, type RosterStep, type Swap } from './moves'
 import { emptyPlan, evaluateTeam, type EvalContext, type TeamEnv } from './trade'
 import type { Player, Team } from './types'
 
@@ -85,16 +85,16 @@ function setup(t: Team, pts: Record<string, number>, over: { slots?: string[]; l
   const ctx: EvalContext = { slots, limit: over.limit ?? t.active.length, weeks: [1, 2], points, positionsOf: (id) => [pos(id)], lock }
   const env: TeamEnv = { view: ctx, decide: ctx, irSlots: over.irSlots ?? 2, irEligible: irOk, pool: [], posOf: pos }
   const baseline = evaluateTeam(t, emptyPlan(), env)
-  const now = movesNow(t, baseline, env, started)
-  const steps = rosterSteps(t, now.moves, ctx.limit)
+  const now = movesNow(t, baseline, env, started, points)
+  const steps = rosterSteps(t, withoutSpareIrCuts(t, now.moves, env.irSlots), ctx.limit)
   const roster = now.ev?.rosterAfter ?? t.active
-  const { swaps, lineup } = startSit(t.starters ?? [], roster, 1, { ...ctx, posOf: pos, started, kickoff: (id) => over.kick?.[id] ?? null })
+  const kickoff = (id: string) => over.kick?.[id] ?? null
+  const { swaps, lineup } = startSit(t.starters ?? [], roster, 1, { ...ctx, posOf: pos, started, kickoff })
   const plain = new PlainRoster(t, { slots, limit: ctx.limit, irSlots: env.irSlots, irOk, pos, started })
-  return { baseline, now, steps, roster, swaps, lineup, plain, ctx }
+  return { baseline, now, steps, roster, swaps, lineup, plain, ctx, irOk, list: inOrder(steps, swaps, kickoff) }
 }
 const follow = (s: ReturnType<typeof setup>) => {
-  s.steps.forEach((x) => s.plain.roster(x))
-  s.swaps.forEach((x) => s.plain.swap(x))
+  s.list.forEach((m) => (m.step ? s.plain.roster(m.step) : s.plain.swap(m.swap)))
   return Math.round(s.plain.starters.reduce((sum, id) => sum + (id ? s.ctx.points(id, 1) : 0), 0) * 100) / 100
 }
 
@@ -138,6 +138,31 @@ describe('the move list', () => {
     expect(locked).toMatchObject({ steps: [], swaps: [], now: { held: true } })
   })
 
+  it('still activates whoever it can when the cut it would pick has played, and leaves the rest on IR', () => {
+    // The cheapest cut, te1, has played. Three healthy on IR; only the passer is worth a cut now.
+    const t = team({ active: ['qb1', 'qb3', 'rb1', 'te1'], reserve: ['qb2', 'rb2', 'wr2'], starters: ['qb1', 'rb1'] })
+    const s = setup(t, { qb1: 15, qb2: 23, qb3: 0, rb1: 12, rb2: 1, wr2: 2, te1: 0 }, { slots: ['QB', 'RB'], started: ['te1'], irSlots: 3, later: { te1: 0, qb3: 4 } })
+    expect(s.now.held).toBe(true)
+    expect(s.steps).toEqual([{ in: 'qb2', out: 'qb3', to: 'cut', fromIr: false }])
+    expect(follow(s)).toBe(35)
+  })
+
+  it('names the activation that has to wait for the games, and counts him from next week', () => {
+    const t = team({ active: ['qb1', 'rb1', 'rb2'], reserve: ['qb2'], starters: ['qb1', 'rb1'] })
+    const s = setup(t, { qb1: 16, qb2: 27, rb1: 12, rb2: 3 }, { slots: ['QB', 'RB'], started: ['qb1', 'rb1', 'rb2'] })
+    expect(s.steps).toEqual([])
+    expect(s.now.then?.anyway).toEqual({ activations: ['qb2'], toIr: [], drops: ['rb2'] })
+    expect(s.now.then?.weeks[1].before.total).toBe(39)
+  })
+
+  it('puts a swap that locks tonight above an activation due later, unless it needs it', () => {
+    const t = team({ active: ['qb1', 'rb1', 'rb2', 'wr1', 'wr2'], reserve: ['qb2'], starters: ['qb1', 'rb1', 'wr1'] })
+    const kick = { qb1: 300, qb2: 300, rb1: 300, rb2: 300, wr1: 300, wr2: 100 }
+    const s = setup(t, { qb1: 16, qb2: 27, rb1: 12, rb2: 3, wr1: 5, wr2: 9 }, { slots: ['QB', 'RB', 'WR'], kick })
+    expect(s.list.map((m) => m.step?.in ?? m.swap?.in)).toEqual(['wr2', 'qb2', 'qb2'])
+    expect(follow(s)).toBe(48)
+  })
+
   it('calls a gap under a point a toss-up, under three for a kicker, but never against an empty chair', () => {
     expect([tossUp(0.9, 'WR'), tossUp(1, 'WR'), tossUp(2.9, 'K'), tossUp(3, 'K')]).toEqual([true, false, true, false])
     const t = team({ active: ['wr1', 'wr2', 'k1'], starters: ['wr1', '0'] })
@@ -150,6 +175,8 @@ describe('the move list', () => {
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
     let moved = 0
     let activated = 0
+    let held = 0
+    const short: number[] = []
     for (let n = 0; n < 600; n++) {
       const all = ['QB', 'QB', 'RB', 'RB', 'RB', 'RB', 'WR', 'WR', 'WR', 'WR', 'WR', 'TE', 'TE', 'K', 'QB', 'RB', 'WR', 'TE'].map((p, i) => `${p.toLowerCase()}${i}`)
       const pts = Object.fromEntries(all.map((id) => [id, rnd() < 0.15 ? 0 : Math.round(rnd() * 2500) / 100]))
@@ -173,10 +200,22 @@ describe('the move list', () => {
       expect(s.lineup.total).toBeCloseTo(best, 2)
       expect(new Set(s.plain.active)).toEqual(new Set(s.roster))
       if (!s.now.held) expect(got).toBeCloseTo(s.baseline.weeks[0].before.total, 2)
+      if (s.now.held) {
+        held++
+        // No single activation and cut still open to him beats it, over both weeks.
+        const worth = (now: string[], then: string[]) => lineupAt(now, 1, s.ctx).total + lineupAt(then, 2, { ...s.ctx, lock: null }).total
+        const mine = lineupAt(s.roster, 1, s.ctx).total + (s.now.then?.weeks[1].before.total ?? 0)
+        const free = (id: string) => !kicked.includes(id)
+        const one = reserve.filter((id) => free(id) && !s.irOk(id)).flatMap((id) => active.filter(free).map((cut) => [...active.filter((x) => x !== cut), id]))
+        const top = Math.max(...one.map((ids) => worth(ids, ids)), 0)
+        if (top > mine + 0.05) short.push(Math.round((top - mine) * 100) / 100)
+      }
       expect(s.swaps.every((x) => x.gain >= 0 || (x.out && !s.roster.includes(x.out)))).toBe(true)
       moved += s.swaps.length
       activated += s.steps.length
     }
+    expect(held).toBeGreaterThan(50)
+    expect(short).toEqual([])
     expect(moved).toBeGreaterThan(600)
     expect(activated).toBeGreaterThan(100)
   })

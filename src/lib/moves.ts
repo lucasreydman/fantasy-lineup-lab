@@ -49,26 +49,59 @@ export function rosterSteps(team: Team, moves: TeamEval['anyway'], limit: number
 }
 
 /**
+ * Without the cuts straight from IR that nothing depends on: they only clear the way for an
+ * add, so they stay in only when a stash needs the slot.
+ */
+export function withoutSpareIrCuts(team: Team, moves: TeamEval['anyway'], irSlots: number): TeamEval['anyway'] {
+  const fromIr = moves.drops.filter((id) => team.reserve.includes(id))
+  const need = moves.toIr.length ? Math.max(0, team.reserve.length - moves.activations.length + moves.toIr.length - irSlots) : 0
+  const spare = new Set(fromIr.slice(need))
+  return { ...moves, drops: moves.drops.filter((id) => !spare.has(id)) }
+}
+
+export interface MovesNow {
+  moves: TeamEval['anyway']
+  /** The roster played out with whatever is made now; null when nothing is. */
+  ev: TeamEval | null
+  /** The engine's own pick has to wait for games to finish. */
+  held: boolean
+  /** The roster from next week on, once what's left to do is done after this week's games (`anyway`). */
+  then: TeamEval | null
+}
+
+/**
  * The moves the roster needs that can be made now. When the engine's own pick involves someone
  * whose game has kicked off, the best moves without him stand in, if they beat waiting for the
- * week to end. `ev` is the roster played out with whatever is made now; `held` says the
- * engine's pick has to wait.
+ * week to end; the rest is worked out again for after it. `raw` is the points without the odds
+ * of still playing.
  */
-export function movesNow(
-  team: Team,
-  baseline: TeamEval,
-  env: TeamEnv,
-  started: (id: string) => boolean,
-): { moves: TeamEval['anyway']; ev: TeamEval | null; held: boolean } {
+export function movesNow(team: Team, baseline: TeamEval, env: TeamEnv, started: (id: string) => boolean, raw: PointsFn): MovesNow {
+  const [week, next] = env.decide.weeks
   const idsOf = (m: TeamEval['anyway']) => [...m.activations, ...m.toIr, ...m.drops]
-  if (!idsOf(baseline.anyway).some(started)) return { moves: baseline.anyway, ev: baseline, held: false }
+  /** Next week's roster problem from where `now` leaves it: this week no longer counts. */
+  const later = (now: TeamEval | null, moves: TeamEval['anyway']): TeamEval | null => {
+    if (next === undefined) return null
+    const gone = new Set(idsOf(moves))
+    const reserve = [...team.reserve.filter((id) => !gone.has(id)), ...moves.toIr]
+    const points: PointsFn = (id, w) => (w > week ? raw(id, w) : raw(id, week) > 0 || raw(id, next) > 0 ? 1e-9 : 0)
+    const ctx = { ...env.decide, points, lock: null }
+    return evaluateTeam({ ...team, active: now?.rosterAfter ?? team.active, reserve }, emptyPlan(), { ...env, view: ctx, decide: ctx, pool: [] })
+  }
+  if (!idsOf(baseline.anyway).some(started)) {
+    // Healthy and due off IR next week, but only because his game or his cut's is under way.
+    const waits = baseline.returns.some((r) => r.week === next && !env.irEligible(r.id) && [r.id, r.drop].some((id) => id && started(id)))
+    return { moves: baseline.anyway, ev: baseline, held: false, then: waits ? later(baseline, baseline.anyway) : null }
+  }
   const ev = evaluateTeam(team, { ...emptyPlan(), keeps: team.active.filter(started), declined: team.reserve.filter(started) }, { ...env, pool: [] })
-  const total = (weeks: TeamEval['weeks']) => weeks.reduce((s, w) => s + w.before.total, 0)
-  const wait = lineupAt(team.active, env.decide.weeks[0], env.decide).total + total(baseline.weeks.slice(1))
-  const ok = ev.rosterAfter.length <= ev.limit && !ev.anyway.drops.some((id) => team.reserve.includes(id)) && total(ev.weeks) > wait + 0.05
-  return ok && idsOf(ev.anyway).length
-    ? { moves: ev.anyway, ev, held: true }
-    : { moves: { activations: [], toIr: [], drops: [] }, ev: null, held: true }
+  const moves = withoutSpareIrCuts(team, ev.anyway, env.irSlots)
+  const after = later(ev, moves)
+  const wait = later(null, { activations: [], toIr: [], drops: [] })
+  const worth = (roster: string[], rest: TeamEval | null) =>
+    lineupAt(roster, week, env.decide).total +
+    (rest?.weeks ?? []).filter((w) => w.week > week).reduce((s, w) => s + w.before.slots.reduce((t, x) => t + (x.playerId ? env.decide.points(x.playerId, w.week) : 0), 0), 0)
+  return idsOf(moves).length && ev.rosterAfter.length <= ev.limit && worth(ev.rosterAfter, after) > worth(team.active, wait) + 0.05
+    ? { moves, ev, held: true, then: after }
+    : { moves: { activations: [], toIr: [], drops: [] }, ev: null, held: true, then: wait }
 }
 
 /** One start/sit change. */
@@ -200,4 +233,29 @@ export function startSit(set: string[], roster: string[], week: number, ctx: Sta
     }),
     lineup: { ...best, slots: lineupSlots, total: Math.round(lineupSlots.reduce((s, x) => s + x.points, 0) * 100) / 100 },
   }
+}
+
+/** A line of the list: a roster step or a start/sit swap, and when it has to be done by. */
+export type Move = { by: number | null } & ({ step: RosterStep; swap?: undefined } | { swap: Swap; step?: undefined })
+
+/** Both kinds in one list, soonest kickoff first as far as each still finds what it needs done before it. */
+export function inOrder(steps: RosterStep[], swaps: Swap[], kickoff: (id: string) => number | null): Move[] {
+  const needs = (x: Swap, s: RosterStep) => [x.in, x.out, ...x.shifts.map((m) => m.id)].some((id) => !!id && (id === s.in || id === s.out))
+  const timed = steps.map((step) => ({
+    step,
+    by: firstOf([step.in, step.out].map((id) => (id ? kickoff(id) : null)).concat(swaps.filter((x) => needs(x, step)).map((x) => x.by))),
+  }))
+  const due = (m: { by: number | null }) => m.by ?? Infinity
+  // Activations each bring their own room, so they can trade places; cuts before and after them can't.
+  const comesIn = timed.filter((m) => m.step.in).sort((a, b) => (due(a) < due(b) ? -1 : due(a) > due(b) ? 1 : 0))
+  const left: Move[] = timed.map((m) => (m.step.in ? comesIn.shift()! : m))
+  const rest: Move[] = swaps.map((swap) => ({ swap, by: swap.by }))
+  const soonest = (list: Move[]) => Math.min(Infinity, ...list.map(due))
+  const out: Move[] = []
+  while (left.length || rest.length) {
+    const swap = rest[0]?.swap
+    const swapFirst = !left.length || (!!swap && !left.some((m) => needs(swap, m.step!)) && soonest(rest) < soonest(left))
+    out.push((swapFirst ? rest : left).shift()!)
+  }
+  return out
 }

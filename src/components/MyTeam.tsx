@@ -4,7 +4,7 @@ import { irEligible, irTags, lineupAt, rosterLimit, SLOT_LABEL, starterSlots, ty
 import { aliveTeams, describeStatus, playoffSeeds, seasonStatus, standingOrder, survivalWeights, TONE_CLASS } from '../lib/bracket'
 import { gameLabel, type LiveWeek } from '../lib/live'
 import { bestNote, gameFor, roundExtra, winLabel } from '../lib/liveMatchup'
-import { firstOf, movesNow, readyRoster, rosterSteps, startSit, tossUp } from '../lib/moves'
+import { firstOf, inOrder, movesNow, readyRoster, rosterSteps, startSit, tossUp, withoutSpareIrCuts } from '../lib/moves'
 import { edgeReliability, rankPlayers } from '../lib/playerRanks'
 import { positionDepth, scoreSd } from '../lib/power'
 import { weekLock, type ProjectionMode } from '../lib/scoring'
@@ -249,10 +249,14 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
     }
     // What happens anyway, with no pickup: players in the IR slot come back the week they're projected to play.
     const baseline = liveWeeks.length ? evaluateTeam(team, emptyPlan(), env) : null
-    const comingBack = (baseline?.returns ?? []).filter((r) => liveWeeks.includes(r.week))
+    const started = (id: string) => (board.scorer.live(id)?.state ?? 'pre') !== 'pre'
+    const kickoff = (id: string) => board.scorer.live(id)?.game.kickoff ?? null
+    const first = baseline && movesNow(team, baseline, env, started, points)
+    const after = first?.then ?? null
+    const comingBack = ((after ?? baseline)?.returns ?? []).filter((r) => liveWeeks.includes(r.week))
     // Not worth the cut his return would take, at his odds the first week he may play.
     const staying = team.reserve.flatMap((id) => {
-      if (!baseline || baseline.autoActivations.includes(id) || baseline.anyway.drops.includes(id) || baseline.returns.some((r) => r.id === id)) return []
+      if (!baseline || after?.autoActivations.includes(id) || baseline.autoActivations.includes(id) || baseline.anyway.drops.includes(id) || baseline.returns.some((r) => r.id === id)) return []
       const w = liveWeeks.find((x) => x > currentWeek && points(id, x) > 0)
       return w ? [{ id, week: w }] : []
     })
@@ -279,9 +283,6 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
     )
 
     // What to do now, in order: the roster's own moves, then the lineup, then the best pickup.
-    const started = (id: string) => (board.scorer.live(id)?.state ?? 'pre') !== 'pre'
-    const kickoff = (id: string) => board.scorer.live(id)?.game.kickoff ?? null
-    const first = baseline && movesNow(team, baseline, env, started)
     const roster = first?.ev?.rosterAfter ?? team.active
     const set = team.starters ?? []
     const setIn = set.filter((id) => id !== '0' && (team.active.includes(id) || started(id)))
@@ -293,13 +294,14 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
     const lineup = swaps?.lineup ?? lineupAt(roster, currentWeek, { slots, points, positionsOf: leagueView.positionsOf, lock: noGame ? null : ctx.lock })
     const now = standing(lineup)
     const top = pickups[0]
-    const add = top && !first?.held && ![top.id, ...top.drops, ...top.toIr].some(started) ? top : null
-    // Cutting a man straight from IR only clears the way for an add.
-    const steps = first ? rosterSteps(team, first.moves, ctx.limit).filter((s) => s.in || !s.fromIr || add) : []
-    const by = (id: string | null) => (id ? kickoff(id) : null)
+    // One the projections can't call isn't worth a line up there.
+    const add = top && !first?.held && !after && !tossUp(top.net, leagueView.posOf(top.id)) && ![top.id, ...top.drops, ...top.toIr].some(started) ? top : null
+    const steps = first ? rosterSteps(team, add ? first.moves : withoutSpareIrCuts(team, first.moves, env.irSlots), ctx.limit) : []
+    const by = (id: string) => kickoff(id)
     const todo = {
-      steps: steps.map((s) => ({ ...s, by: firstOf([by(s.out), ...(swaps?.swaps ?? []).filter((x) => x.in === s.in || (s.out && x.out === s.out)).map((x) => x.by)]) })),
-      swaps: swaps?.swaps ?? [],
+      moves: inOrder(steps, swaps?.swaps ?? [], kickoff),
+      // What has to wait for this week's games.
+      after: after && (!noGame || liveWeeks.some((w) => w > currentWeek)) ? (pickups.length ? after.anyway : withoutSpareIrCuts(team, after.anyway, env.irSlots)) : null,
       add,
       addBy: add && firstOf([...(add.weeks[0]?.week === currentWeek ? [by(add.id)] : []), ...[...add.drops, ...add.toIr].map(by)]),
       noLineup: !noGame && !bestBall && !setIn.length,
@@ -328,10 +330,9 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
     )
     return {
       anyway: baseline?.anyway ?? null,
-      held: !!first?.held,
       note,
-      ir: { comingBack, staying, returns: (first?.ev ?? baseline)?.returns ?? [], open: irOpen, slots: env.irSlots, stashable, tags: irTags(league.settings) },
-      lineup, roster, todo, alerts, pickups, now, weights, weighted, liveWeeks,
+      ir: { comingBack, staying, returns: (after ?? first?.ev ?? baseline)?.returns ?? [], open: irOpen, slots: env.irSlots, stashable, tags: irTags(league.settings) },
+      lineup, roster, laterRoster: after?.rosterAfter ?? roster, todo, alerts, pickups, now, weights, weighted, liveWeeks,
       seed: seeds?.get(team.rosterId) ?? null,
       weekRank: rankOf(leagueView.thisWeek.map((l, k) => (k === i ? lineup.total : l.total)), i),
       rosAvg: leagueView.rosAvg[i],
@@ -357,7 +358,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       // Players due back from the IR slot by then are in, and the cut that makes room for each is out.
       const back = (mine?.ir.returns ?? []).filter((r) => r.week <= viewWeek)
       const cut = new Set(back.flatMap((r) => (r.drop ? [r.drop] : [])))
-      const ids = [...(mine?.roster ?? team.active).filter((id) => !cut.has(id)), ...back.map((r) => r.id)]
+      const ids = [...(mine?.laterRoster ?? team.active).filter((id) => !cut.has(id)), ...back.map((r) => r.id)]
       const lu = lineupAt(ids, viewWeek, { slots, points: board.scorer.points, positionsOf: leagueView.positionsOf, lock: null })
       return { kind: 'future' as const, lineup: lu, back }
     }
@@ -537,15 +538,16 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
   // The best pickup is in the list at the top when it can be made now; the rest stay below.
   const { todo } = mine
   const others = mine.pickups.filter((x) => x !== todo.add)
-  const noteUp = !!mine.note && (todo.steps.some((s) => s.to === 'cut') || !!todo.add?.drops.length)
-  const waiting = mine.held && mine.anyway
+  const noteUp = !!mine.note && (todo.moves.some((m) => m.step?.to === 'cut') || !!todo.add?.drops.length)
+  const waiting = todo.after
     ? [
-        ...mine.anyway.activations.map((id) => ({ id, verb: 'activate' })),
-        ...mine.anyway.toIr.map((id) => ({ id, verb: 'move to IR' })),
-        ...mine.anyway.drops.map((id) => ({ id, verb: 'drop' })),
+        ...todo.after.activations.map((id) => ({ id, verb: 'activate' })),
+        ...todo.after.toIr.map((id) => ({ id, verb: 'move to IR' })),
+        ...todo.after.drops.map((id) => ({ id, verb: 'drop' })),
       ]
     : []
-  const nextLock = firstOf([...[...todo.steps, ...todo.swaps].map((x) => x.by), todo.addBy])
+  const nextLock = firstOf([...todo.moves.map((m) => m.by), todo.addBy])
+  const swapsLeft = todo.moves.flatMap((m) => (m.swap ? [m.swap] : []))
   /** When a step has to be done by, marked when it's the first to lock. */
   const lockNote = (by: number | null) =>
     by && (
@@ -570,14 +572,13 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
         <PlayerAvatar id={pick.id} pos={p?.pos ?? '?'} size={32} />
         <span className="min-w-0 flex-1 space-y-0.5">
           <span className="flex items-center gap-1.5">
-            <span className="text-[13.5px] font-semibold">{pick === todo.add ? 'Add ' : ''}{shortName(p, pick.id)}</span>
+            <span className="text-[13.5px] font-semibold">{shortName(p, pick.id)}</span>
             <InjuryTag player={p} />
             {r && <GradeChip pos={r.pos} grade={r.grade} compact />}
           </span>
           <span className="block text-[11px] text-muted">
             <PosText pos={p?.pos ?? '?'} /> {p?.team ?? 'FA'}
             {r && ` · ${r.pos}${r.posRank} rest of season`}
-            {pick === todo.add && todo.addBy && <> · {lockNote(todo.addBy)}</>}
           </span>
           {pick.weeks.length > 0 ? (
             pick.weeks.slice(0, 3).map((x) => (
@@ -641,6 +642,59 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
     )
   }
 
+  /** The best pickup as a line of the list at the top. */
+  const addStep = (pick: (typeof mine.pickups)[number]) => {
+    const over = pick.weeks[0]?.over
+    return (
+      <Step
+        badge="ADD"
+        gain={
+          <span className="tabular text-[14px] font-bold text-up">
+            {gainOf(pick.net)}
+            <span className="text-[11px] font-medium"> {mine.weighted ? 'exp. pts' : 'pts'}</span>
+          </span>
+        }
+        note={lockNote(todo.addBy)}
+      >
+        Add <Who id={pick.id} players={players} onOpen={setCard} />
+        {pick.toIr.map((id) => (
+          <span key={id}>
+            , move <Who id={id} players={players} onOpen={setCard} /> to IR
+          </span>
+        ))}
+        {pick.drops.map((id) => (
+          <span key={id}>
+            , drop <Who id={id} players={players} onOpen={setCard} />
+          </span>
+        ))}
+        {pick.weeks.length > 0 && (
+          <span className="block text-[11.5px] text-muted">
+            Starts {pick.weeks.map((x) => `W${x.week}`).join(', ')}
+            {over && (
+              <>
+                {' '}
+                over <Who id={over} players={players} />
+              </>
+            )}
+          </span>
+        )}
+        {pick.returns.map((r) => (
+          <span key={r.id} className="block text-[11.5px] text-muted">
+            W{r.week}: <Who id={r.id} players={players} /> back off IR
+            {r.drop && (
+              <>
+                , drop <Who id={r.drop} players={players} />
+              </>
+            )}
+          </span>
+        ))}
+        {pick.drops.map((id) => (
+          <CutRisk key={id} drop={id} week={mine.liveWeeks[0]} risk={cutRisk} players={players} />
+        ))}
+      </Step>
+    )
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -685,64 +739,80 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
         <ProjectionToggle mode={mode} onChange={onMode} blend={board.blend} />
       </div>
 
-      {(todo.steps.length > 0 || todo.swaps.length > 0 || todo.add || (!noGame && !bestBall && !weekDone)) && (
+      {(todo.moves.length > 0 || todo.add || waiting.length > 0 || (!noGame && !weekDone)) && (
         <Card
-          title="Do this, in order"
+          title={todo.moves.length || todo.add || waiting.length ? 'Do this, in order' : 'This week'}
           aside={
             todo.gain > 0.005 && (
-              <span className={`tabular text-[13px] font-bold ${todo.swaps.every((x) => x.tossUp) ? 'text-muted' : 'text-up'}`}>{gainOf(todo.gain)} pts this week</span>
+              <span className={`tabular text-[13px] font-bold ${swapsLeft.every((x) => x.tossUp) ? 'text-muted' : 'text-up'}`}>{gainOf(todo.gain)} pts this week</span>
             )
           }
         >
-          {todo.steps.map((s) => (
-            <Step key={s.in ?? s.out} badge="IR" note={lockNote(s.by)}>
-              {s.in && (
-                <>
-                  Activate <Who id={s.in} players={players} onOpen={setCard} />
-                </>
-              )}
-              {s.out && (
-                <>
-                  {s.in ? ', ' : ''}
-                  {s.to === 'ir' ? (s.in ? 'move ' : 'Move ') : s.in ? 'drop ' : 'Drop '}
-                  <Who id={s.out} players={players} onOpen={setCard} />
-                  {s.to === 'ir' ? ' to IR' : s.fromIr ? ' from IR' : ''}
-                </>
-              )}
-              {s.out && s.to === 'cut' && <CutRisk drop={s.out} week={mine.liveWeeks[0]} risk={cutRisk} players={players} />}
-            </Step>
-          ))}
-          {todo.swaps.map((x) => (
-            <Step
-              key={x.in}
-              badge={x.slot}
-              gain={
-                <span className={`tabular text-[14px] font-bold ${x.tossUp ? 'text-muted' : x.gain < 0 ? 'text-down' : 'text-up'}`}>
-                  {gainOf(x.gain)}
-                  {x.tossUp && <span className="text-[11px] font-medium"> toss-up</span>}
-                </span>
-              }
-              note={lockNote(x.by)}
-            >
-              Start <Who id={x.in} players={players} onOpen={setCard} />
-              {x.out && (
-                <>
-                  {' '}
-                  over <Who id={x.out} players={players} onOpen={setCard} />
-                </>
-              )}
-              {x.shifts.map((m) => (
-                <span key={m.id}>
-                  , <Who id={m.id} players={players} onOpen={setCard} /> to {SLOT_LABEL[m.slot] ?? m.slot}
-                </span>
-              ))}
-            </Step>
-          ))}
+          {todo.moves.map(({ step: s, swap: x, by }) =>
+            s ? (
+              <Step key={`ir${s.in ?? s.out}`} badge="IR" note={lockNote(by)}>
+                {s.in && (
+                  <>
+                    Activate <Who id={s.in} players={players} onOpen={setCard} />
+                  </>
+                )}
+                {s.out && (
+                  <>
+                    {s.in ? ', ' : ''}
+                    {s.to === 'ir' ? (s.in ? 'move ' : 'Move ') : s.in ? 'drop ' : 'Drop '}
+                    <Who id={s.out} players={players} onOpen={setCard} />
+                    {s.to === 'ir' ? ' to IR' : s.fromIr ? ' from IR' : ''}
+                  </>
+                )}
+                {s.out && s.to === 'cut' && <CutRisk drop={s.out} week={mine.liveWeeks[0]} risk={cutRisk} players={players} />}
+              </Step>
+            ) : (
+              <Step
+                key={x.in}
+                badge={x.slot}
+                gain={
+                  <span className={`tabular text-[14px] font-bold ${x.tossUp ? 'text-muted' : x.gain < 0 ? 'text-down' : 'text-up'}`}>
+                    {gainOf(x.gain)}
+                    {x.tossUp && <span className="text-[11px] font-medium"> toss-up</span>}
+                  </span>
+                }
+                note={lockNote(by)}
+              >
+                Start <Who id={x.in} players={players} onOpen={setCard} />
+                {x.out && (
+                  <>
+                    {' '}
+                    over <Who id={x.out} players={players} onOpen={setCard} />
+                  </>
+                )}
+                {x.shifts.map((m) => (
+                  <span key={m.id}>
+                    , <Who id={m.id} players={players} onOpen={setCard} /> to {SLOT_LABEL[m.slot] ?? m.slot}
+                  </span>
+                ))}
+              </Step>
+            ),
+          )}
           {todo.noLineup && <Empty>No lineup set in Sleeper yet. The best one is below.</Empty>}
-          {!noGame && !bestBall && !todo.noLineup && !todo.swaps.length && (
+          {!noGame && !bestBall && !todo.noLineup && !swapsLeft.length && (
             <p className="border-b border-line/60 px-4 py-2.5 text-[12.5px] text-muted last:border-b-0">Your Sleeper lineup is the best one.</p>
           )}
-          {todo.add && pickupRow(todo.add)}
+          {bestBall && !noGame && (
+            <p className="border-b border-line/60 px-4 py-2.5 text-[12.5px] text-muted last:border-b-0">Best ball: your best lineup counts on its own, so there's none to set.</p>
+          )}
+          {todo.add && addStep(todo.add)}
+          {waiting.length > 0 && (
+            <p className="border-b border-line/60 px-4 py-2 text-[12.5px] leading-6 text-muted last:border-b-0">
+              After this week's games:{' '}
+              {waiting.map((x, i) => (
+                <span key={x.id}>
+                  {i > 0 && ', '}
+                  {x.verb} <Who id={x.id} players={players} onOpen={setCard} />
+                </span>
+              ))}
+              .{mine.pickups.length > 0 && ' Any pickup waits for that too.'}
+            </p>
+          )}
           {noteUp && <p className="px-4 py-2 text-[11.5px] text-warn">{mine.note}</p>}
         </Card>
       )}
@@ -837,6 +907,9 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
           >
             {!other ? (
               <>
+            {todo.moves.some((m) => m.step?.in) && (
+              <p className="border-b border-line/60 px-4 py-2 text-[11.5px] text-faint">With the IR moves above made.</p>
+            )}
             {mine.lineup.slots.map((s, i) =>
               s.playerId ? (
                 row(s.playerId, s.slot)
@@ -856,7 +929,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
             ) : other.kind === 'future' ? (
               <>
                 <p className="border-b border-line/60 px-4 py-2 text-[11.5px] text-faint">
-                  The best lineup from today's roster on Week {viewWeek}'s projections, with anyone hurt now counted at his chance to play
+                  The best lineup from {todo.moves.some((m) => m.step) || waiting.length ? 'your roster after the moves above' : "today's roster"} on Week {viewWeek}'s projections, with anyone hurt now counted at his chance to play
                   {other.back.length > 0 && (
                     <>
                       , with <Names ids={other.back.map((r) => r.id)} players={players} /> back from the IR slot
@@ -900,7 +973,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
                   )}
                   {other.best - other.total > 0.05 && (
                     <span className="basis-full text-[11.5px] text-faint">
-                      Best possible from that roster: {fmt1(other.best)} ({fmt1(other.best - other.total)} left on the bench){other.noTaxi ? ", without today's taxi squad" : ''}
+                      Best possible from that roster: {fmt1(other.best)} ({fmt1(other.best - other.total)} left on the bench){other.noTaxi ? ", leaving out today's taxi players" : ''}
                     </span>
                   )}
                 </div>
@@ -1042,18 +1115,6 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
               </div>
             )}
             {mine.note && !noteUp && <p className="border-b border-line/60 px-4 py-2.5 text-[11.5px] text-warn">{mine.note}</p>}
-            {waiting.length > 0 && mine.pickups.length > 0 && (
-              <p className="border-b border-line/60 px-4 py-2.5 text-[11.5px] text-muted">
-                Before any add, once their games are over:{' '}
-                {waiting.map((x, i) => (
-                  <span key={x.id}>
-                    {i > 0 && ', '}
-                    {x.verb} <Who id={x.id} players={players} />
-                  </span>
-                ))}
-                .
-              </p>
-            )}
             {mine.liveWeeks.length === 0 && <Empty>No games left that count, so no pickup can help now.</Empty>}
             {mine.liveWeeks.length > 0 && mine.pickups.length === 0 && (
               <Empty>

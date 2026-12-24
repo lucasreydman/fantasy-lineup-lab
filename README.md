@@ -50,11 +50,11 @@ The week in progress is live everywhere (`src/lib/live.ts`, layered onto the pro
 
 The first tab (`src/components/MyTeam.tsx`) opens with one list of what to do, in order (`src/lib/moves.ts`):
 
-1. **Moves the roster needs**: a healthy player off IR, with the cut or IR stash that makes room for him.
+1. **Moves the roster needs**: a healthy player off IR, with the cut or IR stash that makes room for him. A swap that locks sooner and doesn't need the move goes above it.
 2. **Who to start over whom**: the slot, the points it adds, and the first kickoff it has to beat, soonest first. Starters keep their slots unless a swap needs one moved.
-3. **The best pickup**. The alternatives stay under Waiver targets.
+3. **The best pickup**, unless it's a toss-up. The rest stay under Waiver targets.
 
-Each step is legal once the ones above it are done, and following them all ends on the best lineup the roster can field. Nobody whose game has kicked off is moved; when the cut has, the activation waits for the week to end unless another cut is worth making now. A gap under a point (three for kickers) is marked a toss-up, since the higher projection won only 51-54% of those in 2026; it still counts in the total. Best ball, a bye week and a finished season get no start/sit advice. A player who only has to come off IR is already in the best lineup, the projection, "if both set their best" and the weeks to come.
+Each step is legal once the ones above it are done, and following them all ends on the best lineup the roster can field. Nobody whose game has kicked off is moved; when the cut has, another one worth making now stands in, and whatever still has to wait is listed as "After this week's games" and counted from next week. A gap under a point (three for kickers) is marked a toss-up, since the higher projection won only 51-54% of those in 2026; it still counts in the total. Best ball, a bye week and a finished season get no start/sit advice. A player who only has to come off IR is already in the best lineup (which says so), the projection, "if both set their best" and the weeks to come.
 
 Below it: this week's best lineup, the matchup and a win chance, where the roster ranks at each position, injury and bye flags, and the free agents that would actually add points to the lineup. Every player carries his grade and rest-of-season value from the player rankings.
 
