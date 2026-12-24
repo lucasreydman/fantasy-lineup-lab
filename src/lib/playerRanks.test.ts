@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { edgeReliability, leagueStarters, naturalTiers, rankPlayers, type RankInput } from './playerRanks'
+import {
+  chanceToPlay, edgeReliability, leagueStarters, liveReliability, naturalTiers, rankPlayers, returnWeek, type RankInput,
+} from './playerRanks'
 
 /** 40 RBs from 20 pts down, 40 WRs from 19.75 down, 20 QBs from 25 down, half a point apart. */
 const pool: Record<string, number> = {}
@@ -101,10 +103,74 @@ describe('rankPlayers', () => {
     expect(adj.byId.get('k0')!.posRank).toBe(1)
   })
 
+  it('rates a hurt player on the games he plays, and leaves his total alone', () => {
+    // rb0 sits out Week 12 and has a 10% chance of playing Week 13, already in his projection.
+    const points = (id: string, w: number) => (id === 'rb0' ? (w === 12 ? 0 : 2) : (pool[id] ?? 0))
+    const plays = (id: string, w: number) => (id === 'rb0' && w === 13 ? 0.1 : 1)
+    const without = rankPlayers({ ...base, points })
+    const p = rankPlayers({ ...base, points, plays }).byId.get('rb0')!
+    expect(p.ppg).toBe(20)
+    expect(p.games).toBe(0.1)
+    expect(p.total).toBe(2)
+    const repl = without.positions.find((m) => m.pos === 'RB')!.replacement
+    expect(p.vorPerGame).toBeCloseTo(20 - repl, 1)
+    expect(p.vor).toBe(without.byId.get('rb0')!.vor)
+    expect(p.rank).toBe(without.byId.get('rb0')!.rank)
+  })
+
+  it('counts points already scored in full: only what is left of a game is discounted', () => {
+    const left: Record<string, number> = { k0: 0, k1: 0.5 }
+    const rel = liveReliability(12, (id) => left[id] ?? 1)
+    expect(rel('K', 12, 'k0')).toBe(1)
+    expect(rel('K', 12, 'k1')).toBeCloseTo((1 + 0.63) / 2, 5)
+    expect(rel('K', 12, 'k2')).toBeCloseTo(0.63, 5)
+    const kickers: Record<string, number> = { k0: 18, k1: 8, k2: 7 }
+    const r = rankPlayers({
+      ...base, teams: 1, slots: ['K', 'K'], weeks: [12], ids: Object.keys(kickers), points: (id) => kickers[id], posOf: () => 'K', reliability: rel,
+    })
+    expect(r.byId.get('k0')!.vor).toBe(11)
+  })
+
+  it('keeps a player who came away with nothing, but not one on a bye', () => {
+    const points = (id: string) => (id === 'rb0' ? 0 : id === 'rb1' ? -1 : id === 'rb2' ? 0 : (pool[id] ?? 0))
+    const r = rankPlayers({ ...base, weeks: [12], points, scored: (id) => id === 'rb0' || id === 'rb1' })
+    expect(r.byId.get('rb0')).toMatchObject({ total: 0, games: 1 })
+    expect(r.byId.get('rb1')!.total).toBe(-1)
+    expect(r.byId.get('rb1')!.rank).toBe(r.players.length)
+    expect(r.byId.has('rb2')).toBe(false)
+  })
 
   it('leaves out players with nothing projected', () => {
     const r = rankPlayers({ ...base, ids: [...base.ids, 'rb99'] })
     expect(r.byId.has('rb99')).toBe(false)
+  })
+})
+
+describe('a hurt player', () => {
+  // Out in Week 15; the projection for later weeks has his odds in it.
+  const odds: Record<number, number> = { 15: 1, 16: 0.35, 17: 0.6 }
+  const scorer = {
+    proj: (_: string, w: number) => (w === 15 ? 0 : 12 * odds[w]),
+    ifPlays: (_: string, w: number) => (w === 15 ? 0 : 12),
+    availability: (_: string, w: number) => ({ plays: odds[w], kept: 1 }),
+  }
+
+  it('is back the first week he is more likely than not to play', () => {
+    expect(returnWeek(scorer, 'a', [15, 16, 17], true)).toBe(17)
+    expect(returnWeek(scorer, 'a', [15, 16], true)).toBeNull()
+  })
+
+  it('gets no week when his odds are not measured; a suspended player does', () => {
+    const unknown = { ...scorer, availability: () => ({ plays: 1, kept: 1 }) }
+    expect(returnWeek(unknown, 'a', [15, 16], true)).toBeNull()
+    expect(returnWeek(unknown, 'a', [15, 16], false)).toBe(16)
+  })
+
+  it('plays at his odds: from the projection this week, from the return rates later', () => {
+    const chance = chanceToPlay({ ...scorer, proj: () => 9, ifPlays: () => 12 }, 15)
+    expect(chance('a', 15)).toBe(0.75)
+    expect(chance('a', 16)).toBe(0.35)
+    expect(chanceToPlay(scorer, 15)('a', 15)).toBe(1)
   })
 })
 

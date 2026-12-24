@@ -74,7 +74,8 @@ The live win chance was backtested on 2,503 real matchups (31 leagues, 2025 and 
 Every player ranked on points over replacement, sized to the league (`src/lib/playerRanks.ts`):
 
 - **Starters.** Each week every team's slots are filled league-wide, best projections first: fixed slots, then each flex from the best players left. The count per position is that week's starters (a 10-team league with 2 RB, 2 WR and 2 flex starts about 26 RBs and 33 WRs; 12 teams start more).
-- **Replacement** is the next man up at the position, averaged over the weeks. A player's value is his points above that in the games he plays, so a bye costs nothing extra.
+- **Replacement** is the next man up at the position, averaged over the weeks. A player's value is his points above that in the games he plays, so a bye costs nothing extra. The edge is cut by how much of it has held up in results (`EDGE_KEPT`), except points already scored, which count in full.
+- **Hurt players.** Per-game numbers are for the games he plays, whatever his odds of playing them; his total has the odds in it. "Projected back" names a week only if he's more likely than not to play it.
 - **Grades.** WR1 is the top `teams` receivers, WR2 the next `teams`, and so on.
 - **Tiers** are natural breaks in value (Fisher-Jenks), capped at about a point a game wide at replacement level and wider at the top.
 

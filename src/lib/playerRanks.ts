@@ -22,7 +22,7 @@
 // Tiers are natural breaks in value (Fisher-Jenks), with a cap on how wide a tier can be.
 
 import { SLOT_ELIGIBILITY } from './lineup'
-import type { PointsFn } from './scoring'
+import type { PointsFn, Scorer } from './scoring'
 
 /** Rank on the whole window's value, or on value per game played. */
 export type Basis = 'total' | 'game'
@@ -38,10 +38,16 @@ export interface RankInput {
   points: PointsFn
   posOf: (id: string) => string
   basis?: Basis
-  /** Share of a projected edge over replacement that counts, by position and week (default: all of it). */
-  reliability?: (pos: string, week: number) => number
-  /** Share of a player's projection to count in a given week (default: all of it). See `returnDiscount`. */
-  discount?: (id: string, week: number) => number
+  /** Share of an edge over replacement that counts, by position, week and player (default: all of it). */
+  reliability?: (pos: string, week: number, id: string) => number
+  /**
+   * Chance a player plays in a given week (default: certain). `points` already has it in, so
+   * the per-game numbers divide by the games he's expected to play, not the games on his
+   * schedule. The total (`vor`) doesn't use it.
+   */
+  plays?: (id: string, week: number) => number
+  /** Weeks where nothing (or less) is a result, not a bye or an absence: it counts as a game (default: none). */
+  scored?: (id: string, week: number) => boolean
   /**
    * Share of a player's game in a given week that's still to be played (default: all of
    * it): 1 before kickoff, 0 once it's final. `points` stays the full-game projection, so
@@ -73,6 +79,32 @@ export const EDGE_KEPT: Record<string, [now: number, later: number]> = {
 export const edgeReliability = (currentWeek: number) => (pos: string, week: number) =>
   EDGE_KEPT[pos]?.[week <= currentWeek ? 0 : 1] ?? 1
 
+/** The same for a live board: points already scored count in full, only the part of the game still to play is discounted. */
+export const liveReliability = (currentWeek: number, left: NonNullable<RankInput['left']>) => {
+  const kept = edgeReliability(currentWeek)
+  return (pos: string, week: number, id: string) => 1 - left(id, week) * (1 - kept(pos, week))
+}
+
+/** Chance a player plays: this week his odds in the projection, later weeks how likely he is to be back. */
+export const chanceToPlay = (scorer: Pick<Scorer, 'proj' | 'ifPlays' | 'availability'>, currentWeek: number) => (id: string, week: number) => {
+  if (week > currentWeek) return scorer.availability?.(id, week).plays ?? 1
+  const full = scorer.ifPlays(id, week)
+  return full > 0 ? scorer.proj(id, week) / full : 1
+}
+
+/**
+ * The first of `weeks` a player who's out is more likely than not to play, or null. A hurt
+ * player whose odds aren't measured (a kicker, a tag Sleeper doesn't have yet) gets no week.
+ */
+export function returnWeek(scorer: Pick<Scorer, 'proj' | 'availability'>, id: string, weeks: number[], hurt: boolean): number | null {
+  return (
+    weeks.find((w) => {
+      const plays = scorer.availability?.(id, w).plays ?? 1
+      return scorer.proj(id, w) > 0 && plays >= 0.5 && !(hurt && plays === 1)
+    }) ?? null
+  )
+}
+
 export type Shade = 'High-end' | 'Mid' | 'Low-end'
 const SHADES: Shade[] = ['High-end', 'Mid', 'Low-end']
 
@@ -95,7 +127,7 @@ export interface PlayerRank {
   pos: string
   /** Projected points over the window. */
   total: number
-  /** Games in the window he's projected to play (a game in progress counts for the part still to come). */
+  /** Games in the window he's expected to play: one he has a 10% chance of playing is 0.1. */
   games: number
   /** Projected points per game played. */
   ppg: number
@@ -266,31 +298,32 @@ export function rankPlayers(input: RankInput): PlayerRankings {
     if (!m) continue
     // `still`: the rate from what's left to play. `whole`: every game, as the fallback when
     // nothing is left (the last week, his game over) and for the count of games he has.
-    const still = { total: 0, games: 0, vor: 0 }
-    const whole = { total: 0, games: 0, vor: 0 }
+    // `played` and `edge` are the same games weighed by his chance of playing them.
+    const still = { total: 0, games: 0, vor: 0, played: 0, edge: 0 }
+    const whole = { total: 0, games: 0, vor: 0, played: 0, edge: 0 }
     for (const w of weeks) {
       const pts = points(id, w)
-      if (pts <= 0) continue
+      if (pts <= 0 && !input.scored?.(id, w)) continue
       const left = input.left?.(id, w) ?? 1
-      const edge = (pts * (input.discount?.(id, w) ?? 1) - m.replacement) * (input.reliability?.(pos, w) ?? 1)
-      whole.total += pts
-      whole.games += 1
-      whole.vor += edge
-      if (left > 0) {
-        still.total += pts * left
-        still.games += left
-        still.vor += edge * left
+      const plays = input.plays?.(id, w) ?? 1
+      const kept = input.reliability?.(pos, w, id) ?? 1
+      for (const [sum, share] of [[whole, 1], [still, left]] as const) {
+        sum.total += pts * share
+        sum.games += share
+        sum.vor += (pts - m.replacement) * kept * share
+        sum.played += plays * share
+        sum.edge += (pts - plays * m.replacement) * kept * share
       }
     }
     if (whole.games <= 0) continue
     const rate = still.games > 0 ? still : whole
-    const ppg = rate.total / rate.games
-    const vorPerGame = rate.vor / rate.games
-    const games = whole.games
+    const ppg = rate.total / rate.played
+    const vorPerGame = rate.edge / rate.played
+    const games = (rate.played / rate.games) * whole.games
     const total = ppg * games
-    const vor = vorPerGame * games
+    const vor = (rate.vor / rate.games) * whole.games
     all.push({
-      id, pos, total: r2(total), games, ppg: r2(ppg), vor: r2(vor), vorPerGame: r2(vorPerGame),
+      id, pos, total: r2(total), games: r2(games), ppg: r2(ppg), vor: r2(vor), vorPerGame: r2(vorPerGame),
       value: r2(basis === 'total' ? vor : vorPerGame),
       rank: 0, posRank: 0, grade: 0, shade: 'Mid', starter: false, tier: null, posTier: null,
     })

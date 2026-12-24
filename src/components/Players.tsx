@@ -1,6 +1,9 @@
 import { Fragment, useCallback, useMemo, useState, type ReactNode } from 'react'
+import { tagOf } from '../lib/flags'
 import { starterSlots } from '../lib/lineup'
-import { edgeReliability, rankPlayers, type PlayerRank, type PlayerRankings, type PositionMath } from '../lib/playerRanks'
+import {
+  chanceToPlay, edgeReliability, liveReliability, rankPlayers, returnWeek, type PlayerRank, type PlayerRankings, type PositionMath,
+} from '../lib/playerRanks'
 import { gameLabel, type LiveWeek } from '../lib/live'
 import type { ProjectionMode } from '../lib/scoring'
 import { playoffWeeks, tradesOpen } from '../lib/season'
@@ -74,7 +77,7 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
     if (!board) return null
     // "This week" is a live board: scores so far, on pace, then final. Rest of season and per
     // game rate what's still to be played, over the same games for everyone.
-    const proj = board.scorer.proj
+    const { proj, left } = board.scorer
     const points = win === 'week' ? board.scorer.points : proj
     return rankPlayers({
       teams: teams.length,
@@ -85,8 +88,16 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
       points,
       posOf: (id) => players.get(id)?.pos ?? '?',
       basis: win === 'game' ? 'game' : 'total',
-      reliability: edgeReliability(currentWeek),
-      left: win === 'week' ? undefined : board.scorer.left,
+      ...(win === 'week'
+        ? {
+            reliability: liveReliability(currentWeek, left),
+            // Someone projected to score who came away with nothing stays on the board.
+            scored: (id) => {
+              const lv = board.scorer.live(id)
+              return !!lv && lv.state !== 'pre' && lv.proj > 0
+            },
+          }
+        : { reliability: edgeReliability(currentWeek), left, plays: chanceToPlay(board.scorer, currentWeek) }),
     })
   }, [board, teams.length, league.roster_positions, win, currentWeek, rankWeeks, players, ownerOf])
 
@@ -138,10 +149,12 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
     if (!owner || owner.rosterId === meRosterId || !tradesOpen(league, currentWeek)) return undefined
     return `?${new URLSearchParams({ league: league.league_id, view: 'trade', me: String(meRosterId), vs: String(owner.rosterId), recv: id, proj: mode })}`
   }
-  // A player with nothing projected this week who isn't on bye is out: the week his projection resumes, if it does.
+  // A player ruled out this week: the week he's likely to be back, if there is one.
   const backWeek = (id: string) => {
+    const tag = tagOf(players.get(id))
+    if (!tag || !['Out', 'Doubtful', 'IR', 'PUP', 'Sus'].includes(tag)) return null
     if (board.scorer.proj(id, currentWeek) > 0 || opponentOf(board.projections.get(id), currentWeek) === 'BYE') return null
-    return rosWeeks.find((w) => board.scorer.proj(id, w) > 0) ?? null
+    return returnWeek(board.scorer, id, rosWeeks, tag !== 'Sus')
   }
 
   return (
@@ -353,9 +366,8 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
         best players left, and the next man up sets the bar. A bye costs nothing extra, since you'd start a replacement
         that week. Each edge is then discounted by how much of it has held up in two seasons of results: this week nearly all
         of it at every position but kicker; in later weeks a running back keeps 70%, a receiver 79%, a tight end 96%, a
-        quarterback 48%, a kicker 23% and a defense 14%. A player who will have missed three or more games counts for 75% of his
-        projection in his first four games back, which is what players returning from a long absence have produced; the Proj and Total columns still show the full
-        projection. {league.name} starts {rankings.positions.map((m) => `${m.starters} ${m.pos}`).join(', ')} in a typical
+        quarterback 48%, a kicker 23% and a defense 14%. Points already scored count in full. A hurt player's later
+        weeks count at his chance of playing them, and points per game are for the games he plays. {league.name} starts {rankings.positions.map((m) => `${m.starters} ${m.pos}`).join(', ')} in a typical
         week; more teams would start more and lower every bar. Grades are bands of {teams.length}, one per team: a WR1 is a
         top-{teams.length} receiver, a WR2 is in the next {teams.length}, and high-end, mid and low-end are the thirds of each band. Tiers are natural breaks in value, so players in
         one tier are close to interchangeable.
@@ -432,7 +444,7 @@ function RankList({
         <span className="hidden lg:block" title="Exact rank at his position">Pos rank</span>
         <span className="hidden lg:block">Manager</span>
         <span className="hidden text-right lg:block" title="Projected points per game played">Proj / g</span>
-        <span className="hidden text-right lg:block" title="Projected points over the window">{win === 'week' ? 'Proj' : 'Total'}</span>
+        <span className="hidden text-right lg:block" title="Projected points over the window, and the games he's expected to play">{win === 'week' ? 'Proj' : 'Total'}</span>
         <span className="hidden text-right lg:block" title="Points per game so far this season">Season</span>
         <span className="text-right" title="Projected points over replacement">Value</span>
       </div>
@@ -494,7 +506,7 @@ function RankList({
                       </span>
                     )}
                     {(!lv || lv.state === 'pre') && <PracticeNote player={p} />}
-                    {back &&<span className="font-semibold text-warn"> · out, projected back Wk {back}</span>}
+                    {back && <span className="font-semibold text-warn"> · out, projected back Wk {back}</span>}
                     <span className="lg:hidden">
                       {' '}
                       · {team ? (me ? <span className="text-teal">You</span> : team.name) : <span className="text-up">Free agent</span>}
@@ -547,6 +559,7 @@ function TierBoard({
   backWeek: (id: string) => number | null
   onOpen: (id: string) => void
 }) {
+  const backs = rows.flatMap((r) => backWeek(r.id) ?? [])
   return (
     <div className="space-y-2.5">
       <div className={`grid items-start gap-3 ${positions.length > 1 ? 'sm:grid-cols-2 xl:grid-cols-4' : 'max-w-md'}`}>
@@ -605,8 +618,8 @@ function TierBoard({
         })}
       </div>
       <p className="text-[11.5px] text-faint">
-        <span className="font-semibold text-teal">Teal</span> is yours, <span className="font-semibold text-up">FA</span> is on waivers,{' '}
-        <span className="font-semibold text-warn">WK 16</span> means out now and projected back that week.
+        <span className="font-semibold text-teal">Teal</span> is yours, <span className="font-semibold text-up">FA</span> is on waivers
+        {backs.length > 0 && <>, <span className="font-semibold text-warn">WK {backs[0]}</span> means out now and likely back that week</>}.
         Numbers are points over replacement{perGame ? ' a game' : ''}.
       </p>
     </div>
