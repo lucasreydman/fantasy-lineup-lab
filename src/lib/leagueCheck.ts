@@ -166,7 +166,10 @@ export function checkLeague({ season, week, players, absences }: Shared, blend: 
   const rosWeeks = range(week, lastWeekOf(league, week))
   const ctx = { league, teams, players, currentWeek: week, rosWeeks, slots: starterSlots(league.roster_positions), bestBall: league.settings.best_ball === 1, board }
   const pairings = pairRows(data.rows)
-  const weekNow = { roundWeeks: roundWeeksOf(league.settings, week), earlier, factorOf: (id: string) => factors.get(id) ?? 1 }
+  const weekNow = { rows: data.rows, roundWeeks: roundWeeksOf(league.settings, week), earlier, factorOf: (id: string) => factors.get(id) ?? 1 }
+  const game = { ...weekNow, league, players, week, board, games: clocksFrom(live) }
+  const chop = chopped ? chopFor(data.teams, game) : null
+  const mine = chop?.teams.find((x) => x.side.team === team)
   const { todo, weighted } = teamNow({
     ...ctx,
     team,
@@ -178,18 +181,14 @@ export function checkLeague({ season, week, players, absences }: Shared, blend: 
     seeds: brackets ? playoffSeeds(brackets.winners, standingOrder(teams)) : null,
     noGame: sitsOut(status),
     live: now,
+    chopped: mine?.chance,
   })
   const oppId = pairings.find((p) => p.includes(rosterId))?.find((id) => id !== rosterId)
   const opp = teams.find((t) => t.rosterId === oppId)
-  const game = { ...weekNow, league, players, week, board, rows: data.rows, games: clocksFrom(live) }
   let score: LeagueCheck['score'] = null
-  if (chopped) {
-    const chop = chopFor(data.teams, game)
-    const mine = chop?.teams.find((x) => x.side.team === team)
-    if (chop && mine) {
-      const { actual, live: final } = mine.side.total
-      score = { week, now: actual, final, chance: mine.chance, of: chop.teams.length, over: chop.over, at: data.at }
-    }
+  if (chop && mine) {
+    const { actual, live: final } = mine.side.total
+    score = { week, now: actual, final, chance: mine.chance, of: chop.teams.length, over: chop.over, at: data.at }
   } else if (opp) {
     const g = gameFor([team, opp], game)
     const [us, them] = g.sides.map((s) => s.total)

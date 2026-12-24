@@ -107,12 +107,19 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
     [board, players, slots, teams, currentWeek, rosWeeks, rankWeeks, bestBall, league],
   )
 
+  // A chopped league has no game: the chance of being the lowest score, as the Matchup tab has it.
+  const chop = useMemo(
+    () => (isChopped(league) && board && week.rows ? chopFor(everyone, { ...week, league, players, week: currentWeek, board, rows: week.rows }) : null),
+    [board, week, everyone, league, players, currentWeek],
+  )
+  const chopped = chop?.teams.find((x) => x.side.team.rosterId === team.rosterId)?.chance ?? null
+
   const mine = useMemo(
     () =>
       board && leagueView
-        ? teamNow({ league, team, teams, players, currentWeek, rosWeeks, slots, bestBall, board, leagueView, pairings, week, brackets, status, seeds, noGame, live })
+        ? teamNow({ league, team, teams, players, currentWeek, rosWeeks, slots, bestBall, board, leagueView, pairings, week, brackets, status, seeds, noGame, live, chopped })
         : null,
-    [board, leagueView, team, teams, players, currentWeek, rosWeeks, slots, league, pairings, week, brackets, status, seeds, noGame, live, bestBall],
+    [board, leagueView, team, teams, players, currentWeek, rosWeeks, slots, league, pairings, week, brackets, status, seeds, noGame, live, bestBall, chopped],
   )
 
   // Once the week is final the page opens on the next one.
@@ -126,12 +133,6 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
     const opp = pair && teams.find((t) => t.rosterId !== team.rosterId && pair.includes(t.rosterId))
     return board && week.rows && opp ? gameFor([team, opp], { ...week, league, players, week: currentWeek, board, rows: week.rows }) : null
   }, [board, week, pairings, team, teams, league, players, currentWeek])
-
-  // A chopped league has no game: the chance of being the lowest score, as the Matchup tab has it.
-  const chop = useMemo(
-    () => (isChopped(league) && board && week.rows ? chopFor(everyone, { ...week, league, players, week: currentWeek, board, rows: week.rows }) : null),
-    [board, week, everyone, league, players, currentWeek],
-  )
 
   // Another week's lineup: what was started and scored for one already played, the best projected one for one to come.
   const other = useMemo(() => {

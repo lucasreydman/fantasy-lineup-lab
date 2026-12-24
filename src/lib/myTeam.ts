@@ -102,10 +102,12 @@ interface TeamCtx extends LeagueCtx {
   seeds: Map<number, number> | null
   noGame: boolean
   live?: LiveWeek | null
+  /** Chopped leagues: the chance of the lowest score this week, which is out. */
+  chopped?: number | null
 }
 
 /** One team's week: what to do now, its best lineup, pickups, and where it stands. */
-export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, slots, bestBall, board, leagueView, pairings, week, brackets, status, seeds, noGame, live }: TeamCtx) {
+export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, slots, bestBall, board, leagueView, pairings, week, brackets, status, seeds, noGame, live, chopped }: TeamCtx) {
   const points = board.scorer.points
   const i = teams.indexOf(team)
   // Sleeper stays on a week for a while after its last game. The moves to make then are for the next one.
@@ -187,6 +189,8 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
     }, 0) / rivals.length
   }
   const weights = survivalWeights({ weeks: rosWeeks, settings: league.settings, currentWeek, status, currentWin: bestWin, futureWin })
+  // Chopped this week: nothing after it counts, whether or not Sleeper has said so yet.
+  if (next && chopped) for (const w of rosWeeks) if (w > currentWeek) weights.set(w, (weights.get(w) ?? 1) * (1 - chopped))
   // This week, a pickup only helps from a game not yet started; once every game has, the week is out of reach.
   const games = live && live.week === currentWeek ? [...live.games.values()] : []
   if (games.length && games.every((g) => g.state !== 'pre')) weights.set(currentWeek, 0)

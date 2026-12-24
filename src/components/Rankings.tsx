@@ -309,7 +309,9 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
             Rest of season, Weeks {weeks[0]}
             {weeks.length > 1 && `–${weeks[weeks.length - 1]}`} · {result.sims.toLocaleString()} simulated seasons ·{' '}
             {data.lab ? 'Lineup Lab projections' : "Sleeper projections (market data didn't load)"}
-            . Injuries are played out too, so points run a little lower than on My team
+            {league.settings.best_ball === 1
+              ? '. Whoever scores most counts each week, so points run higher than on My team'
+              : '. Injuries are played out too, so points run a little lower than on My team'}
             {inPlayoffs && '. Win chances here are simulated, so they can differ from Matchup’s.'}
           </p>
         </div>
