@@ -46,12 +46,28 @@ function version(): string {
   }
 }
 
+/**
+ * The stylesheet goes after the opening screen, which has its own few styles: a browser draws nothing until every
+ * stylesheet above it is in. The app still waits for it, as a module script does for any stylesheet on the page.
+ */
+const stylesLast = (): Plugin => ({
+  name: 'styles-last',
+  transformIndexHtml: {
+    order: 'post',
+    handler(html) {
+      const links = html.match(/<link rel="stylesheet"[^>]*>/g) ?? []
+      return links.reduce((page, link) => page.replace(link, ''), html).replace('</body>', () => `${links.join('')}</body>`)
+    },
+  },
+})
+
 export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(version()) },
   plugins: [
     react(),
     tailwindcss(),
     devApi(),
+    stylesLast(),
     VitePWA({
       registerType: 'autoUpdate',
       // Registered in src/lib/update.ts, which also reloads into a new version.
