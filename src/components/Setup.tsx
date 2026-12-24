@@ -395,13 +395,15 @@ function ScoreLine({ s, old }: { s: LeagueScore; old: boolean }) {
   const to = ([us, them]: [number, number]) => `${fmt1(us)} to ${fmt1(them)}`
   const result = s.win > 0.5 ? 'Won' : s.win < 0.5 ? 'Lost' : 'Tied'
   const tone = s.win >= 0.55 ? 'text-up' : s.win <= 0.45 ? 'text-te' : 'text-ink'
+  // Behind and still the favourite, or the other way round: the projection says why.
+  const turns = (s.now[0] - s.now[1]) * (s.win - 0.5) < 0
   const chance = <span className={`font-semibold ${tone}`}>{s.over ? result : `${winLabel(s.win)} to win`}</span>
   return (
     <div className="tabular mt-1.5 text-[12px] leading-snug text-muted">
       {s.over ? (
         <>{chance} {to(s.now)}</>
       ) : s.now[0] || s.now[1] ? (
-        <><span className="font-semibold text-ink">{to(s.now)}</span> · {chance}</>
+        <><span className="font-semibold text-ink">{to(s.now)}</span> · {chance}{turns && <> · {to(s.final)} projected</>}</>
       ) : (
         <>{chance} · {to(s.final)} projected</>
       )}
