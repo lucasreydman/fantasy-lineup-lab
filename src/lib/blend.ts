@@ -5,9 +5,9 @@
 //                  lists with no projection is a zero from them
 //   1. sportsbooks player props (Pinnacle + Underdog) anchor the stats they price
 //   2. game script implied team total and spread tilt everything the books didn't price
-//   3. matchup     defense vs. position (scored with the league's settings) on the rest
+//   3. matchup     defense vs. position on the rest (off: DVP_CAP is 0)
 //   4. health      his chance of playing, from his status and the practice reports (zero for Out / IR)
-// For later weeks the books have no prices yet, so it's Sleeper's line plus the matchup tilt.
+// For later weeks the books have no prices yet, so it's Sleeper's line.
 //
 // The method follows the War Room app's model; the code is this app's own.
 
@@ -188,7 +188,8 @@ export function buildBlendCtx(market: MarketSnapshot, dvp: DvpSnapshot | null, p
 // games of evidence against this season's sample.
 const DVP_YOY_R: Record<string, number> = { QB: 0.24, RB: 0.2, WR: -0.09, TE: 0.25, K: 0.12 }
 const DVP_PRIOR_GAMES: Record<string, number> = { QB: 14, RB: 14, WR: 10, TE: 14, K: 14 }
-const DVP_CAP = 0.1
+// Off: replayed on 2024-2026 it never brought a projection closer to what happened. 0.1 turns it back on.
+const DVP_CAP = 0
 
 interface DvpTable {
   mult: Map<string, number>

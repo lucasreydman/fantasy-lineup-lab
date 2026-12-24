@@ -16,10 +16,6 @@ const STEPS: { title: string; body: ReactNode }[] = [
     body: "Each team's implied point total and the spread, applied to the stats the books didn't price. A team expected to score 30 gets more touchdowns than one expected to score 17; big favorites run more, big underdogs throw more.",
   },
   {
-    title: 'Matchup',
-    body: 'How many fantasy points each defense allows to the position, scored with your league’s settings and weighted by how much that actually predicts (it’s noisy, so the effect is capped at ±10%).',
-  },
-  {
     title: 'Health',
     body: 'Out and IR players go to zero. A Questionable player counts at his chance of playing, from the latest practice report (ESPN and NFL.com): about 98% after a full practice, 80% limited, 11% if he missed the week’s last one. Quarterbacks and concussions run lower.',
   },
@@ -82,7 +78,7 @@ export function LabProjectionsIntro({ ctx, onClose }: { ctx: BlendCtx | null; on
           ) : (
             'Loading this week’s props and lines…'
           )}{' '}
-          Books only price the current week, so later weeks use Sleeper's projection adjusted for matchup. Tap a
+          Books only price the current week, so later weeks use Sleeper's projection. Tap a
           player's points to see how each step moved them; the small number underneath is Sleeper's.
         </div>
         </div>
