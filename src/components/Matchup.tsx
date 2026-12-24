@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { describeStatus, matchName, playoffSeeds, roundOfWeek, seasonStatus, sidesOf, standingOrder, TONE_CLASS, type SeasonStatus } from '../lib/bracket'
 import { DEMO_ID } from '../lib/demo'
-import { bestNote, gameFor, winLabel, type LiveLine, type Side } from '../lib/liveMatchup'
+import { bestNote, gameFor, lastPlayers, winLabel, type LastPlayers, type LiveLine, type Side } from '../lib/liveMatchup'
 import { playoffRounds } from '../lib/power'
 import type { ProjectionMode } from '../lib/scoring'
 import { pairRows } from '../lib/sleeper'
@@ -141,6 +141,7 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
   const win = game?.win ?? 0.5
   const over = !!game?.over
   const best = game && bestNote(game)
+  const last = game && lastPlayers(game, league.settings.best_ball === 1)
 
   return (
     <div className="space-y-4">
@@ -252,6 +253,7 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
                     <span className="tabular font-semibold text-teal">{winLabel(win, over)} to win</span>
                     <span className="tabular font-semibold text-te">{winLabel(1 - win, over)}</span>
                   </div>
+                  {last && <LastWord last={last} sides={game.sides} me={meRosterId} players={players} />}
                   {best && <p className="tabular mt-1 text-[11.5px] text-muted">With lineups as set. {best}.</p>}
                 </div>
               </section>
@@ -306,6 +308,41 @@ export function Matchup({ league, teams, players, currentWeek, meRosterId, mode,
       )}
 
       {card && <BoardSheet id={card} board={board} players={players} currentWeek={currentWeek} rosWeeks={[currentWeek]} onClose={closeCard} />}
+    </div>
+  )
+}
+
+/** What the last player or two still have to do. */
+function LastWord({ last, sides, me, players }: { last: LastPlayers; sides: [Side, Side]; me: number; players: Map<string, Player> }) {
+  const { left, lead } = last
+  const whoOf = (i: 0 | 1) => (sides[i].team.rosterId === me ? 'you' : sides[i].team.name)
+  const man = (i: 0 | 1) => (
+    <span className="font-semibold text-ink">
+      <span className="mr-1 inline-block align-middle">
+        <PlayerAvatar id={left[i]!} pos={players.get(left[i]!)?.pos ?? '?'} size={20} />
+      </span>
+      {shortName(players.get(left[i]!), left[i]!)}
+    </span>
+  )
+  const ahead = lead >= 0 ? 0 : 1
+  const by = Number(Math.abs(lead).toFixed(2))
+  const score = !by ? 'All square' : whoOf(ahead) === 'you' ? `You lead by ${by}` : `${whoOf(ahead)} leads by ${by}`
+  const only = left[0] ? 0 : 1
+  return (
+    <div className="tabular mt-2 text-[12.5px] leading-relaxed text-muted">
+      {left[0] && left[1] ? (
+        <>
+          {score}, with {man(0)} left for {whoOf(0)} and {man(1)} for {whoOf(1)}.
+        </>
+      ) : by && only !== ahead ? (
+        <>
+          {man(only)} has to score more than {by} from here to win it for {whoOf(only)}.
+        </>
+      ) : (
+        <>
+          {score}, with only {man(only)} left to play, for {whoOf(only)}.
+        </>
+      )}
     </div>
   )
 }

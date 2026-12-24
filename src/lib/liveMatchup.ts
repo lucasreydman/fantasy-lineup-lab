@@ -325,3 +325,17 @@ export const winLabel = (x: number, over = false) => (!over && x >= 0.995 ? '>99
 /** "53% if both set their best", when that isn't what the lineups as set already say. */
 export const bestNote = (g: WeekGame) =>
   g.over || winLabel(g.bestWin) === winLabel(g.win) ? null : `${winLabel(g.bestWin)} if both set their best`
+
+/** The end of a game: each side's last player still to finish (null: nobody), and the first side's lead. */
+export interface LastPlayers {
+  left: [string | null, string | null]
+  lead: number
+}
+
+/** Set once at most one player is left on either side, so the game comes down to him. Not in best ball, nor with a week of the round to come. */
+export function lastPlayers(g: WeekGame, bestBall: boolean): LastPlayers | null {
+  if (bestBall || g.over || g.sides.some((s) => s.extra?.projected)) return null
+  const left = g.sides.map((s) => s.starters.flatMap(({ line: l }) => (l && l.remaining > 0 && l.proj > 0 ? [l.id] : [])))
+  if (left.some((ids) => ids.length > 1) || !left.flat().length) return null
+  return { left: [left[0][0] ?? null, left[1][0] ?? null], lead: Math.round((g.sides[0].total.actual - g.sides[1].total.actual) * 100) / 100 }
+}

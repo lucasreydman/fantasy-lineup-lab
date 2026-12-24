@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { LiveGame } from '../../shared/live'
 import { lineupAt } from './lineup'
 import { buildLive, gameLabel, nextPoll } from './live'
-import { bestNote, clocksFrom, gameFor } from './liveMatchup'
+import { bestNote, clocksFrom, gameFor, lastPlayers } from './liveMatchup'
 import { powerRankings, type PowerInput } from './power'
 import { makeScorer, weekLock, withLive } from './scoring'
 import type { League, MatchupRow, Player, PlayerProjections, Team } from './types'
@@ -183,6 +183,27 @@ describe('the week\'s game, as My team and Matchup both show it', () => {
     expect(g.sides[0].total.yetToPlay).toBe(1)
     expect(g.over).toBe(false)
     expect(bestNote(g)).toBeNull()
+  })
+})
+
+describe('when it comes down to the last player', () => {
+  const g = (left: [string[], string[]], actual: [number, number], projected = 0) =>
+    ({
+      over: false,
+      sides: left.map((ids, i) => ({
+        starters: ids.map((id) => ({ slot: 'WR', line: { id, proj: 10, remaining: 1 } })),
+        total: { actual: actual[i] },
+        extra: projected ? { banked: 0, projected, variance: 1 } : undefined,
+      })),
+    }) as unknown as Parameters<typeof lastPlayers>[0]
+
+  it('names him and the gap, and only then', () => {
+    expect(lastPlayers(g([['a'], []], [90.1, 102.46]), false)).toEqual({ left: ['a', null], lead: -12.36 })
+    expect(lastPlayers(g([['a'], ['b']], [90, 80]), false)).toEqual({ left: ['a', 'b'], lead: 10 })
+    expect(lastPlayers(g([['a', 'c'], ['b']], [90, 80]), false)).toBeNull()
+    expect(lastPlayers(g([[], []], [90, 80]), false)).toBeNull()
+    expect(lastPlayers(g([['a'], []], [90, 80], 100), false)).toBeNull()
+    expect(lastPlayers(g([['a'], []], [90, 80]), true)).toBeNull()
   })
 })
 
