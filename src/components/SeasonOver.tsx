@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { choppedPlaces, seasonResult } from '../lib/bracket'
+import { choppedPlaces, roundOfWeek, seasonResult } from '../lib/bracket'
 import { lineupAt, starterSlots } from '../lib/lineup'
+import { playoffRounds } from '../lib/power'
 import { choppedWeek, finalWeek } from '../lib/season'
-import { getBrackets, getMatchupRows, pairRows } from '../lib/sleeper'
+import { carryPairs, getBrackets, getMatchupRows, pairRows } from '../lib/sleeper'
 import type { BracketMatch, League, MatchupRow, Player, Team } from '../lib/types'
 import { Card, Empty, WeekNav } from './MyTeam'
 import { FinishedSeason } from './Outlook'
@@ -122,17 +123,20 @@ const Note = ({ children }: { children: ReactNode }) => <p className="rounded-2x
 /** Your lineup week by week, as played. */
 function PlayedLineups({ league, teams, players, team, last }: { league: League; teams: Team[]; players: Map<string, Player>; team: Team; last: number }) {
   const [week, setWeek] = useState(last)
-  const [got, setGot] = useState<{ week: number; rows: MatchupRow[] | null } | null>(null)
+  const [got, setGot] = useState<{ week: number; rows: MatchupRow[] | null; before?: MatchupRow[] } | null>(null)
   useEffect(() => {
     let live = true
-    getMatchupRows(league.league_id, week).then(
-      (rows) => live && setGot({ week, rows }),
+    // In the second week of a two-week round, the first week's pairing and points count too.
+    const round = roundOfWeek(league.settings, week)
+    const first = round > 0 ? playoffRounds(league.settings)[round - 1]?.find((w) => w < week) : undefined
+    Promise.all([getMatchupRows(league.league_id, week), first === undefined ? [] : getMatchupRows(league.league_id, first)]).then(
+      ([rows, before]) => live && setGot({ week, rows: carryPairs(rows, before), before }),
       () => live && setGot({ week, rows: null }),
     )
     return () => {
       live = false
     }
-  }, [league.league_id, week])
+  }, [league.league_id, league.settings, week])
 
   const rows = got?.week === week ? got.rows : undefined
   const mine = rows?.find((r) => r.roster_id === team.rosterId)
@@ -151,6 +155,7 @@ function PlayedLineups({ league, teams, players, team, last }: { league: League;
   const opp = teams.find((t) => t.rosterId === oppId)
   const points = mine?.points ?? 0
   const theirs = rows?.find((r) => r.roster_id === oppId)?.points ?? 0
+  const earlier = (id?: number) => got?.before?.find((r) => r.roster_id === id)?.points ?? 0
 
   const row = (slot: string, id: string | null, key: string) => {
     const p = id ? players.get(id) : undefined
@@ -193,7 +198,8 @@ function PlayedLineups({ league, teams, players, team, last }: { league: League;
           {opp && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line/60 px-4 py-2.5 text-[12.5px]">
               <span className="tabular">
-                {fmt1(points)} – {fmt1(theirs)}
+                {fmt1(points + earlier(team.rosterId))} – {fmt1(theirs + earlier(oppId))}
+                {!!got?.before?.length && ' over two weeks'}
               </span>
               <span className="flex min-w-0 items-center gap-1.5 text-muted">
                 vs <TeamAvatar url={opp.avatarUrl} name={opp.name} size={18} /> <span className="min-w-0 break-words font-semibold text-ink">{opp.name}</span>

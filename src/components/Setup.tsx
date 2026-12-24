@@ -86,7 +86,12 @@ export function Setup({ state, onPick, onInstall }: Props) {
       // Until the new season kicks off, last season's leagues that haven't been renewed yet are listed too.
       if (state.previous_season && state.previous_season !== season && ['off', 'pre'].includes(state.season_type)) {
         const renewed = new Set(ls.map((l) => l.previous_league_id))
-        ls.push(...(await getLeagues(u.user_id, state.previous_season)).filter((l) => !renewed.has(l.league_id)))
+        const last = await getLeagues(u.user_id, state.previous_season).catch((e) => {
+          // This season's leagues are still worth showing without last season's.
+          if (ls.length) return []
+          throw e
+        })
+        ls.push(...last.filter((l) => !renewed.has(l.league_id)))
       }
       if (u.user_id !== userId) setStatuses({})
       setUserId(u.user_id)
