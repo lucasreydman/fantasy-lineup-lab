@@ -17,7 +17,7 @@ Deploys to Vercel as-is (pushes to `main` deploy automatically): `api/*.ts` are 
 
 ## How it works
 
-- **Data**: Sleeper's public API (CORS-open, no backend): league, rosters, users, the player DB (trimmed and kept on the device for a day; for two weeks it still opens a league at once while today's is fetched, unless someone on a roster isn't in it), and weekly projections for every week of the season. Leagues that start individual defenders get theirs too.
+- **Data**: Sleeper's public API (CORS-open, read straight from the browser): league, rosters, users, the player DB (from `/api/players`, below, or Sleeper itself when that fails; trimmed and kept on the device for a day; for two weeks it still opens a league at once while today's is fetched, unless someone on a roster isn't in it), and weekly projections for every week of the season. Leagues that start individual defenders get theirs too.
 - **Demo league** (`src/lib/demo.ts`): made on the device, no Sleeper account or league needed. Ten invented teams draft real players by ADP; their records and bracket come from what those players really scored, on a schedule that keeps your team in the race. It comes with three trades to grade, a starter left on your bench and a healthy player in your IR slot. From Week 2 on, rosters stay the same all week. Out of season, and until a new one has projections, it is Week 10 of the last finished season as it stood before kickoff: that week's scores and game clocks, and today's injuries, are left out, and the header says it's a replay.
 - **Scoring**: projected stat lines are scored with the league's own `scoring_settings` (PPR, TE premium, custom bonuses).
 - **Lineups** (`src/lib/lineup.ts`): the optimal lineup is a max-weight assignment of players to slots, solved exactly with the Hungarian algorithm, so overlapping flexes (W/R, W/T, SF) are handled. Byes count as 0. Bench reads QB, RB, WR, TE, K, DEF.
@@ -178,12 +178,13 @@ Books only price the current week, so later weeks are Sleeper's projection plus 
 
 Books pull a game's lines and props at kickoff. The last prices seen before each kickoff are kept on the device for the week, so a player's pre-game number (and what he's expected to add in the time left) doesn't shift mid-game; opened for the first time after a kickoff, that game's players use the Sleeper + ESPN consensus.
 
-The market feeds come from this app's own functions, no keys needed:
+These come from this app's own functions, no keys needed:
 
 - `GET /api/market`: game lines (Pinnacle, ESPN backup), consensus props, ESPN projections for the week being priced (1–10 min cache). A source that fails, hangs past 6 seconds, or comes back empty within two days of a game still to come is named in `sources`; its last good copy stands in for up to 30 minutes (3 hours for ESPN's projections). With no copy left of Underdog's prices, or of either book's, a line beside the Projections toggle says so.
 - `GET /api/injuries`: this week's practice reports and game statuses for offensive players, from ESPN's injury feed and NFL.com's official report, merged (3 min cache). Either one failing leaves the other.
 - `GET /api/dvp`: stat totals allowed per defense × position, this season and last (hourly).
 - `GET /api/live?season=&week=`: every game of the week as it stands (not started, quarter and clock, or final) from ESPN's scoreboard (10 second cache). If it can't be reached for two minutes the app falls back to Sleeper's schedule, which knows started and finished but not the clock.
+- `GET /api/players`: Sleeper's player DB with only the fields the app reads, about 0.2 MB to download instead of 2.5 (hourly; a copy up to 12 hours old stands in). The app gives it 10 seconds, then asks Sleeper itself.
 
 ## Phones
 

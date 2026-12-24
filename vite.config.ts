@@ -64,8 +64,8 @@ export default defineConfig({
             options: { cacheName: 'lineuplab-live', networkTimeoutSeconds: 8, expiration: { maxEntries: 20, maxAgeSeconds: 86400 } },
           },
           {
-            // Our market feeds: fresh when online, last good copy when not.
-            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/api/'),
+            // Our market feeds: fresh when online, last good copy when not. Not the player list: the app keeps its own copy.
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/api/') && url.pathname !== '/api/players',
             handler: 'NetworkFirst',
             options: { cacheName: 'lineuplab-api', networkTimeoutSeconds: 8, expiration: { maxEntries: 10, maxAgeSeconds: 86400 } },
           },

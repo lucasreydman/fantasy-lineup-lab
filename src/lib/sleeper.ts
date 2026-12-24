@@ -1,4 +1,5 @@
 import { DEMO_ID, demoReply } from './demo'
+import { trimPlayers, type PlayerRow, type PlayersSnapshot } from '../../shared/players'
 import { feedReady, playoffWeeks } from './season'
 import type {
   BracketMatch,
@@ -16,7 +17,6 @@ import type {
 
 const API = 'https://api.sleeper.app/v1'
 const PROJ_API = 'https://api.sleeper.com/projections/nfl'
-const FANTASY_POS = new Set(['QB', 'RB', 'WR', 'TE', 'K', 'DEF', 'DL', 'DE', 'DT', 'LB', 'DB', 'CB', 'S'])
 
 /** A hung request should fail, so it can be retried or said, not spin forever. */
 const TIMEOUT = 20_000
@@ -39,9 +39,9 @@ function cacheRead<T>(key: string, maxAgeMs: number): T | null {
   }
 }
 
-function cacheWrite(key: string, v: unknown) {
+function cacheWrite(key: string, v: unknown, t = Date.now()) {
   try {
-    localStorage.setItem(key, JSON.stringify({ t: Date.now(), v }))
+    localStorage.setItem(key, JSON.stringify({ t, v }))
   } catch {
     // Quota or privacy mode: just refetch next time.
   }
@@ -80,42 +80,18 @@ export async function getLeague(id: string) {
 export const getRosters = (id: string) => get<Roster[]>(`${API}/league/${id}/rosters`, true)
 export const getLeagueUsers = (id: string) => get<LeagueUser[]>(`${API}/league/${id}/users`)
 
-type PlayerRow = [
-  id: string, first: string, last: string, pos: string, positions: string,
-  team: string | null, injury: string | null, status: string | null, practice: string | null,
-  espnId: number | null, rank: number | null,
-  bodyPart: string | null, injuryNotes: string | null, injuryStart: string | null,
-  practiceNote: string | null, newsUpdated: number | null,
-]
+/** How long our own copy of the list gets before Sleeper is asked instead. */
+const SLIM_WAIT = 10_000
 
-async function downloadPlayers(timeout: number): Promise<PlayerRow[]> {
-  const all = await get<Record<string, Record<string, unknown>>>(`${API}/players/nfl`, false, timeout)
-  const rows: PlayerRow[] = []
-  for (const [id, p] of Object.entries(all)) {
-    const positions = ((p.fantasy_positions as string[] | null) ?? [p.position as string]).filter(
-      (x) => FANTASY_POS.has(x),
-    )
-    if (!positions.length) continue
-    rows.push([
-      id,
-      (p.first_name as string) ?? '',
-      (p.last_name as string) ?? '',
-      (p.position as string) ?? positions[0],
-      positions.join(','),
-      (p.team as string | null) ?? null,
-      (p.injury_status as string | null) ?? null,
-      (p.status as string | null) ?? null,
-      (p.practice_participation as string | null) ?? null,
-      (p.espn_id as number | null) ?? null,
-      (p.search_rank as number | null) ?? null,
-      (p.injury_body_part as string | null) ?? null,
-      (p.injury_notes as string | null) ?? null,
-      (p.injury_start_date as string | null) ?? null,
-      (p.practice_description as string | null) ?? null,
-      (p.news_updated as number | null) ?? null,
-    ])
+/** The list from our own function, a tenth of the size, or from Sleeper itself when that can't be had. */
+async function downloadPlayers(timeout: number): Promise<PlayersSnapshot> {
+  try {
+    const slim = await get<PlayersSnapshot>('/api/players', false, SLIM_WAIT)
+    if (slim.players.length) return slim
+  } catch {
+    // Sleeper's own, below.
   }
-  return rows
+  return { updatedAt: Date.now(), players: trimPlayers(await get(`${API}/players/nfl`, false, timeout)) }
 }
 
 /**
@@ -149,8 +125,10 @@ async function loadPlayers(): Promise<Map<string, Player>> {
     const old = cacheRead<PlayerRow[]>(PLAYERS_KEY, Infinity)
     try {
       // A big download on a phone: with nothing to fall back on, give it time.
-      rows = await downloadPlayers(old ? TIMEOUT : 60_000)
-      cacheWrite(PLAYERS_KEY, rows)
+      const list = await downloadPlayers(old ? TIMEOUT : 60_000)
+      rows = list.players
+      // Kept from when Sleeper was asked: our copy can already be some hours old.
+      cacheWrite(PLAYERS_KEY, rows, list.updatedAt)
     } catch (e) {
       if (!old) throw e
       rows = old

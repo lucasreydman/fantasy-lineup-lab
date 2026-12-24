@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { trimPlayers } from '../../shared/players'
 import { carryPairs, pairRows } from './sleeper'
 import type { League, MatchupRow } from './types'
 import { restOfWeek } from './week.fixture'
@@ -38,7 +39,7 @@ describe('when Sleeper is down', () => {
     expect([...(await getPlayers()).keys()]).toEqual(['new'])
     // The new list was kept: no third download.
     await getPlayers()
-    expect(asked).toHaveLength(2)
+    expect(asked.filter((u) => u.endsWith('/v1/players/nfl'))).toHaveLength(2)
   })
 
   it('offers a list from the last two weeks to open on while the new one comes', async () => {
@@ -50,6 +51,49 @@ describe('when Sleeper is down', () => {
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined })
     expect(olderPlayers()).toBeNull()
     expect(asked).toEqual([])
+  })
+
+  describe('our own copy of the player list', () => {
+    const slim = (updatedAt: number) => ({ updatedAt, players: trimPlayers(FRESH) })
+    const ours = (answer: () => unknown) => (reply = (url) => (url === '/api/players' ? answer() : { ...FRESH, sleeper: FRESH.new }))
+
+    it('is enough, and counts as old as it is', async () => {
+      const { getPlayers, olderPlayers } = await import('./sleeper')
+      saved(30 * HOUR)
+      ours(() => slim(Date.now() - 23 * HOUR))
+      expect([...(await getPlayers()).values()]).toMatchObject([{ id: 'new', team: 'KC', positions: ['WR'] }])
+      expect(asked).toEqual(['/api/players'])
+      expect(olderPlayers()).toBeNull()
+      vi.useFakeTimers({ now: Date.now() + 2 * HOUR })
+      expect(olderPlayers()?.has('new')).toBe(true)
+      vi.useRealTimers()
+    })
+
+    it.each([
+      ['an error', () => down(500)],
+      ['a web page', () => new Response('<!doctype html>')],
+      ['nothing in it', () => ({ updatedAt: Date.now(), players: [] })],
+      ['another shape', () => ({ error: 'x' })],
+    ])('gives way to Sleeper on %s', async (_, answer) => {
+      const { getPlayers } = await import('./sleeper')
+      saved(30 * HOUR)
+      ours(answer)
+      expect([...(await getPlayers()).keys()]).toEqual(['new', 'sleeper'])
+    })
+
+    it('is never a short list or an error dressed as one', async () => {
+      const all = Object.fromEntries(Array.from({ length: 1200 }, (_, i) => [`p${i}`, FRESH.new]))
+      const { GET } = await import('../../api/players')
+      vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      for (const answer of [() => down(503), () => FRESH]) {
+        reply = answer
+        expect((await GET()).status).toBe(502)
+      }
+      reply = () => ({ ...all, coach: { first_name: 'A', last_name: 'Guard', position: 'G', fantasy_positions: null } })
+      const res = await GET()
+      expect([res.status, (await res.json()).players.length]).toEqual([200, 1200])
+      vi.restoreAllMocks()
+    })
   })
 
   it('says so when there is no player list at all', async () => {
