@@ -197,6 +197,22 @@ export function Players({ league, teams, players, currentWeek, meRosterId, mode,
               </span>
             )}
           </header>
+          {shared?.note && <p className="border-b border-line/60 px-4 py-2 text-[11.5px] text-warn">{shared.note}</p>}
+          {shared?.anyway && (shared.anyway.activations.length > 0 || shared.anyway.drops.length > 0) && (
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line/60 px-4 py-2 text-[11.5px] text-muted">
+              <span className="font-semibold text-ink">First, with or without a pickup:</span>
+              {[
+                ...shared.anyway.activations.map((id) => ({ id, does: 'Activate', tone: 'text-ink' })),
+                ...shared.anyway.toIr.map((id) => ({ id, does: 'Move to IR', tone: 'text-ink' })),
+                ...shared.anyway.drops.map((id) => ({ id, does: 'Drop', tone: 'text-down' })),
+              ].map((m) => (
+                <span key={m.id} className="flex items-center gap-1">
+                  {m.does} <PlayerAvatar id={m.id} pos={players.get(m.id)?.pos ?? '?'} size={16} />
+                  <span className={`font-semibold ${m.tone}`}>{shortName(players.get(m.id), m.id)}</span>
+                </span>
+              ))}
+            </p>
+          )}
           {pickups === null ? (
             <p className="px-4 py-4 text-[12.5px] text-muted">Working out your pickups…</p>
           ) : shared && shared.weeks.length === 0 ? (

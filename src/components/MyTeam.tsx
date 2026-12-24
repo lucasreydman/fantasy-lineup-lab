@@ -278,6 +278,12 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
     // What happens anyway, with no pickup: players in the IR slot come back the week they're projected to play.
     const baseline = liveWeeks.length ? evaluateTeam(team, emptyPlan(), env) : null
     const comingBack = (baseline?.returns ?? []).filter((r) => liveWeeks.includes(r.week))
+    // Not worth the cut his return would take, at his odds the first week he may play.
+    const staying = team.reserve.flatMap((id) => {
+      if (!baseline || baseline.autoActivations.includes(id) || baseline.returns.some((r) => r.id === id)) return []
+      const w = liveWeeks.find((x) => x > currentWeek && points(id, x) > 0)
+      return w ? [{ id, week: w }] : []
+    })
     const irOpen = Math.max(0, env.irSlots - team.reserve.length)
     const stashable = team.active.filter((id) => env.irEligible(id))
     const startsOf = (lu: Lineup) => new Set(lu.slots.flatMap((x) => (x.playerId ? [x.playerId] : [])))
@@ -300,12 +306,21 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       },
     )
 
+    const cuts = pickups.flatMap((x) => x.drops)
+    const note = [
+      env.keepers && (cuts.length || baseline?.anyway.drops.length || comingBack.some((r) => r.drop))
+        ? "Drops are judged on this season only, not on a player's value next year."
+        : '',
+      new Set(cuts).size < cuts.length ? 'Pickups that drop the same player are alternatives: choose one.' : '',
+    ].filter(Boolean).join(' ')
+
     const table = [...teams].sort(
       (a, b) => b.record.wins + b.record.ties / 2 - (a.record.wins + a.record.ties / 2) || b.record.pf - a.record.pf,
     )
     return {
       anyway: baseline?.anyway ?? null,
-      ir: { comingBack, returns: baseline?.returns ?? [], open: irOpen, slots: env.irSlots, stashable, tags: irTags(league.settings) },
+      note,
+      ir: { comingBack, staying, returns: baseline?.returns ?? [], open: irOpen, slots: env.irSlots, stashable, tags: irTags(league.settings) },
       lineup, check, alerts, pickups, opp, now, weights, weighted, liveWeeks,
       seed: seeds?.get(team.rosterId) ?? null,
       weekRank: rankOf(leagueView.thisWeek.map((l) => l.total), i),
@@ -389,6 +404,8 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
       weeks: mine.liveWeeks,
       weights: Object.fromEntries(mine.weights),
       weighted: mine.weighted,
+      anyway: mine.anyway,
+      note: mine.note,
       list: mine.pickups.map((x) => ({ id: x.id, net: x.net, drops: x.drops, toIr: x.toIr })),
     })
   }, [mine, onMyPickups, team.rosterId, meRosterId, league.league_id])
@@ -825,7 +842,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
                 ))}
               </div>
             )}
-            {mine.liveWeeks.length > 0 && mine.ir.slots > 0 && (mine.ir.comingBack.length > 0 || (mine.ir.open > 0 && mine.ir.stashable.length > 0)) && (
+            {mine.liveWeeks.length > 0 && mine.ir.slots > 0 && (mine.ir.comingBack.length > 0 || mine.ir.staying.length > 0 || (mine.ir.open > 0 && mine.ir.stashable.length > 0)) && (
               <div className="border-b border-line/60 py-1.5">
                 <div className="px-4 pt-1 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-faint">
                   IR slots · {mine.ir.slots - mine.ir.open} of {mine.ir.slots} used · this league takes {mine.ir.tags.join(', ')}
@@ -844,6 +861,12 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
                     )}
                   </IrRow>
                 ))}
+                {mine.ir.staying.map((r) => (
+                  <IrRow key={r.id} id={r.id} players={players} onOpen={setCard}>
+                    {playOdds(r.id, r.week) !== null ? `${pctOf(playOdds(r.id, r.week)!)} to play W${r.week}` : `Projected back W${r.week}`}. Not worth the
+                    drop it takes to activate him, so leave him on IR.
+                  </IrRow>
+                ))}
                 {mine.ir.open > 0 &&
                   mine.ir.stashable.map((id) => (
                     <IrRow key={id} id={id} players={players} onOpen={setCard}>
@@ -852,9 +875,11 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
                   ))}
               </div>
             )}
+            {mine.note && <p className="border-b border-line/60 px-4 py-2.5 text-[11.5px] text-warn">{mine.note}</p>}
             {mine.anyway && (mine.anyway.activations.length > 0 || mine.anyway.drops.length > 0) && (
               <div className="space-y-0.5 border-b border-line/60 px-4 py-2.5 text-[11.5px] text-muted">
-                <span className="block">First, with or without a pickup:</span>
+                <span className="block font-semibold text-ink">First, with or without a pickup:</span>
+                {mine.anyway.activations.length > 0 && <span className="block">Sleeper blocks adds while anyone on IR no longer qualifies for it.</span>}
                 {mine.anyway.activations.map((id) => (
                   <span key={id} className="block">
                     Activate <Who id={id} players={players} /> from IR
@@ -940,6 +965,7 @@ export function MyTeam({ league, teams, players, currentWeek, meRosterId, mode, 
                       <span key={id} className="block text-[11.5px] text-muted">
                         Drop <Who id={id} players={players} tone="text-down" />
                         {` (${players.get(id)?.pos ?? '?'} · ${fmt1(pick.dropProj[i])} proj ${mine.liveWeeks.length > 1 ? 'left' : `W${mine.liveWeeks[0]}`})`}
+                        {id === pick.swap && `, you're full at ${players.get(id)?.pos ?? 'his position'}`}
                         <CutRisk drop={id} week={mine.liveWeeks[0]} risk={cutRisk} players={players} />
                       </span>
                     ))}

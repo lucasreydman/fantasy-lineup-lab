@@ -437,5 +437,9 @@ export interface SharedPickups {
   weeks: number[]
   weights: Record<number, number>
   weighted: boolean
+  /** The moves to make first, whichever pickup he picks. */
+  anyway: TeamEval['anyway'] | null
+  /** What to know before acting on the drops. */
+  note: string
   list: { id: string; net: number; drops: string[]; toIr: string[] }[]
 }
