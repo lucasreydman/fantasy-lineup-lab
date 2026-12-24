@@ -52,7 +52,7 @@ async function on(day: string): Promise<DynastySnapshot> {
     console.error(`dynasty updates: ${reason(e)}`)
     list = [...VALUE_DATES, [new Date().toISOString().slice(0, 10), 'master']]
   }
-  const at = list.findLastIndex(([d]) => d <= day)
+  const at = list.filter(([d]) => d <= day).length - 1
   if (at < 0) throw new Error('no values that far back')
   const snap = await snapshot(...list[at])
   if (picksLookRight(snap)) return snap
