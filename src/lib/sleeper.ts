@@ -1,5 +1,5 @@
 import { DEMO_ID, demoReply } from './demo'
-import { feedReady } from './season'
+import { feedReady, playoffWeeks } from './season'
 import type {
   BracketMatch,
   League,
@@ -130,21 +130,37 @@ export function getPlayers(): Promise<Map<string, Player>> {
 }
 let playersComing: Promise<Map<string, Player>> | null = null
 
+const PLAYERS_KEY = 'sleeper:players:v3'
+const DAY = 24 * 3600 * 1000
+
+/**
+ * The device's own list when it's past its day but under two weeks old: enough to open a league on
+ * while getPlayers fetches the new one. Null when there's none, or when today's is there anyway.
+ */
+export function olderPlayers(): Map<string, Player> | null {
+  if (cacheRead(PLAYERS_KEY, DAY)) return null
+  const rows = cacheRead<PlayerRow[]>(PLAYERS_KEY, 14 * DAY)
+  return rows && playerMap(rows)
+}
+
 async function loadPlayers(): Promise<Map<string, Player>> {
-  const key = 'sleeper:players:v3'
-  let rows = cacheRead<PlayerRow[]>(key, 24 * 3600 * 1000)
+  let rows = cacheRead<PlayerRow[]>(PLAYERS_KEY, DAY)
   if (!rows) {
-    const old = cacheRead<PlayerRow[]>(key, Infinity)
+    const old = cacheRead<PlayerRow[]>(PLAYERS_KEY, Infinity)
     try {
       // A big download on a phone: with nothing to fall back on, give it time.
       rows = await downloadPlayers(old ? TIMEOUT : 60_000)
-      cacheWrite(key, rows)
+      cacheWrite(PLAYERS_KEY, rows)
     } catch (e) {
       if (!old) throw e
       rows = old
     }
   }
-  return new Map(
+  return playerMap(rows)
+}
+
+const playerMap = (rows: PlayerRow[]): Map<string, Player> =>
+  new Map(
     rows.map(
       ([id, first, last, pos, positions, team, injury, status, practice, espnId, rank, bodyPart, injuryNotes, injuryStart, practiceNote, newsUpdated]) => [
         id,
@@ -155,7 +171,6 @@ async function loadPlayers(): Promise<Map<string, Player>> {
       ],
     ),
   )
-}
 
 /** Projections move through the week (injury reports, depth charts): a copy is good for this long. */
 const PROJECTION_TTL = 9 * 60_000
@@ -403,6 +418,19 @@ export async function getWeekStats(
     }
   })
   return out
+}
+
+/**
+ * The big downloads the lineup advice waits for: every week still to play and the season so far. The
+ * tabs ask for the same ones and share these requests. Settles when they're in, or can't be had.
+ */
+export function preloadAdvice(league: Pick<League, 'season' | 'settings' | 'roster_positions'>, week: number): Promise<unknown> {
+  const range = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i)
+  const defenders = startsDefenders(league)
+  return Promise.allSettled([
+    getWeekProjections(league.season, range(week, Math.max(week, playoffWeeks(league.settings).end)), defenders),
+    getWeekStats(league.season, range(1, week - 1), defenders),
+  ])
 }
 
 /**

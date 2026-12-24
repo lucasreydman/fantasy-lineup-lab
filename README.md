@@ -17,7 +17,7 @@ Deploys to Vercel as-is (pushes to `main` deploy automatically): `api/*.ts` are 
 
 ## How it works
 
-- **Data**: Sleeper's public API (CORS-open, no backend): league, rosters, users, the player DB (trimmed and cached for a day), and weekly projections for every week of the season. Leagues that start individual defenders get theirs too.
+- **Data**: Sleeper's public API (CORS-open, no backend): league, rosters, users, the player DB (trimmed and kept on the device for a day; for two weeks it still opens a league at once while today's is fetched, unless someone on a roster isn't in it), and weekly projections for every week of the season. Leagues that start individual defenders get theirs too.
 - **Demo league** (`src/lib/demo.ts`): made on the device, no Sleeper account or league needed. Ten invented teams draft real players by ADP; their records and bracket come from what those players really scored, on a schedule that keeps your team in the race. It comes with three trades to grade, a starter left on your bench and a healthy player in your IR slot. From Week 2 on, rosters stay the same all week. Out of season, and until a new one has projections, it is Week 10 of the last finished season as it stood before kickoff: that week's scores and game clocks, and today's injuries, are left out, and the header says it's a replay.
 - **Scoring**: projected stat lines are scored with the league's own `scoring_settings` (PPR, TE premium, custom bonuses).
 - **Lineups** (`src/lib/lineup.ts`): the optimal lineup is a max-weight assignment of players to slots, solved exactly with the Hungarian algorithm, so overlapping flexes (W/R, W/T, SF) are handled. Byes count as 0. Bench reads QB, RB, WR, TE, K, DEF.

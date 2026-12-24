@@ -16,7 +16,7 @@ import { asReplayed, buildDemo, DEMO_ID } from './lib/demo'
 import { labFromLink, plainError } from './lib/links'
 import { gameLabel, useLive, type LiveWeek } from './lib/live'
 import type { SharedPickups } from './lib/trade'
-import { buildTeams, getLeague, getLeagueUsers, getPlayers, getRosters, getState, getWeekProjections, leagueAvatar, NoProjections, scoringLabel, startsDefenders } from './lib/sleeper'
+import { buildTeams, getLeague, getLeagueUsers, getPlayers, getRosters, getState, getWeekProjections, leagueAvatar, NoProjections, olderPlayers, preloadAdvice, scoringLabel, startsDefenders } from './lib/sleeper'
 import { withCurrentInjuries } from './lib/reports'
 import type { ProjectionMode } from './lib/scoring'
 import { beforeSeason, choppedWeek, finalWeek, isChopped, playoffWeeks, seasonOver, undrafted, weekFor } from './lib/season'
@@ -90,6 +90,8 @@ export default function App() {
   const [view, setView] = useState<View>(() => readParams().view)
   const [visited, setVisited] = useState<Set<View>>(() => new Set<View>([readParams().view]))
   const [mode, setMode] = useState<ProjectionMode>('lab')
+  /** Counts up when the slow feeds should be fetched again. */
+  const [refresh, setRefresh] = useState(0)
   const labState = useRef<LabState | null>(null)
   const install = useInstall()
 
@@ -120,21 +122,27 @@ export default function App() {
       try {
         const params = readParams()
         const knownUser = pickedUser.current ?? safeGet('sleeper:userId')
-        const [{ league, users, rosters, meId }, today] = await Promise.all([
+        // The reports are worth a short wait, not a long one: the first beat below picks up a slow answer.
+        const withReports = (all: Map<string, Player>) =>
+          Promise.race([
+            withCurrentInjuries(all, state.season, weekFor(state, state.season)),
+            new Promise<typeof all>((done) => setTimeout(() => done(all), 6_000)),
+          ])
+        const older = olderPlayers()
+        const [{ league, users, rosters, meId }, known] = await Promise.all([
           leagueId === DEMO_ID
             ? buildDemo(state.season, state.season_type === 'regular' ? weekFor(state, state.season) : null)
             : Promise.all([getLeague(leagueId), getRosters(leagueId), getLeagueUsers(leagueId)]).then(
                 ([league, rosters, users]) => ({ league, rosters, users, meId: knownUser }),
               ),
-          // The reports are worth a short wait, not a long one: the first beat below picks up a slow answer.
-          getPlayers().then((all) =>
-            Promise.race([
-              withCurrentInjuries(all, state.season, weekFor(state, state.season)),
-              new Promise<typeof all>((done) => setTimeout(() => done(all), 6_000)),
-            ]),
-          ),
+          (older ? Promise.resolve(older) : getPlayers()).then(withReports),
         ])
-        const players = league.replay ? await asReplayed(today, league.season, league.replay) : today
+        // Someone on a roster is newer than the stored list: he'd be missing, so wait for the new one.
+        const missing = !!older && rosters.some((r) => r.players?.some((id) => !older.has(id)))
+        const today = missing ? await getPlayers().then(withReports) : known
+        // The offseason demo is a past week: everyone as he was then, today's injuries left out.
+        const asOf = (all: Map<string, Player>) => (league.replay ? asReplayed(all, league.season, league.replay) : Promise.resolve(all))
+        const players = await asOf(today)
         const teams = buildTeams(rosters, users)
         if (teams.length < 2) throw new Error('This league needs at least two rosters.')
         if (turn !== opening.current) return
@@ -154,6 +162,18 @@ export default function App() {
         setMode(params.mode ?? (safeGet(MODE_KEY) === 'sleeper' ? 'sleeper' : 'lab'))
         setLoaded({ league, users, teams, players, currentWeek, mine, noProjections, initial })
         if (mine !== null) rememberLeague(leagueId)
+        // Opened on an older list: today's is fetched once the advice has its downloads, and takes its place.
+        // The slow feeds are matched to players by name, so they go again with it.
+        if (older && !missing)
+          void preloadAdvice(league, currentWeek)
+            .then(getPlayers)
+            .then((all) => withCurrentInjuries(all, state.season, weekFor(state, state.season)))
+            .then(asOf)
+            .then((next) => {
+              if (turn !== opening.current) return
+              setLoaded((cur) => cur && { ...cur, players: next })
+              setRefresh((r) => r + 1)
+            })
       } catch (e) {
         // The address stays as it was, so Retry (or a refresh) still has the league and the trade.
         if (turn === opening.current) setError(plainError(e))
@@ -195,7 +215,6 @@ export default function App() {
   const liveSeason = loaded && state && !over && loaded.league.season === state.season && state.season_type === 'regular' ? state.season : null
   const live = useLive(liveSeason, loaded?.currentWeek ?? 1, !!loaded && startsDefenders(loaded.league))
   const anyLive = live?.anyLive ?? false
-  const [refresh, setRefresh] = useState(0)
 
   useEffect(() => {
     if (!leagueId) return

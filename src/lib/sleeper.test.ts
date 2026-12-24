@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { carryPairs, pairRows } from './sleeper'
-import type { MatchupRow } from './types'
+import type { League, MatchupRow } from './types'
 import { restOfWeek } from './week.fixture'
 
 /** Sleeper, faked: `reply` decides what each URL answers. A fresh copy of the module per test, so nothing is remembered between them. */
@@ -39,6 +39,17 @@ describe('when Sleeper is down', () => {
     // The new list was kept: no third download.
     await getPlayers()
     expect(asked).toHaveLength(2)
+  })
+
+  it('offers a list from the last two weeks to open on while the new one comes', async () => {
+    const { olderPlayers } = await import('./sleeper')
+    const offered = (age: number) => (saved(age), olderPlayers()?.get('old')?.team ?? null)
+    expect([offered(3 * 24 * HOUR), offered(13 * 24 * HOUR)]).toEqual(['BUF', 'BUF'])
+    // Today's needs no stand-in; past two weeks it's too old to be one.
+    expect([offered(2 * HOUR), offered(15 * 24 * HOUR)]).toEqual([null, null])
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined })
+    expect(olderPlayers()).toBeNull()
+    expect(asked).toEqual([])
   })
 
   it('says so when there is no player list at all', async () => {
@@ -138,6 +149,20 @@ describe('finished weeks', () => {
     reply = () => restOfWeek
     await getWeekProjections('2026', [1, 2])
     expect(asked.some((u) => u.includes('final'))).toBe(false)
+  })
+
+  it('are asked for once between the head start and the tab that needs them', async () => {
+    const { getWeekProjections, getWeekStats, preloadAdvice } = await import('./sleeper')
+    reply = (url) => (url.includes('/projections/') ? restOfWeek : down(500))
+    // A week of stats that can't be had is the tab's to report, not a crash.
+    await preloadAdvice({ season: '2026', settings: { playoff_week_start: 15, playoff_teams: 6 }, roster_positions: ['QB'] } as unknown as League, 16)
+    expect(asked.map((u) => u.match(/(projections|stats)\/nfl\/2026\/(\d+)/)!.slice(1).join(' '))).toEqual(
+      expect.arrayContaining(['projections 16', 'projections 17', 'stats 1', 'stats 15']),
+    )
+    expect(asked).toHaveLength(17)
+    await getWeekProjections('2026', [16, 17])
+    expect(asked).toHaveLength(17)
+    await expect(getWeekStats('2026', [15])).rejects.toThrow('500')
   })
 })
 
