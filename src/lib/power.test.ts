@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
+import { injuryStart, outlook } from './availability'
 import {
   faabRate, gradeTrade, highlights, replacementByPosition, splitReversed, tradeWeek, traderBoard, traderRankings, type HistoryCtx,
 } from './history'
 import {
   fromTables, mergePower, playoffRounds, positionDepth, powerRankings, projectedBracket, replacementLevels, toTables, type PowerInput,
 } from './power'
-import type { RawTrade, Team } from './types'
+import type { Player, RawTrade, Team } from './types'
 
 const team = (rosterId: number, active: string[], wins = 0, losses = 0): Team => ({
   rosterId, name: `T${rosterId}`, ownerName: `o${rosterId}`, avatarUrl: null, ownerIds: [], active, reserve: [], taxi: [],
@@ -124,6 +125,58 @@ describe('powerRankings', () => {
     const repl = replacementLevels([12], ['x', 'y', 'z'], (id) => ({ x: 9, y: 7, z: 5 })[id] ?? 0, () => 'K')
     expect(repl(12, 'K')).toBe(7)
     expect(repl(12, 'QB')).toBe(0)
+  })
+})
+
+describe('injuries in the simulation', () => {
+  // One RB slot, one team that matters: `star` projects for 20 a week, calibrated to 19.2.
+  const run = (over: Partial<PowerInput>) =>
+    powerRankings({
+      teams: [team(1, ['star']), team(2, ['other'])], slots: ['RB'], weeks: [15, 16], points: () => 20,
+      posOf: () => 'RB', positionsOf: () => ['RB'], replacement: () => 0, schedule: new Map(),
+      playoffStart: 15, playoffTeams: 2, playoffRounds: [[15], [16]], medianGame: false, bestBall: false,
+      sims: 20_000, seed: 11, ...over,
+    }).teams.find((t) => t.rosterId === 1)!
+  const hurt = (injury: string, missed: number, played = false, ahead = 2) => {
+    const start = injuryStart({ id: 'star', pos: 'RB', injury } as Player, missed, { started: played, played })!
+    return { star: { first: start.first, missed: start.missed, ir: start.ir, ahead: outlook(start, 'RB', ahead) } }
+  }
+
+  it("takes this week's projection as it stands, and lets injuries happen after it", () => {
+    const t = run({})
+    // About 10 of spread over 20,000 seasons: a standard error of 0.07.
+    expect(Math.abs(t.weekly[0] - 19.2)).toBeLessThan(0.3)
+    // 6% of healthy backs miss the week after.
+    expect(Math.abs(t.weekly[1] - 19.2 * 0.94)).toBeLessThan(0.3)
+    // A Questionable tag has already cut the projection; it isn't cut again.
+    expect(Math.abs(run({ points: (_, w) => (w === 15 ? 15 : 20) }).weekly[0] - 14.4)).toBeLessThan(0.3)
+  })
+
+  it('sits an Out player this week and brings him back at the measured rate', () => {
+    const t = run({ injured: hurt('Out', 1) })
+    expect(t.weekly[0]).toBe(0)
+    // 35% to play, at 95% of himself.
+    expect(Math.abs(t.weekly[1] - 19.2 * 0.35 * 0.95)).toBeLessThan(0.3)
+  })
+
+  it('starts with the next game once Sleeper has scored the week', () => {
+    const scored = { weeks: [16, 17], playoffStart: 16, playoffRounds: [[16], [17]], scored: true }
+    // Out this week: the 35% is for Week 16, the first week left.
+    expect(Math.abs(run({ ...scored, injured: hurt('Out', 1) }).weekly[0] - 19.2 * 0.35 * 0.95)).toBeLessThan(0.3)
+    // Hurt during the game just scored: 39% to play the next one, at 70%.
+    expect(Math.abs(run({ ...scored, injured: hurt('Out', 0, true) }).weekly[0] - 19.2 * 0.39 * 0.7)).toBeLessThan(0.3)
+    // Healthy: that week is a week away, so it carries the usual risk.
+    expect(Math.abs(run(scored).weekly[0] - 19.2 * 0.94)).toBeLessThan(0.3)
+  })
+
+  it('rates positions and best players on the odds they play', () => {
+    const teams = [team(1, ['star', 'spare']), team(2, ['other'])]
+    const points = (id: string, w: number) => (id === 'spare' ? 8 : id === 'star' && w === 15 ? 0 : 20)
+    const t = run({ teams, points, weeks: [15, 16, 17], playoffRounds: [[15], [16, 17]], injured: hurt('IR', 6) })
+    // On IR he's 10% to play the next week and 19% the one after: the healthy spare is worth more.
+    expect(t.core.map((c) => c.id)).toEqual(['spare', 'star'])
+    expect(t.core[1].avg).toBeLessThan(3)
+    expect(t.positions.RB.value).toBeCloseTo(8 * 0.96, 1)
   })
 })
 

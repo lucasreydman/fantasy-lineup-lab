@@ -1,7 +1,8 @@
-// Rest-of-season power rankings: every team's season is played out a couple of thousand
-// times, week by week, on the same projections the trade lab uses.
+// Rest-of-season power rankings: every team's season is played out thousands of times, week
+// by week, on Lineup Lab's projections.
 //
-// Each simulated week: every player is available or not (injuries happen, and persist),
+// This week's projections already carry each player's odds of playing. In every later week
+// each player is available or not (injuries happen, and persist),
 // the manager starts the best projected lineup from who's available (with a waiver
 // streamer on hand at each position), and each starter's score is drawn around his
 // projection. The average weekly score is the team's power; the simulated standings and
@@ -17,7 +18,7 @@
 //     79-87%: that's the availability chain
 //   - the spread of results around a projection grows with it (WR: sd 5 at 5 pts, 9 at 16)
 
-import { IR_WEEKLY, stepAvailability } from './availability'
+import { IR_WEEKLY, stepAvailability, type Availability } from './availability'
 import { titleGames } from './bracket'
 import { optimizeLineup, SLOT_ELIGIBILITY } from './lineup'
 import type { PointsFn } from './scoring'
@@ -143,10 +144,12 @@ export interface PowerInput {
   /**
    * Who's hurt now (see `injuryStart` and `outlook` in availability.ts): his chance of playing
    * the next game, the straight games missed by the end of this week (0: hurt during it, so he
-   * played it), whether he's on IR, and the share of his projection he scores if he plays each
-   * of `weeks` (index 0 unused). Anyone left out is healthy.
+   * played it), whether he's on IR, and his outlook for each week after this one. Anyone left
+   * out is healthy.
    */
-  injured?: Record<string, { first: number; missed: number; ir: boolean; kept: number[] }>
+  injured?: Record<string, { first: number; missed: number; ir: boolean; ahead: Availability[] }>
+  /** Sleeper has scored this week already, so `weeks` starts with the next one. */
+  scored?: boolean
   sims?: number
   seed?: number
 }
@@ -311,7 +314,7 @@ interface SimPlayer {
   positions: string[]
   /** Calibrated projection per week index: what he can still score, so 0 for a week he's already locked into. */
   mean: number[]
-  /** The same, with the locked week left in: what his position is worth, whoever has already played. */
+  /** The same times his odds of playing, with the locked week left in: what he's worth to the team, whoever has already played. */
   shown: number[]
   streamer: boolean
   /** Best ball, the week in progress: his score as it stands, not to be drawn again. */
@@ -326,6 +329,8 @@ export function powerRankings(input: PowerInput): PowerResult {
   const rng = mulberry32(input.seed ?? 1)
   const T = teams.length
   const W = weeks.length
+  // The first week after this one: where the injury odds start.
+  const from = input.scored ? 0 : 1
   const startable = new Set(slots.flatMap((s) => SLOT_ELIGIBILITY[s] ?? []))
 
   const liveAt = input.live ? weeks.indexOf(input.live.week) : -1
@@ -339,9 +344,11 @@ export function powerRankings(input: PowerInput): PowerResult {
       const pos = input.posOf(id)
       const hurt = input.injured?.[id] ?? null
       // Back from an injury, he scores less for a game or few (what share, by week, is worked out with the odds).
-      const shown = weeks.map((w, wi) => calibrated(input.points(id, w), pos) * (wi > 0 ? (hurt?.kept[wi] ?? 1) : 1))
+      const full = weeks.map((w, wi) => calibrated(input.points(id, w), pos) * (hurt?.ahead[wi - from]?.kept ?? 1))
+      const plays = (wi: number) => (wi < from ? (hurt?.missed ? 0 : 1) : (hurt?.ahead[wi - from]?.plays ?? 1))
       return {
-        pos, positions: input.positionsOf(id), mean: shown.map((x, wi) => (wi === liveAt && kickedOff.has(id) ? 0 : x)), shown, streamer: false,
+        pos, positions: input.positionsOf(id), mean: full.map((x, wi) => (wi === liveAt && kickedOff.has(id) ? 0 : x)),
+        shown: full.map((x, wi) => x * plays(wi)), streamer: false,
         fixed: liveAt >= 0 ? input.live!.fixed?.[id] : undefined,
         hurt,
       }
@@ -416,21 +423,21 @@ export function powerRankings(input: PowerInput): PowerResult {
       const roster = rosters[t]
       const avail = roster.map(() => true)
       // Straight games missed (0 = played last week).
-      const state = roster.map(() => 0)
+      const state = roster.map((p) => p.hurt?.missed ?? 0)
       // Still on the injury he has now: the first game back and IR have their own odds.
       const injured = roster.map((p) => !!p.hurt)
       for (let wi = 0; wi < W; wi++) {
         for (let i = 0; i < roster.length; i++) {
           const p = roster[i]
           if (p.streamer) continue
-          if (wi === 0 && p.hurt) {
-            // This week is known: out means out (Doubtful players sit 98% of the time), and a
-            // player hurt during it has played it. The chain starts from there.
-            avail[i] = p.hurt.missed === 0
-            state[i] = p.hurt.missed
+          if (wi < from) {
+            // This week is known: out means out (Doubtful players sit 98% of the time), a player
+            // hurt during it has played it, and a Questionable tag is already in the projection,
+            // so drawing for it again would count it twice. The chain starts from there.
+            avail[i] = state[i] === 0
             continue
           }
-          const chance = injured[i] && p.hurt ? (wi === 1 ? p.hurt.first : p.hurt.ir ? IR_WEEKLY : undefined) : undefined
+          const chance = injured[i] && p.hurt ? (wi === from ? p.hurt.first : p.hurt.ir ? IR_WEEKLY : undefined) : undefined
           const next = stepAvailability(state[i], p.pos, rng(), MISS[p.pos] ?? 0.07, chance)
           avail[i] = next.plays
           state[i] = next.state
@@ -589,11 +596,11 @@ export function powerRankings(input: PowerInput): PowerResult {
   const round1 = (x: number) => Math.round(x * 10) / 10
 
   const out: TeamPower[] = teams.map((team, t) => {
+    // The roster's own players come first in `rosters`, in this order.
     const all = [...new Set([...team.active, ...team.reserve])]
     const core = all
-      .map((id) => {
-        const pos = input.posOf(id)
-        const played = weeks.map((w) => calibrated(input.points(id, w), pos)).filter((x) => x > 0)
+      .map((id, i) => {
+        const played = rosters[t][i].shown.filter((x) => x > 0)
         return { id, avg: played.length ? played.reduce((sum, x) => sum + x, 0) / played.length : 0, games: played.length }
       })
       // A star back for one playoff week isn't the core of the team.

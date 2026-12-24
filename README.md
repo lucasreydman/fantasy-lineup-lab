@@ -84,13 +84,13 @@ Rank on the rest of the season, per game, or this week; filter by position, free
 
 The Power rankings tab ranks every team in the league for the rest of the season (`src/lib/power.ts`). Each team's season is played out 100,000 times on the same projections as the trade lab (the first 2,000 show at once; the rest run in a background worker and sharpen the numbers as they land):
 
-- **Availability**: every week each player is in or out. A starter who played this week plays next week 91–95% of the time and six weeks out 79–87%, so injuries hit, and persist, at those rates by position.
+- **Availability**: this week's projections already carry each player's odds of playing, so nothing more is taken off them. Every later week each player is in or out. A starter who played this week plays next week 91–95% of the time and six weeks out 79–87%, so injuries hit, and persist, at those rates by position.
 - **Lineups**: the manager starts the best projected lineup from who's available, with the second-best free agent at each position on hand as a streamer. Best-ball leagues take the best lineup after the fact and get no streamer.
 - **Scores**: each starter's result is drawn around his projection, scaled by how the position's projections have actually landed (0.94–0.97 at the skill positions), with the position's real spread (wider the bigger the projection).
 - **Odds**: the record so far, the remaining schedule, the weekly median game where the league plays one, and the bracket give playoff and title odds and a projected record. Once the playoffs start, title odds come from Sleeper's actual bracket instead.
 - **Tiers**: Favorite, Contender, Bubble, Longshot by strength; a team with no path to the playoffs, or out of them, is Eliminated. In the playoffs the teams still alive are graded on their title odds.
 
-Points per week is the average simulated score, so depth and durability count, not just the starting nine. The rates were measured on Sleeper projections against results for 2025 Weeks 1–18 and 2026 Weeks 1–11. Blending a player's own season average into the projection was tested on the same data and added nothing, so it isn't done.
+Points per week is the average simulated score, so depth and durability count, not just the starting nine. Position ranks and best players count a hurt player at his odds of playing. The rates were measured on Sleeper projections against results for 2025 Weeks 1–18 and 2026 Weeks 1–11. Blending a player's own season average into the projection was tested on the same data and added nothing, so it isn't done.
 
 The **Standings & bracket** tab on the same page shows where that leaves the season: the projected final standings (projected record and points for, each team's chance of every finishing place, a bye and the playoffs) and the bracket those standings would produce, with the favourite advancing and each matchup's win chance from the two teams' simulated weekly scores.
 

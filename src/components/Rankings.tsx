@@ -174,8 +174,8 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
             played: kickedOff(id) && (liveStats?.get(id)?.gp ?? 0) > 0,
           })
           if (!start) continue
-          const ahead = outlook(start, posOf(id), weeks.length - 1)
-          injured[id] = { first: start.first, missed: start.missed, ir: start.ir, kept: [1, ...ahead.map((a) => a.kept)] }
+          const ahead = outlook(start, posOf(id), weeks[weeks.length - 1] - currentWeek)
+          injured[id] = { first: start.first, missed: start.missed, ir: start.ir, ahead }
         }
         const input: PowerInput = {
           teams,
@@ -201,6 +201,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
               ? { week: currentWeek, banked: {}, open: {}, started: [], fixed }
               : { week: currentWeek, banked, open: openSlots, inPlay, started: teams.flatMap((t) => [...t.active, ...t.reserve]).filter(kickedOff) },
           injured,
+          scored: firstWeek > currentWeek,
           sims: FIRST_SIMS,
           seed: hashSeed(league.league_id),
         }
@@ -232,7 +233,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, live
       live = false
       worker?.terminate()
     }
-  }, [league, teams, players, weeks, currentWeek, playoffs.start, attempt, finals, haveLive, refresh])
+  }, [league, teams, players, weeks, currentWeek, playoffs.start, firstWeek, attempt, finals, haveLive, refresh])
 
   if (error)
     return (
@@ -464,7 +465,7 @@ function TeamDetail({ t, result, players }: { t: TeamPower; result: PowerResult;
   return (
     <div className="pop-in grid gap-5 border-t border-line/60 bg-panel-2/50 px-4 py-4 md:grid-cols-3">
       <div>
-        <div className="mb-2 text-[10.5px] font-semibold uppercase tracking-wider text-muted">Best players, pts / game</div>
+        <div className="mb-2 text-[10.5px] font-semibold uppercase tracking-wider text-muted">Best players, expected pts / game</div>
         <ul className="space-y-1.5">
           {t.core.map((c) => {
             const p = players.get(c.id)
