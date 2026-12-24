@@ -184,6 +184,12 @@ describe('IR returns', () => {
     expect(ev.rosterAfter).toContain('fine')
   })
 
+  it('a healthy player leaves his IR slot to a bench player who is out, and nobody is cut', () => {
+    const roster: Team = { ...team, active: ['qb', 'rb1', 'rb2', 'wr1', 'wr2', 'rice'], reserve: ['fine'] }
+    const ev = evaluateTeam(roster, emptyPlan(), env({ irSlots: 1 }))
+    expect(ev).toMatchObject({ autoActivations: ['fine'], autoIr: ['rice'], drops: [], irAfter: ['rice'] })
+  })
+
   it('keeping a player on IR skips his return', () => {
     const ev = evaluateTeam(team, { ...emptyPlan(), declined: ['rice'] }, env())
     expect(ev.returns).toEqual([])

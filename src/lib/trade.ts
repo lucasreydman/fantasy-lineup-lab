@@ -216,8 +216,8 @@ interface Settled {
 /**
  * Apply a trade plus the user's moves, then make the roster legal the smart way,
  * judged over the rest of the season:
+ *   healthy on IR   -> activate him now, which also frees his IR slot
  *   over the limit  -> stash IR-eligible players first (free), then cut the cheapest
- *   healthy on IR   -> activate him now, cutting the cheapest if there's no room
  *   under the limit -> fill each open spot with the best pickup
  *   back later      -> activate each IR player the week he returns, cutting the cheapest then
  */
@@ -229,6 +229,11 @@ function settle(team: Team, plan: TeamPlan, env: TeamEnv): Settled {
   // Deduped: a player can only be on the roster once, whatever the plan says.
   const traded = [...new Set([...team.active.filter((id) => !out.has(id)), ...plan.incoming, ...plan.adds, ...plan.activations])]
 
+  // Healthy players sitting on IR come off it now (Sleeper won't allow moves until they do),
+  // before anything else, so the slot they leave can take someone who's out.
+  const autoActivations = reserve.filter((id) => !env.irEligible(id) && !plan.declined.includes(id) && back(id, decide.weeks[0]))
+  reserve = reserve.filter((id) => !autoActivations.includes(id))
+
   const irRoom = Math.max(0, env.irSlots - reserve.length)
   const stashed = plan.toIr.filter((id) => traded.includes(id)).slice(0, irRoom)
   let active = traded.filter((id) => !stashed.includes(id))
@@ -236,7 +241,7 @@ function settle(team: Team, plan: TeamPlan, env: TeamEnv): Settled {
   const limit = view.limit
 
   const drops = plan.drops.filter((id) => active.includes(id))
-  active = active.filter((id) => !drops.includes(id))
+  active = [...active.filter((id) => !drops.includes(id)), ...autoActivations]
 
   // Over the limit: IR first, it costs nothing to stash a player who can't play anyway,
   // and he still counts from the week he's back.
@@ -251,25 +256,9 @@ function settle(team: Team, plan: TeamPlan, env: TeamEnv): Settled {
   active = active.filter((id) => !autoIr.includes(id))
   over -= autoIr.length
 
-  const userChose = new Set([...plan.incoming, ...plan.adds, ...plan.activations, ...plan.keeps])
-  const autoDrops = over > 0 ? chooseDrops(active, over, userChose, decide) : []
+  const staying = new Set([...plan.incoming, ...plan.adds, ...plan.activations, ...plan.keeps, ...autoActivations])
+  const autoDrops = over > 0 ? chooseDrops(active, over, staying, decide) : []
   active = active.filter((id) => !autoDrops.includes(id))
-
-  // Healthy players sitting on IR come off it now (Sleeper won't allow moves until they do).
-  const autoActivations: string[] = []
-  for (const id of reserve) {
-    if (env.irEligible(id) || plan.declined.includes(id) || !back(id, decide.weeks[0])) continue
-    autoActivations.push(id)
-    active = [...active, id]
-    if (active.length > limit) {
-      const cut = chooseDrops(active, 1, new Set([...userChose, ...autoActivations]), decide)[0]
-      if (cut) {
-        autoDrops.push(cut)
-        active = active.filter((x) => x !== cut)
-      }
-    }
-  }
-  reserve = reserve.filter((id) => !autoActivations.includes(id))
 
   // Under the limit: fill each spot with the best ROS add, re-ranking after each pick
   // so the second pickup accounts for the first (no two backup TEs).
@@ -295,7 +284,7 @@ function settle(team: Team, plan: TeamPlan, env: TeamEnv): Settled {
   const returns = scheduleReturns(
     active,
     ir.filter((id) => !plan.declined.includes(id)),
-    new Set([...userChose, ...autoActivations]),
+    staying,
     limit,
     env,
   )
