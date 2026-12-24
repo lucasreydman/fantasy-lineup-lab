@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
+import { useBackCloses } from '../lib/backCloses'
 import type { BlendCtx } from '../lib/blend'
 
 const FOREVER = 'lineuplab:introHidden'
@@ -50,6 +51,7 @@ export function LabProjectionsIntro({ ctx, onClose }: { ctx: BlendCtx | null; on
     remember(forever)
     onClose()
   }
+  useBackCloses(() => close(false))
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close(false)
     window.addEventListener('keydown', onKey)

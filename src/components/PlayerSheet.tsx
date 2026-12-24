@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { useBackCloses } from '../lib/backCloses'
 import { BLEND_LABEL, type BlendPart, type BlendResult } from '../lib/blend'
 import { newsVsTag, type Flag, type FlagLevel } from '../lib/flags'
 import { gameLabel } from '../lib/live'
@@ -72,6 +73,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
   const [news, setNews] = useState<NewsItem[] | null>(null)
   const [newsError, setNewsError] = useState(false)
   const [open, setOpen] = useState<number | null>(null)
+  useBackCloses(onClose)
 
   useEffect(() => {
     let live = true

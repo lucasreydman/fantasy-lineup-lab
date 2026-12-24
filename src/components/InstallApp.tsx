@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { useBackCloses } from '../lib/backCloses'
 import { LogoMark } from './LogoMark'
 
 interface InstallPromptEvent extends Event {
@@ -133,6 +134,7 @@ const STEPS: Record<Platform, { label: string; steps: ReactNode[] }> = {
 export function InstallSheet({ onClose }: { onClose: () => void }) {
   const install = useInstall()
   const [tab, setTab] = useState<Platform>(install.platform)
+  useBackCloses(onClose)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', onKey)
