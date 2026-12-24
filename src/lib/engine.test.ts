@@ -1,5 +1,5 @@
 import type { Player } from './types'
-import { makeScorer } from './scoring'
+import { makeScorer, type PointsFn } from './scoring'
 import { injuryStart, missedGames, outlook, stepAvailability, withAvailability } from './availability'
 import { describe, expect, it } from 'vitest'
 import { playoffWeeks, tradesOpen } from './season'
@@ -159,6 +159,18 @@ describe('IR returns', () => {
     expect(ev.delta).toBe(0)
     // He starts once he's back, in both the before and after lineups.
     expect(ev.weeks[2].before.slots.some((s) => s.playerId === 'rice')).toBe(true)
+  })
+
+  it('a long shot to return cuts nobody, and comes back later if his odds improve', () => {
+    // 'rice' may play from week 2, but at odds that make him worth less than wr3 until week 4.
+    const odds = (late: number): PointsFn => (id, week) => (id === 'rice' ? [0, 0.5, 0.5, late][week - 1] : pts[id] ?? 0)
+    const at = (late: number, over: Partial<Team> = {}) => {
+      const ctx = { ...view, points: odds(late) }
+      return evaluateTeam({ ...team, ...over }, emptyPlan(), env({ view: ctx, decide: ctx })).returns
+    }
+    expect(at(0.5)).toEqual([])
+    expect(at(0.5, { active: team.active.slice(0, 5) })).toEqual([{ id: 'rice', week: 2, drop: null }])
+    expect(at(16)).toEqual([{ id: 'rice', week: 4, drop: 'wr3' }])
   })
 
   it('trading away a player on IR costs the weeks he would have started', () => {
