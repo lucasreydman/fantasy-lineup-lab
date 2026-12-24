@@ -71,7 +71,7 @@
   /* A phone's tab bar. iOS asks for 34px under it on phones without a home button; the home indicator itself needs
      only the first 13, so the bar sits lower than that. 0 where there's no indicator. */
   --bar-pad: min(env(safe-area-inset-bottom), 16px);
-  --bar-h: calc(54px + var(--bar-pad));
+  --bar-h: calc(58px + var(--bar-pad));
 }
 
 /* Headings and scores. Only the bold is loaded: never let the browser fake a bolder one. */
@@ -89,7 +89,29 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* The page stops at its ends instead of bouncing, which would drag the bars with it. */
+html,
+body {
+  overscroll-behavior: none;
+}
+
 @layer base {
+  /* A finger scrolls and taps; it never zooms, and holding it down doesn't select the app's own words. lib/frame.ts does the rest. */
+  @media (pointer: coarse) {
+    * {
+      touch-action: pan-x pan-y;
+    }
+    body {
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+    input,
+    textarea {
+      -webkit-user-select: text;
+      user-select: text;
+    }
+  }
   /* A word too long for its line (a team name, a link) breaks rather than running off the screen. */
   body {
     overflow-wrap: break-word;
