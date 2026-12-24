@@ -80,8 +80,8 @@ export function PlayerAvatar({ id, pos, size = 36 }: { id: string; pos: string; 
   const [failed, setFailed] = useState(false)
   const isDef = pos === 'DEF'
   return (
-    <div
-      className="relative shrink-0 overflow-hidden rounded-full bg-panel-3"
+    <span
+      className="relative block shrink-0 overflow-hidden rounded-full bg-panel-3"
       style={{ width: size, height: size, boxShadow: `inset 0 0 0 1.5px color-mix(in srgb, ${posColor(pos)} 55%, transparent)` }}
     >
       {!failed && (
@@ -95,7 +95,7 @@ export function PlayerAvatar({ id, pos, size = 36 }: { id: string; pos: string; 
           className={isDef ? 'h-full w-full object-contain p-1' : 'h-full w-full object-cover object-top'}
         />
       )}
-    </div>
+    </span>
   )
 }
 
