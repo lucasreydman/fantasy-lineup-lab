@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MarketSnapshot } from '../../shared/market'
-import { blendPlayer, buildBlendCtx, healthFactor, marketMean } from './blend'
+import { blendPlayer, buildBlendCtx, healthFactor, marketMean, missingBooks } from './blend'
 import type { EvalContext } from './trade'
 import type { Player } from './types'
 import { rankPickups } from './waivers'
@@ -112,6 +112,16 @@ describe('blendPlayer', () => {
 
   it('zeros a bye week', () => {
     expect(blendPlayer(ctx, wr.id, wr, 5, null, PPR).points).toBe(0)
+  })
+})
+
+describe('missingBooks', () => {
+  const [up, quiet, dead, old] = [{ ok: true, count: 900 }, { ok: true, count: 0 }, { ok: false, count: 0 }, { ok: false, count: 900 }]
+  it('names prices that could not be had, not a quiet Tuesday or an older copy still in use', () => {
+    expect(missingBooks({ pinnacle: dead, underdog: dead })).toBe('all')
+    expect(missingBooks({ pinnacle: up, underdog: dead })).toBe('most')
+    for (const s of [up, quiet, old]) expect(missingBooks({ pinnacle: s, underdog: s })).toBeNull()
+    expect(missingBooks({ pinnacle: dead, underdog: up })).toBeNull() // a small share of the prices
   })
 })
 

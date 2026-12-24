@@ -57,6 +57,13 @@ export function ProjectionToggle({
           </button>
         </span>
       )}
+      {mode === 'lab' && blend.ctx?.missing && (
+        <span className="text-[11.5px] text-warn">
+          {blend.ctx.missing === 'all'
+            ? "No sportsbook prices right now: these numbers are mostly Sleeper's and ESPN's."
+            : 'Most player prices are missing right now.'}
+        </span>
+      )}
       {intro && <LabProjectionsIntro ctx={blend.ctx} onClose={() => setIntro(false)} />}
     </div>
   )

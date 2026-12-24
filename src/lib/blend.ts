@@ -11,7 +11,7 @@
 //
 // The method follows the War Room app's model; the code is this app's own.
 
-import type { DvpAgg, DvpSnapshot, ExtProj, GameLine, MarketSnapshot, PropLine, PropMarket } from '../../shared/market'
+import type { DvpAgg, DvpSnapshot, ExtProj, GameLine, MarketSnapshot, PropLine, PropMarket, SourceState } from '../../shared/market'
 import { playChance, sleeperPractice } from '../../shared/whoPlays'
 import { scoreStats } from './scoring'
 import type { Player, WeekProjection } from './types'
@@ -37,6 +37,8 @@ export interface BlendCtx {
   espnPosted: boolean
   dvp: DvpSnapshot | null
   dvpTables: WeakMap<Record<string, number>, Map<string, DvpTable>>
+  /** Sportsbook prices that couldn't be had: every book's, or Underdog's, which has most of them. */
+  missing: 'all' | 'most' | null
   stats: { props: number; propsMatched: number; espnMatched: number; games: number }
 }
 
@@ -113,6 +115,12 @@ export function matchRows<T extends { espnId: number; name: string; team: string
  *  and a missing line means nothing. */
 const ESPN_POSTED = 200
 
+/** A book with an older copy still in use isn't missing, and nor is one that simply has nothing up yet (`ok`). */
+export function missingBooks(sources: Partial<MarketSnapshot['sources']>): BlendCtx['missing'] {
+  const gone = (s: SourceState | undefined) => !!s && !s.ok && s.count === 0
+  return !gone(sources.underdog) ? null : gone(sources.pinnacle) ? 'all' : 'most'
+}
+
 export function buildBlendCtx(market: MarketSnapshot, dvp: DvpSnapshot | null, players: Map<string, Player>): BlendCtx {
   const { byName } = playerIndex(players)
   const byLastInitial = new Map<string, Player[]>()
@@ -168,6 +176,7 @@ export function buildBlendCtx(market: MarketSnapshot, dvp: DvpSnapshot | null, p
     espnPosted: espnLines >= ESPN_POSTED,
     dvp,
     dvpTables: new WeakMap(),
+    missing: missingBooks(market.sources),
     stats: { props: market.props.length, propsMatched, espnMatched: espnLines, games: market.games.length },
   }
 }
