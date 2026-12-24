@@ -67,7 +67,7 @@ export function SignIn({ onSignIn, onLeague, onDemo, onGuide, onAbout, pocket }:
           About the app
         </button>
       )}
-      <h1 className="rise text-[42px] leading-[1.02] sm:text-[60px]">
+      <h1 className="rise text-[46px] leading-[1.12] sm:text-[68px]">
         Set your <span className="text-brand">best lineup.</span>
       </h1>
       <p style={line(1)} className="rise mt-3 text-[15px] leading-relaxed text-muted">

@@ -47,7 +47,7 @@ export function Landing({ onBrowser, onDemo, onGuide }: Props) {
   return (
     <div className="mx-auto max-w-xl">
       <section className="pt-3">
-        <h1 className="rise text-[clamp(40px,12.5vw,60px)] leading-[1]">
+        <h1 className="rise text-[clamp(46px,14.5vw,68px)] leading-[1.12]">
           Set your <span className="text-brand">best lineup.</span>
         </h1>
         <p style={line(1)} className="rise mt-3.5 text-[16px] leading-relaxed text-muted">
