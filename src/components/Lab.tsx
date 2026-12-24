@@ -242,6 +242,10 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
   }, [needWire, freeAgents, teams, league.season, players, wireTry])
 
   const horizonPoints = (id: string) => view.weeks.reduce((s, w) => s + scorer.points(id, w), 0)
+  const pickerPoints = useCallback(
+    (id: string) => (projections.has(id) ? view.weeks.reduce((s, w) => s + scorer.points(id, w), 0) : null),
+    [projections, view.weeks, scorer],
+  )
 
   // Injury / status / news flags, judged on the rest of the season like the roster moves.
   const flagsFor = useMemo(() => {
@@ -390,6 +394,8 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
         onReset={resetAll}
         flagsFor={flagsFor}
         onOpen={setCard}
+        points={pickerPoints}
+        span={horizon.start === horizon.end ? `Week ${horizon.start}` : `Weeks ${horizon.start}–${horizon.end}`}
       />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
