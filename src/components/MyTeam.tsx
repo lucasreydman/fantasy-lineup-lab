@@ -218,6 +218,7 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
       weighted: mine.weighted,
       anyway: mine.anyway,
       note: mine.note,
+      forGood: mine.lastGame ? { game: mine.lastGame, ids: [...(mine.anyway?.drops ?? []), ...mine.pickups.flatMap((x) => x.drops)].filter(mine.forGood) } : null,
       list: mine.pickups.map((x) => ({ id: x.id, net: x.net, drops: x.drops, toIr: x.toIr, wait: [...new Set(x.drops.flatMap((id) => cutRisk(id, mine.liveWeeks[0]).map((p) => p.id)))] })),
     })
   }, [mine, cutRisk, onMyPickups, team.rosterId, meRosterId, league.league_id])
@@ -359,12 +360,8 @@ export function MyTeam({ league, teams, everyone, players, currentWeek, meRoster
     )
 
   /** A cut a dynasty or keeper team out of the title race would make for one game. */
-  const forGood = (id: string, him: ReactNode = 'him') =>
-    mine.forGood(id) && (
-      <span className="block text-[11.5px] leading-relaxed text-warn">
-        Only for this {mine.lastGame} game; you lose {him} for good
-      </span>
-    )
+  const forGood = (id: string, him?: ReactNode) =>
+    mine.forGood(id) && <LostForGood game={mine.lastGame!}>{him}</LostForGood>
 
   /** A waiver target: who he'd start over and when, and who makes way. */
   const pickupRow = (pick: (typeof mine.pickups)[number]) => {
@@ -1084,6 +1081,15 @@ export function Who({ id, players, tone = 'text-ink', onOpen }: { id: string; pl
       <PlayerAvatar id={id} pos={p?.pos ?? '?'} size={onOpen ? 20 : 18} />
       <span className={`font-semibold ${tone}`}>{shortName(p, id)}</span>
     </Box>
+  )
+}
+
+/** What a cut costs a dynasty or keeper team out of the title race. */
+export function LostForGood({ game, children = 'him' }: { game: string; children?: ReactNode }) {
+  return (
+    <span className="block text-[11.5px] leading-relaxed text-warn">
+      Only for this {game} game; you lose {children} for good
+    </span>
   )
 }
 

@@ -13,7 +13,7 @@ import type { SharedPickups } from '../lib/trade'
 import { BoardSheet, opponentOf } from './BoardSheet'
 import { shortName } from './PlayerRow'
 import { ProjectionToggle } from './ProjectionToggle'
-import { Who } from './MyTeam'
+import { LostForGood, Who } from './MyTeam'
 import { fmt1, gainOf, GradeChip, GradeStack, InjuryTag, PlayerAvatar, posColor, PosText, PracticeNote, signed, Spinner, TeamAvatar } from './ui'
 
 interface Props {
@@ -182,6 +182,14 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
         : rankWeeks.length > 1
           ? `over Weeks ${rankWeeks[0]}–${rankWeeks[rankWeeks.length - 1]}`
           : `in Week ${rankWeeks[0]}`
+  /** A warning for each of `drops` that would lose someone for good for one game that isn't for the title. */
+  const lost = (drops: string[]) =>
+    shared?.forGood &&
+    drops.filter((id) => shared.forGood!.ids.includes(id)).map((id) => (
+      <LostForGood key={id} game={shared.forGood!.game}>
+        {drops.length > 1 ? <Who id={id} players={players} tone="text-warn" /> : undefined}
+      </LostForGood>
+    ))
   const math = new Map(rankings.positions.map((m) => [m.pos, m]))
   /** On a free agent's card: what adding him does for you, and who makes way. */
   const standing = (id: string) => {
@@ -193,6 +201,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
       <>
         Free agent · <span className="font-semibold text-up">{gainOf(pick.net)} pts</span> for you
         {pick.drops.length > 0 ? <> if you drop {list(pick.drops)}</> : pick.toIr.length > 0 ? <> if you move {list(pick.toIr)} to IR</> : ', in an open roster spot'}
+        {lost(pick.drops)}
         {pick.wait.length > 0 && <span className="block text-warn">Hold the drop for news on {list(pick.wait)}</span>}
       </>
     )
@@ -264,6 +273,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
                   <span className={`font-semibold ${m.tone}`}>{shortName(players.get(m.id), m.id)}</span>
                 </span>
               ))}
+              {lost(shared.anyway.drops)}
             </p>
           )}
           {pickups === null ? (
@@ -304,6 +314,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
                             ))
                           : 'open roster spot'}
                       </span>
+                      {lost(pick.drops)}
                       {pick.wait.length > 0 && (
                         <span className="flex flex-wrap items-center gap-x-1 text-[11.5px] text-warn">
                           Hold the drop for news on
