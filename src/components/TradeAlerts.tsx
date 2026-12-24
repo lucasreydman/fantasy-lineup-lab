@@ -3,7 +3,7 @@ import { badNews, newsVsTag, type Flag } from '../lib/flags'
 import { getPlayerNews } from '../lib/sleeper'
 import type { NewsItem, Player } from '../lib/types'
 import { FlagChips, TagNote, timeAgo } from './PlayerSheet'
-import { PlayerAvatar, PosText } from './ui'
+import { Dots, PlayerAvatar, PosText, solid } from './ui'
 
 interface Incoming {
   id: string
@@ -69,7 +69,7 @@ export function TradeAlerts({ incoming, players, flagsFor, onOpen }: Props) {
       role="alert"
     >
       <div className={`mb-3 flex items-center gap-2 text-[13px] font-semibold ${serious ? 'text-down' : 'text-warn'}`}>
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden className="shrink-0">
           <path d="M8 1.8l6.5 11.6H1.5z" />
           <path d="M8 6.3v3.2M8 11.6v.1" strokeLinecap="round" />
         </svg>
@@ -81,32 +81,35 @@ export function TradeAlerts({ incoming, players, flagsFor, onOpen }: Props) {
           const p = players.get(id)
           const news = headlines[id]
           return (
-            <div key={id} className="flex gap-3 rounded-xl bg-panel/70 p-3">
+            <div key={id} className="flex gap-3 rounded-xl bg-panel/70 p-3 max-sm:flex-wrap">
               <PlayerAvatar id={id} pos={p?.pos ?? ''} size={40} />
-              <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="min-w-40 flex-1 space-y-1.5">
                 <div className="flex flex-wrap items-baseline gap-x-2">
                   <span className="text-[14px] font-semibold">{p ? `${p.first} ${p.last}` : id}</span>
-                  <span className="text-[11.5px] text-muted">
-                    <PosText pos={p?.pos ?? ''} /> {p?.team ?? 'FA'} · {VIA[via]}
-                  </span>
+                  <Dots className="text-[11.5px] text-muted">
+                    <span>
+                      <PosText pos={p?.pos ?? ''} /> {p?.team ?? 'FA'}
+                    </span>
+                    {VIA[via]}
+                  </Dots>
                 </div>
                 <FlagChips flags={flags} />
                 <TagNote signal={newsVsTag(p, news)} />
                 {news === undefined && <div className="h-4 w-48 animate-pulse rounded bg-panel-3" />}
                 {news && (
-                  <p className="text-[12.5px] leading-snug text-muted">
-                    <span className="text-ink">{news.title}</span>
-                    <span className="text-faint">
-                      {' '}
-                      · {news.source}, {timeAgo(news.published)}
-                    </span>
-                  </p>
+                  <div className="text-[12.5px] leading-snug">
+                    <p>{news.title}</p>
+                    <Dots className="text-[11.5px] text-faint">
+                      {news.source}
+                      <span>{solid(timeAgo(news.published))}</span>
+                    </Dots>
+                  </div>
                 )}
               </div>
               <button
                 type="button"
                 onClick={() => onOpen(id)}
-                className="shrink-0 self-start rounded-full bg-panel-3 px-3 py-1.5 text-[12px] font-semibold text-ink ring-1 ring-line transition hover:bg-line active:scale-95"
+                className="shrink-0 self-start rounded-full bg-panel-3 px-3 max-sm:ml-[52px] py-1.5 text-[12px] font-semibold text-ink ring-1 ring-line transition hover:bg-line active:scale-95"
               >
                 News & details
               </button>

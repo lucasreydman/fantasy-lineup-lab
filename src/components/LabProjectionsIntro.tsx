@@ -73,7 +73,7 @@ export function LabProjectionsIntro({ ctx, onClose }: { ctx: BlendCtx | null; on
             <>
               Right now: <span className="font-semibold text-ink">{ctx.stats.propsMatched}</span> player props,{' '}
               <span className="font-semibold text-ink">{ctx.stats.games}</span> game lines and{' '}
-              <span className="font-semibold text-ink">{ctx.stats.espnMatched}</span> ESPN projections for Week {ctx.week}.
+              <span className="font-semibold text-ink">{ctx.stats.espnMatched}</span> ESPN projections for Week{'\u00a0'}{ctx.week}.
             </>
           ) : (
             'Loading this week’s props and lines…'

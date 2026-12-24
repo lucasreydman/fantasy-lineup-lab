@@ -8,7 +8,7 @@ import type { BracketMatch, League, MatchupRow, Player, Team } from '../lib/type
 import { Card, Empty, WeekNav } from './MyTeam'
 import { FinishedSeason } from './Outlook'
 import { shortName } from './PlayerRow'
-import { fmt1, PlayerAvatar, PosText, SlotBadge, Spinner, TeamAvatar } from './ui'
+import { Dots, fmt1, PlayerAvatar, PosText, SlotBadge, Spinner, TeamAvatar } from './ui'
 
 interface Props {
   league: League
@@ -122,8 +122,10 @@ function Ending({ league, teams, players, meRosterId, over, view, refresh }: Pro
   return (
     <div className="mb-4 space-y-4">
       <Banner team={me} title={text} won={champion === meRosterId}>
-        {chopped ? `Chopped in Week ${chopped} · ` : wins + losses + ties > 0 && `${wins}-${losses}${ties ? `-${ties}` : ''} · `}
-        {fmt1(pf)} points for
+        <Dots>
+          {chopped ? `Chopped in Week ${chopped}` : wins + losses + ties > 0 && `${wins}-${losses}${ties ? `-${ties}` : ''}`}
+          {`${fmt1(pf)} points for`}
+        </Dots>
         {winner && (
           <span className="mt-1 flex items-center gap-1.5">
             Champion: <TeamAvatar url={winner.avatarUrl} name={winner.name} size={18} /> <span className="min-w-0 break-words font-semibold text-ink">{winner.name}</span>
@@ -214,7 +216,7 @@ function PlayedLineups({ league, teams, players, team, last }: { league: League;
     <Card
       title={
         <>
-          Lineup · <WeekNav week={week} now={last} first={Math.min(last, Number(league.settings.start_week) || 1)} last={last} onWeek={setWeek} />
+          Lineup <WeekNav week={week} now={last} first={Math.min(last, Number(league.settings.start_week) || 1)} last={last} onWeek={setWeek} />
         </>
       }
       aside={mine && <span className="tabular text-[15px] font-bold">{fmt1(points)}</span>}

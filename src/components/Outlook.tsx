@@ -1,11 +1,12 @@
+import type { CSSProperties } from 'react'
 import { roundName, standingOrder } from '../lib/bracket'
 import { finalPlaces, projectedBracket, projectLiveBracket, type BracketGame, type PowerResult, type ProjectedLiveGame, type TeamPower } from '../lib/power'
 import type { BracketMatch, Team } from '../lib/types'
-import { fmt1, TeamAvatar } from './ui'
+import { Dots, fmt1, TeamAvatar } from './ui'
 
 const pct = (x: number) => (x >= 0.995 ? '>99%' : x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
 const ROUND_NAME: Record<number, string> = { 2: 'Championship', 4: 'Semifinals', 8: 'Quarterfinals' }
-const weeksLabel = (weeks: number[]) => (weeks.length > 1 ? `Weeks ${weeks[0]}–${weeks[weeks.length - 1]}` : `Week ${weeks[0]}`)
+const weeksLabel = (weeks: number[]) => (weeks.length > 1 ? `Weeks\u00a0${weeks[0]}–${weeks[weeks.length - 1]}` : `Week\u00a0${weeks[0]}`)
 
 /**
  * Where the season is headed: the projected final standings with each team's chance of
@@ -36,10 +37,9 @@ export function Outlook({ result, teams, meRosterId }: { result: PowerResult; te
       <section className="overflow-hidden rounded-2xl bg-panel">
         <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-line px-4 py-3">
           <h3 className="text-[15px] font-bold">Projected final standings</h3>
-          <span className="text-[11.5px] text-muted">
-            Average finish across {result.sims.toLocaleString()} simulated seasons · top {field} make the playoffs
-            {byes > 0 && `, top ${byes} get a bye`}
-          </span>
+          <Dots className="text-[11.5px] text-muted">
+            {`Average finish across ${result.sims.toLocaleString()} simulated seasons · top ${field} make the playoffs${byes > 0 ? `, top ${byes} get a bye` : ''}`}
+          </Dots>
         </header>
         <div className={`${grid} border-b border-line px-3 py-2 text-[12px] font-semibold whitespace-nowrap text-faint sm:px-4`}>
           <span>#</span>
@@ -68,8 +68,8 @@ export function Outlook({ result, teams, meRosterId }: { result: PowerResult; te
                   <TeamAvatar url={team?.avatarUrl ?? null} name={nameOf(t.rosterId)} size={26} />
                   <span className="min-w-0">
                     <span className={`block break-words text-[13.5px] font-semibold ${me ? 'text-brand' : ''}`}>{nameOf(t.rosterId)}</span>
-                    <span className="tabular block text-[10.5px] text-faint md:hidden">
-                      {team?.record.wins}-{team?.record.losses} now · avg finish {fmt1(t.avgSeed!)}
+                    <span className="md:hidden">
+                      <Dots className="tabular text-[10.5px] text-faint">{`${team?.record.wins}-${team?.record.losses} now · avg finish\u00a0${fmt1(t.avgSeed!)}`}</Dots>
                     </span>
                     <span className="tabular hidden text-[10.5px] text-faint md:block">avg finish {fmt1(t.avgSeed!)}</span>
                   </span>
@@ -107,7 +107,7 @@ export function Outlook({ result, teams, meRosterId }: { result: PowerResult; te
       <section className="rounded-2xl bg-panel">
         <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-line px-4 py-3">
           <h3 className="text-[15px] font-bold">Projected playoff bracket</h3>
-          <span className="text-[11.5px] text-muted">If the standings finish as projected · the favourite advances · % is the chance to win that matchup</span>
+          <Dots className="text-[11.5px] text-muted">If the standings finish as projected · the favourite advances · % is the chance to win that matchup</Dots>
         </header>
         <div className="overflow-x-auto">
           <div className="flex min-w-max items-stretch gap-4 p-4">
@@ -185,6 +185,10 @@ function Game({ game, teams, meRosterId }: { game: BracketGame; teams: Map<numbe
   )
 }
 
+/** Everyone's odds by round: a phone puts the name on a line of its own. */
+const ODDS_GRID =
+  'grid items-center gap-x-3 gap-y-1 grid-cols-[repeat(var(--rounds),minmax(0,1fr))] sm:grid-cols-[minmax(0,1fr)_repeat(var(--rounds),4rem)]'
+
 /** The real bracket once the playoffs start: results so far, then the most likely run of the rest, and everyone's odds. */
 function LiveBracket({ result, teams, meRosterId }: { result: PowerResult; teams: Map<number, Team>; meRosterId: number }) {
   const live = result.live!
@@ -230,9 +234,9 @@ function LiveBracket({ result, teams, meRosterId }: { result: PowerResult; teams
       <section className="rounded-2xl bg-panel">
         <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-line px-4 py-3">
           <h3 className="text-[15px] font-bold">Playoff bracket</h3>
-          <span className="text-[11.5px] text-muted">
-            Sleeper's bracket, played out {result.sims.toLocaleString()} times · the favourite advances · % is the chance to win that game
-          </span>
+          <Dots className="text-[11.5px] text-muted">
+            {`Sleeper's bracket, played out ${result.sims.toLocaleString()} times · the favourite advances · % is the chance to win that game`}
+          </Dots>
         </header>
         <div className="overflow-x-auto">
           <div className="flex min-w-max items-stretch gap-4 p-4">
@@ -293,13 +297,13 @@ function LiveBracket({ result, teams, meRosterId }: { result: PowerResult; teams
       <section className="overflow-hidden rounded-2xl bg-panel">
         <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-line px-4 py-3">
           <h3 className="text-[15px] font-bold">Playoff odds</h3>
-          <span className="text-[11.5px] text-muted">Every path through the bracket, not just the projected one · a bye counts as through</span>
+          <Dots className="text-[11.5px] text-muted">Every path through the bracket, not just the projected one · a bye counts as through</Dots>
         </header>
         <div
-          className="grid items-center gap-x-3 border-b border-line px-4 py-2 text-[12px] font-semibold text-faint"
-          style={{ gridTemplateColumns: `minmax(0,1fr) repeat(${reach.length}, 4rem)` }}
+          className={`${ODDS_GRID} border-b border-line px-4 py-2 text-[12px] font-semibold text-faint`}
+          style={{ '--rounds': reach.length } as CSSProperties}
         >
-          <span>Team</span>
+          <span className="max-sm:hidden">Team</span>
           {reach.map((c) => (
             <span key={c.r} className="text-right">
               {c.label}
@@ -309,12 +313,12 @@ function LiveBracket({ result, teams, meRosterId }: { result: PowerResult; teams
         {alive.map((t) => (
           <div
             key={t.rosterId}
-            className={`grid items-center gap-x-3 border-b border-line/50 px-4 py-2 last:border-b-0 ${t.rosterId === meRosterId ? 'bg-brand/[0.06]' : ''}`}
-            style={{ gridTemplateColumns: `minmax(0,1fr) repeat(${reach.length}, 4rem)` }}
+            className={`${ODDS_GRID} border-b border-line/50 px-4 py-2 last:border-b-0 ${t.rosterId === meRosterId ? 'bg-brand/[0.06]' : ''}`}
+            style={{ '--rounds': reach.length } as CSSProperties}
           >
-            <span className="flex min-w-0 items-center gap-2">
+            <span className="flex min-w-0 items-center gap-2 max-sm:col-span-full">
               <TeamAvatar url={teams.get(t.rosterId)?.avatarUrl ?? null} name={nameOf(t.rosterId)} size={24} />
-              <span className={`break-words text-[13px] font-semibold ${t.rosterId === meRosterId ? 'text-brand' : ''}`}>{nameOf(t.rosterId)}</span>
+              <span className={`min-w-0 break-words text-[13px] font-semibold ${t.rosterId === meRosterId ? 'text-brand' : ''}`}>{nameOf(t.rosterId)}</span>
             </span>
             {reach.map((c) => {
               const p = t.advance?.[c.r - 1] ?? 0
@@ -329,7 +333,7 @@ function LiveBracket({ result, teams, meRosterId }: { result: PowerResult; teams
         ))}
         {out.length > 0 && (
           <div className="border-t border-line px-4 py-2.5 text-[11.5px] text-faint">
-            <span className="font-semibold">Eliminated</span> · {out.map((t) => nameOf(t.rosterId)).join(', ')}
+            <span className="font-semibold">Eliminated:</span> {out.map((t) => nameOf(t.rosterId)).join(', ')}
           </div>
         )}
         <p className="border-t border-line px-4 py-3 text-[11.5px] leading-relaxed text-faint">
@@ -385,7 +389,7 @@ export function FinishedSeason({ winners, teams, meRosterId, places = finalPlace
               <span className="tabular w-6 shrink-0 text-[15px] font-bold">{places ? (places.get(id) ?? <span className="text-faint">–</span>) : i + 1}</span>
               <TeamAvatar url={team.avatarUrl} name={team.name} size={32} />
               <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-1.5">
+                <span className="flex flex-wrap items-center gap-x-1.5">
                   <span className="min-w-0 break-words text-[14px] font-semibold">{team.name}</span>
                   {me && <span className="shrink-0 rounded bg-brand/20 px-1.5 text-[10px] font-bold text-brand">YOU</span>}
                 </span>

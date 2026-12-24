@@ -1,7 +1,7 @@
 import type { TraderLine } from '../lib/history'
 import type { Team } from '../lib/types'
 import { Fold } from './Fold'
-import { signed, TeamAvatar } from './ui'
+import { Dots, signed, solid, TeamAvatar } from './ui'
 
 /**
  * Who's won the trade market: one row per manager, sorted by result, with the result
@@ -76,7 +76,7 @@ export function TradeMarket({
     <Fold
       title="Who has gained the most from trades?"
       note="All of a manager's deals added up, good and bad luck included"
-      answer={board.length > 0 && <>1. {nameOf(board[0].rosterId)}{mine > 0 && <span className="text-brand"> · You're {mine + 1} of {board.length}</span>}</>}
+      answer={board.length > 0 && <Dots><span>1.{'\u00a0'}{nameOf(board[0].rosterId)}</span>{mine > 0 && <span className="text-brand">You're {solid(`${mine + 1} of ${board.length}`)}</span>}</Dots>}
     >
       <p className="text-[12px] leading-relaxed text-muted">
         <span className="hidden sm:inline">Bars to the right are points gained, to the left points lost, all on one scale. </span>
@@ -118,9 +118,7 @@ export function TradeMarket({
                   <TeamAvatar url={team?.avatarUrl ?? null} name={name} size={24} />
                   <span className="min-w-0">
                     <span className={`block break-words text-[13px] font-semibold ${b.rosterId === meRosterId ? 'text-brand' : ''}`}>{name}</span>
-                    <span className="block text-[10.5px] text-faint">
-                      {b.trades} {b.trades === 1 ? 'deal' : 'deals'} · ahead in {b.won}
-                    </span>
+                    <Dots className="text-[10.5px] text-faint">{`${b.trades}\u00a0${b.trades === 1 ? 'deal' : 'deals'} · ahead in\u00a0${b.won}`}</Dots>
                   </span>
                 </span>
                 <Bar value={b.nowNet} max={max} strong label="Result" title={`${name}: ${signed(b.nowNet, 1)} across ${b.trades} deals, as things stand`} />

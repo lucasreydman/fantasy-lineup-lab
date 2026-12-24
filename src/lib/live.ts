@@ -171,14 +171,14 @@ export function useLive(season: string | null, week: number, defenders = false):
   return live && live.season === season && live.week === week ? live : null
 }
 
-/** "Final", "Q3 8:12", "Half", "OT 4:30", or the kickoff ("Mon 8:15 PM") for a game still to come. */
+/** "Final", "Q3 8:12", "Half", "OT 4:30", or the kickoff ("Mon 8:15 PM") for a game still to come. Its spaces never break. */
 export function gameLabel(g: LiveGame): string {
   if (g.state === 'final') return 'Final'
   if (g.state === 'live') {
     if (g.halftime) return 'Half'
     if (!g.period) return 'Live'
-    return `${g.period > 4 ? 'OT' : `Q${g.period}`}${g.clock ? ` ${g.clock}` : ''}`
+    return `${g.period > 4 ? 'OT' : `Q${g.period}`}${g.clock ? `\u00a0${g.clock}` : ''}`
   }
   if (!g.kickoff) return ''
-  return new Date(g.kickoff).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+  return new Date(g.kickoff).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }).replace(/\s/g, '\u00a0')
 }

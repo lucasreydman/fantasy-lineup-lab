@@ -72,6 +72,14 @@ body {
 }
 
 @layer base {
+  /* A word too long for its line (a team name, a link) breaks rather than running off the screen. */
+  body {
+    overflow-wrap: break-word;
+  }
+  /* A grid with no columns set sizes to its longest word, and pushes the page sideways. */
+  .grid {
+    grid-auto-columns: minmax(0, 1fr);
+  }
   h1,
   h2,
   h3 {
@@ -176,6 +184,16 @@ select optgroup {
 .safe-top {
   padding-top: env(safe-area-inset-top);
 }
+/* The browser's own arrow sits hard against a round end. */
+.pill-select {
+  appearance: none;
+  padding-right: 2.25rem;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%);
+  background-position: right 1.25rem center, right 0.95rem center;
+  background-size: 0.31rem 0.31rem;
+  background-repeat: no-repeat;
+}
+
 /* iOS zooms the page into any field under 16px. */
 @media (pointer: coarse) {
   input,
@@ -298,6 +316,44 @@ body.dragging .drop-dock {
   body.dragging .drop-dock {
     animation: none;
   }
+}
+
+/* "RB PIT · CAR · Sun 1:00 p.m.": each part stays whole, and the dot between two is clipped where the line breaks. */
+.dots {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: -0.9em;
+  clip-path: inset(-4px -4px -4px 0.9em);
+}
+.dots > * {
+  position: relative;
+  min-width: 0;
+  padding-left: 0.9em;
+  overflow-wrap: anywhere;
+}
+.dots > *::before {
+  content: '·';
+  position: absolute;
+  left: 0.32em;
+  font-weight: 400;
+}
+/* The same from the right edge: the dots trail, and the last on each line is clipped. */
+.dots-end {
+  justify-content: flex-end;
+  margin-right: -0.9em;
+  margin-left: 0;
+  clip-path: inset(-4px 0.9em -4px -4px);
+}
+.dots-end > * {
+  padding-right: 0.9em;
+  padding-left: 0;
+}
+.dots-end > *::before {
+  right: 0.32em;
+  left: auto;
+}
+.dots > :empty {
+  display: none;
 }
 
 /* No one-word orphan lines: balanced headings, "pretty" body text. */

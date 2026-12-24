@@ -71,7 +71,7 @@ export function InstallButton({ onClick }: { onClick: () => void }) {
         <rect x="4" y="1.5" width="8" height="13" rx="2" />
         <path d="M8 5v5M6 8l2 2 2-2" />
       </svg>
-      <span className="hidden sm:inline">Get the app</span>
+      <span className="hidden sm:inline">Get the&nbsp;app</span>
       <span className="sm:hidden">App</span>
     </button>
   )
@@ -92,7 +92,7 @@ const Dots = () => <span className="font-bolder">⋮</span>
 
 const STEPS: Record<Platform, { label: string; steps: ReactNode[] }> = {
   ios: {
-    label: 'iPhone & iPad',
+    label: 'iPhone, iPad',
     steps: [
       <>Open this page in Safari (or Chrome) on your iPhone.</>,
       <>
@@ -152,7 +152,7 @@ export function InstallSheet({ onClose }: { onClose: () => void }) {
       >
         <div className="flex items-center gap-4 px-6 pt-6">
           <LogoMark size={56} />
-          <div>
+          <div className="min-w-0">
             <h2 id="install-title" className="text-[20px] font-bold">
               Install Lineup Lab
             </h2>
@@ -181,7 +181,7 @@ export function InstallSheet({ onClose }: { onClose: () => void }) {
               type="button"
               onClick={() => setTab(p)}
               aria-pressed={tab === p}
-              className={`flex-1 rounded-full px-2 py-1.5 text-[12px] font-semibold transition ${
+              className={`flex-auto rounded-full px-1.5 py-1.5 text-[12px] font-semibold whitespace-nowrap transition ${
                 tab === p ? 'bg-panel-3 text-ink' : 'text-muted hover:text-ink'
               }`}
             >

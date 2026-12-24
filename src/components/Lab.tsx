@@ -19,7 +19,7 @@ import { ProjectionToggle } from './ProjectionToggle'
 import { TradeAlerts } from './TradeAlerts'
 import { FA, IR, TeamPanel, type MoveKey } from './TeamPanel'
 import { TradeBar } from './TradeBar'
-import { Spinner, TeamAvatar } from './ui'
+import { Dots, Spinner, TeamAvatar } from './ui'
 
 export interface LabState {
   me: number
@@ -451,18 +451,18 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
           <TradeAlerts incoming={incoming} players={players} flagsFor={flagsFor} onOpen={setCard} />
 
           <div className="flex items-center justify-between pt-2">
-            <h3 className="text-[16px]">
-              Lineups after trade · Week {viewWeek}
+            <h3 className="min-w-0 text-[16px]">
+              <Dots>{`Lineups after trade · Week ${viewWeek}`}</Dots>
             </h3>
             {view.weeks.length > 1 && (
-              <div className="flex items-center gap-1">
+              <div className="flex shrink-0 items-center gap-1">
                 <WeekArrow dir={-1} disabled={weekIdx <= 0} onClick={() => setViewWeek(view.weeks[weekIdx - 1])} />
                 <WeekArrow dir={1} disabled={weekIdx >= view.weeks.length - 1} onClick={() => setViewWeek(view.weeks[weekIdx + 1])} />
               </div>
             )}
           </div>
 
-          <div className="grid items-start gap-4 lg:grid-cols-2">
+          <div className="grid items-start gap-4 xl:grid-cols-2">
             <TeamPanel {...panelFor(me, 'me')} label="You" team={me} otherTeamName={partner.name} ev={meEval} />
             <TeamPanel {...panelFor(partner, 'partner')} label="Trade partner" team={partner} otherTeamName={me.name} ev={partnerEval} />
           </div>
@@ -518,7 +518,7 @@ function TeamSelect({
         <div className="break-words text-[15px] font-semibold">{t.name}</div>
         {t.ownerName !== t.name && <div className="break-words text-[11.5px] text-faint">@{t.ownerName}</div>}
       </div>
-      <svg width="12" height="12" viewBox="0 0 12 12" className="text-muted" fill="currentColor">
+      <svg width="12" height="12" viewBox="0 0 12 12" className="shrink-0 text-muted" fill="currentColor">
         <path d="M2 4l4 4 4-4z" />
       </svg>
       <select

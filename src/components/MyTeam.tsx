@@ -1,5 +1,5 @@
 import { FieldBar } from './FieldBar'
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { lineupAt, SLOT_LABEL, starterSlots } from '../lib/lineup'
 import { describeStatus, playoffSeeds, seasonStatus, standingOrder, TONE_CLASS } from '../lib/bracket'
 import { playerFlags, unsaid } from '../lib/flags'
@@ -17,9 +17,9 @@ import { pointsSoFar, roundWeeksOf, useLiveWeek } from '../lib/useLiveWeek'
 import { useLeagueBoard } from '../lib/useProjections'
 import type { SharedPickups } from '../lib/trade'
 import { BoardSheet, opponentOf } from './BoardSheet'
-import { shortName } from './PlayerRow'
+import { nameWrap, shortName } from './PlayerRow'
 import { ProjectionToggle } from './ProjectionToggle'
-import { fmt1, gainOf, GradeChip, GradeStack, InjuryTag, kickLabel, PlayerAvatar, PosText, PracticeNote, signed, SlotBadge, Spinner, TeamAvatar, tierColor } from './ui'
+import { Dots, fmt1, gainOf, glue, GradeChip, InjuryTag, kickLabel, PlayerAvatar, PosText, plainError, PracticeNote, signed, SlotBadge, solid, Spinner, TeamAvatar, tierColor } from './ui'
 
 interface Props {
   league: League
@@ -239,7 +239,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
   if (error)
     return (
       <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
-        <p className="text-[13px] text-down">Couldn't load your team: {error}</p>
+        <p className="text-[13px] text-down">Couldn't load your team: {plainError(error)}</p>
         <button type="button" onClick={retry} className="mt-3 rounded-full bg-panel-3 px-4 py-2 text-[13px] font-semibold hover:bg-line">
           Try again
         </button>
@@ -288,28 +288,33 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
         key={id}
         type="button"
         onClick={() => setCard(id)}
-        className="grid w-full grid-cols-[auto_auto_minmax(0,1fr)_4.75rem_3rem] items-center gap-x-2.5 border-b border-line/60 px-3 py-2 text-left transition last:border-b-0 hover:bg-panel-2 sm:px-4 md:grid-cols-[auto_auto_minmax(0,1fr)_6.75rem_3rem_4rem_3rem]"
+        className="grid w-full grid-cols-[auto_auto_minmax(0,1fr)_3rem] items-center gap-x-2.5 border-b border-line/60 px-3 py-2 text-left transition last:border-b-0 hover:bg-panel-2 sm:px-4 md:grid-cols-[auto_auto_minmax(0,1fr)_6.75rem_3rem_4rem_3rem]"
       >
         <SlotBadge slot={slot} />
         <PlayerAvatar id={id} pos={pos} size={32} />
         <span className="min-w-0">
-          <span className="block break-words text-[13.5px] font-semibold">
-            {shortName(p, id)}
-            <InjuryTag player={p} />
+          <span className="flex flex-wrap items-center gap-x-1.5 text-[13.5px] font-semibold">
+            <span className="min-w-0">
+              {shortName(p, id)}
+              <InjuryTag player={p} />
+            </span>
+            {r && <span className="flex md:hidden"><GradeChip pos={r.pos} grade={r.grade} shade={r.shade} compact /></span>}
           </span>
-          <span className="block break-words text-[11px] text-muted">
-            <PosText pos={pos} /> {p?.team ?? 'FA'}
-            {opp && <span className="text-faint"> · {opp === 'BYE' ? 'bye' : opp}</span>}
-            {when && <span className={lv?.state === 'live' ? 'font-semibold text-up' : 'text-faint'}> · {when}</span>}
-            {odds !== null && <span className="font-semibold text-warn"> · {pctOf(odds)} to play</span>}
+          <Dots className="text-[11px] text-muted">
+            <span>
+              <PosText pos={pos} />
+              {r && <span className="tabular md:hidden">{r.posRank}</span>} {p?.team ?? 'FA'}
+            </span>
+            {opp && <span className="text-faint">{opp === 'BYE' ? 'bye' : opp}</span>}
+            {when && <span className={lv?.state === 'live' ? 'font-semibold text-up' : 'text-faint'}>{when}</span>}
+            {odds !== null && <span className="font-semibold text-warn">{pctOf(odds)} to play</span>}
             {w === currentWeek && actual === undefined && (!lv || lv.state === 'pre') && <PracticeNote player={p} />}
             {flags.map((f) => (
-              <span key={f.label} className={`font-semibold ${f.level === 'danger' ? 'text-down' : 'text-warn'}`}> · {f.label}</span>
+              <span key={f.label} className={`font-semibold ${f.level === 'danger' ? 'text-down' : 'text-warn'}`}>{f.label}</span>
             ))}
-          </span>
+          </Dots>
         </span>
-        <span className="md:hidden">{r && <GradeStack pos={r.pos} grade={r.grade} shade={r.shade} posRank={r.posRank} />}</span>
-        <span className="hidden md:block">{r && <GradeChip pos={r.pos} grade={r.grade} shade={r.shade} />}</span>
+        <span className="hidden md:flex">{r && <GradeChip pos={r.pos} grade={r.grade} shade={r.shade} />}</span>
         <span className="tabular hidden text-[12.5px] font-semibold md:block" title="Rank at his position, rest of season">
           {r && (
             <>
@@ -394,25 +399,27 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
       >
         <PlayerAvatar id={pick.id} pos={p?.pos ?? '?'} size={32} />
         <span className="min-w-0 flex-1 space-y-0.5">
-          <span className="flex items-center gap-1.5">
-            <span className="text-[13.5px] font-semibold">{shortName(p, pick.id)}</span>
+          <span className="flex flex-wrap items-center gap-x-1.5">
+            <span className="min-w-0 text-[13.5px] font-semibold">{shortName(p, pick.id)}</span>
             <InjuryTag player={p} />
             {r && <GradeChip pos={r.pos} grade={r.grade} compact />}
           </span>
-          <span className="block text-[11px] text-muted">
-            <PosText pos={p?.pos ?? '?'} /> {p?.team ?? 'FA'}
-            {r && ` · ${r.pos}${r.posRank} rest of season`}
-          </span>
+          <Dots className="text-[11px] text-muted">
+            <span>
+              <PosText pos={p?.pos ?? '?'} /> {p?.team ?? 'FA'}
+            </span>
+            {r && `${r.pos}${r.posRank} rest of season`}
+          </Dots>
           {pick.weeks.length > 0 ? (
             pick.weeks.slice(0, 3).map((x) => (
               <span key={x.week} className="tabular block text-[11.5px] text-ink/90">
                 <span className="text-muted">W{x.week}</span>{' '}
                 {x.over ? (
                   <>
-                    {x.overProj > x.proj + 0.05 ? 'fills in for' : 'starts over'} <Who id={x.over} players={players} /> · {fmt1(x.proj)} vs {fmt1(x.overProj)}
+                    {x.overProj > x.proj + 0.05 ? 'fills in for' : 'starts over'} <Who id={x.over} players={players} />, {solid(`${fmt1(x.proj)} vs ${fmt1(x.overProj)}`)}
                   </>
                 ) : (
-                  <>starts in an empty slot · {fmt1(x.proj)} proj</>
+                  <>starts in an empty slot, {solid(`${fmt1(x.proj)} proj`)}</>
                 )}
               </span>
             ))
@@ -444,8 +451,8 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
           {pick.drops.map((id, i) => (
             <span key={id} className="block text-[11.5px] text-muted">
               Drop <Who id={id} players={players} tone="text-down" />
-              {` (${players.get(id)?.pos ?? '?'} · ${fmt1(pick.dropProj[i])} proj ${mine.liveWeeks.length > 1 ? 'left' : `W${mine.liveWeeks[0]}`})`}
-              {id === pick.swap && `, you're full at ${players.get(id)?.pos ?? 'his position'}`}
+              {` (${players.get(id)?.pos ?? '?'}, ${fmt1(pick.dropProj[i])}\u00a0proj ${mine.liveWeeks.length > 1 ? 'left' : `W${mine.liveWeeks[0]}`})`}
+              {id === pick.swap && `, you're full at\u00a0${players.get(id)?.pos ?? 'his position'}`}
               {forGood(id)}
               <CutRisk drop={id} week={mine.liveWeeks[0]} risk={cutRisk} players={players} late={cutBlind(id, pick.by)} />
             </span>
@@ -493,7 +500,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
   const shiftsOf = (list: Swap['shifts']) =>
     list.map((m) => (
       <span key={m.id}>
-        , <Who id={m.id} players={players} onOpen={setCard} /> to {SLOT_LABEL[m.slot] ?? m.slot}
+        , <Who id={m.id} players={players} onOpen={setCard} /> to{'\u00a0'}{SLOT_LABEL[m.slot] ?? m.slot}
       </span>
     ))
 
@@ -614,24 +621,22 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
         <label className="relative flex min-w-0 cursor-pointer items-center gap-3 rounded-2xl bg-panel px-4 py-3 max-sm:w-full ring-1 ring-transparent transition hover:ring-faint">
           <TeamAvatar url={team.avatarUrl} name={team.name} size={44} />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <h2 className="break-words text-[18px] font-bold">{team.name}</h2>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <h2 className="min-w-0 break-words text-[18px] font-bold">{team.name}</h2>
               {isMe && <span className="shrink-0 rounded bg-brand/20 px-1.5 text-[10px] font-bold text-brand">YOU</span>}
               {statusText && (
                 <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${TONE_CLASS[statusText.tone]}`}>{statusText.pill}</span>
               )}
             </div>
-            <div className="break-words text-[12px] text-muted">
-              {playedThisSeason ? (
-                <>
-                  {team.record.wins}-{team.record.losses}
-                  {team.record.ties ? `-${team.record.ties}` : ''} · {mine.seed ? `${ordinal(mine.seed)} seed` : `${ordinal(mine.standing)} of ${n}`} ·{' '}
-                  {fmt1(team.record.pf)} points for
-                </>
-              ) : (
-                <>@{team.ownerName}</>
-              )}
-            </div>
+            {playedThisSeason ? (
+              <Dots className="text-[12px] text-muted">
+                {`${team.record.wins}-${team.record.losses}${team.record.ties ? `-${team.record.ties}` : ''}`}
+                {mine.seed ? `${ordinal(mine.seed)} seed` : `${ordinal(mine.standing)} of ${n}`}
+                {`${fmt1(team.record.pf)} points for`}
+              </Dots>
+            ) : (
+              <div className="break-words text-[12px] text-muted">@{team.ownerName}</div>
+            )}
           </div>
           <svg width="12" height="12" viewBox="0 0 12 12" className="ml-1 shrink-0 text-muted" fill="currentColor">
             <path d="M2 4l4 4 4-4z" />
@@ -654,10 +659,10 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
 
       {(todo.moves.length > 0 || todo.add || waiting.length > 0 || todo.forWeek || (!noGame && !weekDone)) && (
         <Card
-          title={todo.moves.length || todo.add || waiting.length ? 'Do this, in order' : todo.forWeek ? 'Next week' : 'This week'}
+          title={todo.moves.length || todo.add || waiting.length ? 'Do this, in\u00a0order' : todo.forWeek ? 'Next week' : 'This week'}
           aside={
             todo.gain > 0.005 && (
-              <span className={`tabular text-[13px] font-bold ${tooClose(todo) ? 'text-muted' : 'text-up'}`}>{gainOf(todo.gain)} pts from lineup swaps</span>
+              <span className={`tabular text-[13px] font-bold ${tooClose(todo) ? 'text-muted' : 'text-up'}`}>{solid(`${gainOf(todo.gain)} pts`)} from lineup swaps</span>
             )
           }
         >
@@ -687,7 +692,8 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
                   {x.verb} <Who id={x.id} players={players} onOpen={setCard} />
                 </span>
               ))}
-              .{mine.pickups.length > 0 && ' Any pickup waits for that too.'}
+              {!shortName(players.get(waiting[waiting.length - 1].id), '').endsWith('.') && '.'}
+              {mine.pickups.length > 0 && ' Any pickup waits for that too.'}
             </p>
           )}
           {noteUp && <p className="px-4 py-2 text-[11.5px] text-warn">{mine.note}</p>}
@@ -718,7 +724,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
         <Tile
           label="Rest of season"
           value={fmt1(mine.rosAvg)}
-          unit="/ wk"
+          unit="a week"
           note={`${ordinal(mine.rosRank)} of ${n} · ${weeksLabel}`}
           tone={rankTone(mine.rosRank)}
         />
@@ -774,13 +780,15 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
           <Card
             title={
               <>
-                {viewWeek < currentWeek ? 'Lineup' : viewWeek > currentWeek || !weekDone ? 'Best lineup' : 'Lineup'} · <WeekNav week={viewWeek} now={openWeek} first={firstWeek} last={lastWeek} onWeek={setViewWeek} />
+                {viewWeek < currentWeek ? 'Lineup' : viewWeek > currentWeek || !weekDone ? 'Best lineup' : 'Lineup'} <WeekNav week={viewWeek} now={openWeek} first={firstWeek} last={lastWeek} onWeek={setViewWeek} />
               </>
             }
             aside={
               !other ? (
                 <span className="tabular text-[15px] font-bold">
-                  {mine.now.started && !weekDone && <span className="mr-2 text-[11.5px] font-medium text-muted">{fmt1(mine.now.scored)} so far ·</span>}
+                  {mine.now.started && !weekDone && <span className="mr-2 text-[11.5px] font-medium text-muted">{fmt1(mine.now.scored)} so far, on pace for</span>}
+                  {/* On the smallest phones this drops to a line of its own. */}
+                  {!mine.now.started && <span className="mr-2 text-[11.5px] font-medium text-muted min-[350px]:hidden">projected</span>}
                   {fmt1(shownTotal)}
                 </span>
               ) : other.kind === 'future' ? (
@@ -875,8 +883,8 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
                         {fmt1(other.opp.ours)} – {fmt1(other.opp.theirs)}
                         {other.opp.twoWeeks && ' over two weeks'}
                       </span>
-                      <span className="flex items-center gap-1.5 text-muted">
-                        vs <TeamAvatar url={other.opp.team.avatarUrl} name={other.opp.team.name} size={18} /> <span className="font-semibold text-ink">{other.opp.team.name}</span>
+                      <span className="flex min-w-0 items-center gap-1.5 text-muted">
+                        vs <TeamAvatar url={other.opp.team.avatarUrl} name={other.opp.team.name} size={18} /> <span className="min-w-0 break-words font-semibold text-ink">{other.opp.team.name}</span>
                       </span>
                     </>
                   ) : (
@@ -902,11 +910,14 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
           </Card>
 
           <Card
-            title={`Bench · Week ${viewWeek}`}
+            title={`Bench, Week\u00a0${viewWeek}`}
             aside={
-              <span className="text-[11.5px] text-muted">
-                grade · position rank · value rest of season · {viewWeek < currentWeek ? 'scored' : viewWeek > currentWeek ? 'projected' : `Week ${currentWeek}`}
-              </span>
+              <Dots className="text-[11.5px] text-muted">
+                grade
+                <span>position rank</span>
+                <span className="max-md:hidden">value rest of season</span>
+                <span>{viewWeek < currentWeek ? 'scored' : viewWeek > currentWeek ? 'projected' : solid(`Week ${currentWeek}`)}</span>
+              </Dots>
             }
           >
             {!other ? (
@@ -965,7 +976,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
             {mine.liveWeeks.length > 0 && mine.ir.slots > 0 && (mine.ir.comingBack.length > 0 || mine.ir.staying.length > 0 || (mine.ir.open > 0 && mine.ir.stashable.length > 0)) && (
               <div className="border-b border-line/60 py-1.5">
                 <div className="px-4 pt-1 pb-1.5 text-[12px] font-semibold text-faint">
-                  IR slots · {mine.ir.slots - mine.ir.open} of {mine.ir.slots} used · this league takes {mine.ir.tags.join(', ')}
+                  <Dots>{`${mine.ir.slots - mine.ir.open} of ${mine.ir.slots} IR slots used · this league takes ${mine.ir.tags.join(', ')}`}</Dots>
                 </div>
                 {mine.ir.comingBack.map((r) => (
                   <IrRow key={r.id} id={r.id} players={players} onOpen={setCard}>
@@ -1045,17 +1056,17 @@ function Tile({ label, value, unit, note, tone, onClick, wide, win }: { label: s
       {...(onClick ? { type: 'button' as const, onClick } : {})}
       className={`min-w-0 rounded-2xl bg-panel px-4 py-3 text-left ring-1 ring-transparent ${wide ? 'col-span-2 lg:col-span-1' : ''} ${onClick ? 'transition hover:ring-brand' : ''}`}
     >
-      <div className="break-words text-[12px] font-semibold text-muted">{label}</div>
-      <div className="mt-1 flex items-baseline gap-1.5">
+      <Dots className="text-[12px] font-semibold text-muted">{label}</Dots>
+      <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
         <span className={`tabular display text-[32px] leading-none ${tone}`}>{value}</span>
-        {unit && <span className="break-words text-[11.5px] text-muted">{unit}</span>}
+        {unit && <span className="min-w-0 text-[11.5px] text-muted">{glue(unit)}</span>}
       </div>
       {win !== undefined && (
         <div className="mt-3 mb-2.5">
           <FieldBar win={win} slim />
         </div>
       )}
-      <div className="mt-1.5 text-[11.5px] leading-snug text-muted">{note}</div>
+      <Dots className="mt-1.5 text-[11.5px] leading-snug text-muted">{note}</Dots>
     </Box>
   )
 }
@@ -1116,12 +1127,24 @@ const pctOf = (x: number) => `${Math.max(1, Math.min(99, Math.round(x * 100)))}%
 /** A player named in a sentence: small headshot, then the name. */
 export function Who({ id, players, tone = 'text-ink', onOpen }: { id: string; players: Map<string, Player>; tone?: string; onOpen?: (id: string) => void }) {
   const p = players.get(id)
-  const Box = onOpen ? 'button' : 'span'
+  // Plain inline text, not a button element or a flex box: a comma after one of those can start the next line.
+  const tap = onOpen && {
+    role: 'button',
+    tabIndex: 0,
+    onClick: () => onOpen(id),
+    onKeyDown: (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return
+      e.preventDefault()
+      onOpen(id)
+    },
+  }
   return (
-    <Box {...(onOpen ? { type: 'button' as const, onClick: () => onOpen(id) } : {})} className="inline-flex items-center gap-1 text-left align-middle">
-      <PlayerAvatar id={id} pos={p?.pos ?? '?'} size={onOpen ? 20 : 18} />
+    <span {...tap} className={`${nameWrap(shortName(p, id))} ${onOpen ? 'relative cursor-pointer after:absolute after:-inset-x-1 after:-inset-y-1.5 after:content-[""]' : ''}`}>
+      <span className="mr-1 inline-block align-middle">
+        <PlayerAvatar id={id} pos={p?.pos ?? '?'} size={onOpen ? 20 : 18} />
+      </span>
       <span className={`font-semibold ${tone}`}>{shortName(p, id)}</span>
-    </Box>
+    </span>
   )
 }
 
@@ -1137,12 +1160,15 @@ export function LostForGood({ game, children = 'him' }: { game: string; children
 /** One move in the list at the top: its slot, what to do, what it adds and when it has to be done by. */
 function Step({ badge, gain, note, children }: { badge: string; gain?: ReactNode; note?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex items-center gap-2.5 border-b border-line/60 px-3 py-1.5 last:border-b-0 sm:px-4">
+    <div className="flex items-start gap-2.5 border-b border-line/60 px-3 py-2 last:border-b-0 sm:items-center sm:px-4 sm:py-1.5">
       <SlotBadge slot={badge} />
-      <div className="min-w-0 flex-1 text-[13px] leading-6">{children}</div>
-      <div className="flex w-24 shrink-0 flex-col text-right text-[11px] leading-tight sm:w-auto sm:flex-row-reverse sm:items-baseline sm:gap-3">
-        {gain}
-        {note}
+      {/* On a phone the points and the deadline go under the move, so the move has the width. */}
+      <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-3">
+        <div className="min-w-0 flex-1 text-[13px] leading-6">{children}</div>
+        <div className="flex flex-wrap items-baseline gap-x-3 text-[11.5px] sm:max-w-[45%] sm:shrink-0 sm:flex-row-reverse sm:text-right sm:text-[11px] sm:leading-tight">
+          {gain}
+          {note}
+        </div>
       </div>
     </div>
   )
@@ -1158,10 +1184,12 @@ function IrRow({ id, players, onOpen, children }: { id: string; players: Map<str
         <span className="flex flex-wrap items-center gap-x-1.5 text-[13px] font-semibold">
           {shortName(p, id)}
           <InjuryTag player={p} />
-          <span className="text-[11px] font-normal text-muted">
-            <PosText pos={p?.pos ?? '?'} /> {p?.team ?? 'FA'}
-            {p?.bodyPart && <> · {p.bodyPart}</>}
-          </span>
+          <Dots className="text-[11px] font-normal text-muted">
+            <span>
+              <PosText pos={p?.pos ?? '?'} /> {p?.team ?? 'FA'}
+            </span>
+            {p?.bodyPart}
+          </Dots>
         </span>
         <span className="block text-[11.5px] leading-relaxed text-muted">{children}</span>
       </span>
@@ -1181,7 +1209,7 @@ export function WeekNav({ week, now, first, last, onWeek }: { week: number; now:
         type="button"
         onClick={() => onWeek(now)}
         title={week === now ? undefined : `Back to Week ${now}`}
-        className={`tabular ${week === now ? 'text-muted' : 'text-brand'}`}
+        className={`tabular py-0.5 whitespace-nowrap ${week === now ? 'text-muted' : 'text-brand'}`}
       >
         Week {week}
       </button>
@@ -1195,8 +1223,8 @@ export function WeekNav({ week, now, first, last, onWeek }: { week: number; now:
 export function Card({ title, aside, children }: { title: ReactNode; aside?: ReactNode; children: ReactNode }) {
   return (
     <section className="overflow-hidden rounded-2xl bg-panel">
-      <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
-        <h3 className="text-[16px]">{title}</h3>
+      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line px-4 py-2.5">
+        <h3 className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-[16px]">{title}</h3>
         {aside}
       </header>
       {children}
@@ -1208,8 +1236,8 @@ export const Empty = ({ children }: { children: ReactNode }) => <p className="px
 
 function LinkButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" onClick={onClick} className="text-[11.5px] font-semibold text-brand hover:underline">
-      {children} →
+    <button type="button" onClick={onClick} className="-my-1.5 py-1.5 text-[11.5px] font-semibold text-brand hover:underline">
+      {children}{'\u00a0'}→
     </button>
   )
 }

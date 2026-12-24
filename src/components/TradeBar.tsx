@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Flag } from '../lib/flags'
 import type { Player } from '../lib/types'
+import { shortName } from './PlayerRow'
 import { fmt1, InjuryTag, PlayerAvatar, PosText } from './ui'
 
 interface SideProps {
@@ -54,10 +55,10 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
   }, [pool, selected, players, q, points])
 
   return (
-    <div className="min-w-0 flex-1">
-      <div className="mb-2 flex items-baseline gap-2">
+    <div className="relative min-w-0 flex-1">
+      <div className={`mb-2 flex flex-wrap items-baseline gap-x-2 ${title === 'You send' ? 'max-md:min-h-6 max-md:pr-24' : ''}`}>
         <span className="text-[12px] font-semibold text-muted">{title}</span>
-        <span className="break-words text-[11px] text-faint">{subtitle}</span>
+        <span className="min-w-0 break-words text-[11px] text-faint">{subtitle}</span>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {selected.map((id) => {
@@ -77,21 +78,21 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
                     <span className={`absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-panel-3 ${DOT[worst.level]}`} />
                   )}
                 </span>
-                <span className="font-medium">{p ? `${p.first.slice(0, 1)}. ${p.last}` : id}</span>
+                <span className="font-medium">{shortName(p, id)}</span>
                 <PosText pos={p?.pos ?? ''} />
               </button>
               <button
                 type="button"
                 onClick={() => onRemove(id)}
                 aria-label="Remove"
-                className="flex h-6 w-6 items-center justify-center rounded-full text-muted hover:bg-line hover:text-ink"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted hover:bg-line hover:text-ink"
               >
                 ×
               </button>
             </span>
           )
         })}
-        <div ref={ref} className="relative">
+        <div ref={ref}>
           <button
             type="button"
             onClick={() => setOpen((o) => !o)}
@@ -100,7 +101,7 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
             <span className="text-base leading-none">+</span> Add player
           </button>
           {open && (
-            <div className="pop-in absolute top-10 left-0 z-10 w-72 overflow-hidden rounded-xl bg-panel-2 shadow-2xl ring-1 ring-line">
+            <div className="pop-in absolute top-full right-0 left-0 z-10 mt-2 max-w-80 overflow-hidden rounded-xl bg-panel-2 shadow-2xl ring-1 ring-line">
               <div className="flex items-center border-b border-line">
                 <input
                   autoFocus
@@ -127,7 +128,7 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
                     className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] hover:bg-panel-3"
                   >
                     <PlayerAvatar id={id} pos={p?.pos ?? ''} size={26} />
-                    <span className="flex-1 break-words">{p ? `${p.first} ${p.last}` : id}</span>
+                    <span className="min-w-0 flex-1 break-words">{p ? `${p.first} ${p.last}` : id}</span>
                     <span className="text-[11px]">
                       <PosText pos={p?.pos ?? ''} /> <span className="text-muted">{p?.team ?? 'FA'}</span>
                       <InjuryTag player={p} />
@@ -169,7 +170,7 @@ export function TradeBar(props: Props) {
   return (
     <div className="relative rounded-2xl bg-panel p-4 ring-1 ring-transparent">
       <ResetButton disabled={!props.dirty} onClick={props.onReset} />
-      <div className="flex flex-col gap-4 pr-24 md:flex-row md:items-start md:pr-28">
+      <div className="flex flex-col gap-4 md:flex-row md:items-start md:pr-28">
         <TradeSide
           title="You send"
           subtitle={`to ${props.partnerName}`}

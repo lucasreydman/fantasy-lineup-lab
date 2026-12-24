@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Children, isValidElement, useState, type ReactNode } from 'react'
 import { tagOf } from '../lib/flags'
 import type { Player } from '../lib/types'
 import { SLOT_ELIGIBILITY, SLOT_LABEL } from '../lib/lineup'
@@ -44,7 +44,38 @@ export const signed = (n: number, digits = 2) =>
   `${n > 0.004 ? '+' : n < -0.004 ? '−' : '±'}${(Math.round(Math.abs(n) * 100) / 100).toFixed(digits)}`
 /** Points a move adds; a sliver still shows as one. */
 export const gainOf = (x: number) => (x > 0 && x < 0.05 ? '+<0.1' : signed(x, 1))
-export const kickLabel = (ms: number) => new Date(ms).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+/** A failed load in plain words: the browser's own ("Failed to fetch", "signal timed out") mean nothing to anyone. */
+export const plainError = (message: string) =>
+  /fetch|network|load failed|timed? ?out|abort/i.test(message)
+    ? 'no answer from Sleeper. Check your connection.'
+    : /failed \(\d+\)/.test(message)
+      ? 'Sleeper is having trouble right now.'
+      : message
+/** Spaces that never break: a time, or a number and its unit, stays on one line. */
+export const solid = (s: string) => s.replace(/\s/g, '\u00a0')
+export const kickLabel = (ms: number) => solid(new Date(ms).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }))
+/** Holds numbers to their units, "Week" to its number and an arrow to the word before it. */
+export const glue = (s: string) =>
+  s
+    .replace(/([\d%]) (?=(?:pts?|proj|points?|seed|left|games?|weeks?|wk|g|in|of|to|vs|a\.m|p\.m|AM|PM)\b)/gi, '$1\u00a0')
+    .replace(/\b(Weeks?|Wk|vs|of|to|by|@) (?=[\d@])/g, '$1\u00a0')
+    .replace(/ (?=[→▲▼])/g, '\u00a0')
+
+/**
+ * Parts of a detail line with dots between them, which disappear where the line wraps. Each child is a part;
+ * a string is split at its own " · ". One hidden at some widths (`md:hidden`) takes its dot with it. `end` lines it up on the right.
+ */
+export function Dots({ children, className = '', end }: { children: ReactNode; className?: string; end?: boolean }) {
+  const parts = Children.toArray(children).flatMap((c) => (typeof c === 'string' ? c.split(/\s*·\s*/).filter((s) => s.trim()).map((s) => glue(s.trim())) : [c]))
+  return (
+    <span className={`dots ${end ? 'dots-end' : ''} ${className}`}>
+      {parts.map((c, i) => (
+        // An element is a part itself, so one that renders nothing leaves no dot behind.
+        <span key={i} className={isValidElement<{ className?: string }>(c) ? c.props.className?.match(/\S*:hidden\b/)?.[0] : undefined}>{c}</span>
+      ))}
+    </span>
+  )
+}
 
 const BENCHISH = new Set(['BN', 'IR', 'TAXI', 'DROP', 'OUT', 'FA'])
 
@@ -88,6 +119,12 @@ export function PlayerAvatar({ id, pos, size = 36 }: { id: string; pos: string; 
       className="relative block shrink-0 overflow-hidden rounded-full bg-panel-3"
       style={{ width: size, height: size, boxShadow: `inset 0 0 0 1.5px color-mix(in srgb, ${posColor(pos)} 55%, transparent)` }}
     >
+      {/* No photo to show. */}
+      {failed && (
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden className="h-full w-full text-faint/60">
+          <path d="M12 12.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 24c.4-5.6 3.6-9 8-9s7.6 3.4 8 9z" />
+        </svg>
+      )}
       {!failed && (
         <img
           src={playerThumb(id, pos)}
@@ -103,6 +140,13 @@ export function PlayerAvatar({ id, pos, size = 36 }: { id: string; pos: string; 
   )
 }
 
+/** A name's first letter, or its whole first emoji. */
+export function initialOf(name: string) {
+  const s = name.trim()
+  const first = typeof Intl.Segmenter === 'function' ? [...new Intl.Segmenter().segment(s)][0]?.segment : [...s][0]
+  return first?.toUpperCase() ?? '?'
+}
+
 export function TeamAvatar({ url, name, size = 40 }: { url: string | null; name: string; size?: number }) {
   const [failed, setFailed] = useState(false)
   return url && !failed ? (
@@ -115,10 +159,10 @@ export function TeamAvatar({ url, name, size = 40 }: { url: string | null; name:
     />
   ) : (
     <div
-      className="flex shrink-0 items-center justify-center rounded-full bg-panel-3 text-sm font-semibold text-muted"
-      style={{ width: size, height: size }}
+      className="flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-panel-3 leading-none font-semibold text-muted"
+      style={{ width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.42)) }}
     >
-      {name.slice(0, 1).toUpperCase()}
+      {initialOf(name)}
     </div>
   )
 }
@@ -150,9 +194,8 @@ export function PracticeNote({ player }: { player: Player | undefined }) {
   const tone = w.plays >= 0.85 ? 'text-up' : w.plays > 0.5 ? 'text-warn' : 'text-down'
   return (
     <span className={`font-semibold ${tone}`}>
-      {' '}
-      · {said && `${said}, `}
-      {Math.round(w.plays * 100)}% to play
+      {said && `${said}, `}
+      {solid(`${Math.round(w.plays * 100)}% to play`)}
     </span>
   )
 }
@@ -189,20 +232,6 @@ export function GradeChip({ pos, grade, shade, compact }: { pos: string; grade: 
       <span>
         {pos}
         {grade}
-      </span>
-    </span>
-  )
-}
-
-/** Phone-width stand-in for the Grade and Position-rank columns: the chip, with "RB7 · high-end" under it. */
-export function GradeStack({ pos, grade, shade, posRank }: { pos: string; grade: number; shade: string; posRank: number }) {
-  return (
-    // Chip and rank centred on each other, so the chip doesn't drift with the width of the text under it.
-    <span className="flex w-[84px] flex-col items-center gap-0.5 text-center">
-      <GradeChip pos={pos} grade={grade} shade={shade} compact />
-      <span className="tabular text-[10px] whitespace-nowrap text-muted">
-        {pos}
-        {posRank} · {shade.toLowerCase()}
       </span>
     </span>
   )

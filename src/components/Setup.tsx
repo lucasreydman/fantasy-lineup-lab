@@ -10,7 +10,7 @@ import { plainError, readEntry } from '../lib/links'
 import type { ProjectionMode } from '../lib/scoring'
 import { beforeSeason, seasonOver, weekFor } from '../lib/season'
 import type { League, LeagueUser, NflState, Player, Roster } from '../lib/types'
-import { fmt1, gainOf, kickLabel, Spinner, TeamAvatar } from './ui'
+import { Dots, fmt1, gainOf, glue, kickLabel, solid, Spinner, TeamAvatar } from './ui'
 
 interface Props {
   /** Where the NFL is, to tell which season to list and where each league's playoffs are. */
@@ -323,10 +323,11 @@ export function Setup({ state, mode, onPick, onInstall, onRecheck }: Props) {
               <TeamAvatar url={leagueAvatar(l.avatar)} name={l.name} />
               <div className="min-w-0 flex-1">
                 <div className="break-words text-[15px] font-semibold">{l.name}</div>
-                <div className="break-words text-[12px] text-muted">
-                  {l.total_rosters} teams · {scoringLabel(l.scoring_settings)}
-                  {l.roster_positions.includes('SUPER_FLEX') && ' · Superflex'}
-                </div>
+                <Dots className="text-[12px] text-muted">
+                  {`${l.total_rosters}\u00a0teams`}
+                  {scoringLabel(l.scoring_settings)}
+                  {l.roster_positions.includes('SUPER_FLEX') && 'Superflex'}
+                </Dots>
                 {!hasStarted(l, state) && <div className="mt-1 text-[11.5px] text-muted">{STARTED.has(l.status ?? '') ? "Season hasn't started" : 'Not drafted yet'}</div>}
                 <StatusLine s={statuses[l.league_id]} />
                 {toCheck(l) && <WeekLines line={lines[l.league_id]} last={last[l.league_id]} week={week} players={players} />}
@@ -369,17 +370,17 @@ function StatusLine({ s }: { s: MyLeagueStatus | 'failed' | null | undefined }) 
   const record = s.record && `${s.record.wins}-${s.record.losses}${s.record.ties ? `-${s.record.ties}` : ''}`
   const regular = s.status.kind === 'regular' && !!record
   return (
-    <div className="mt-1 flex min-w-0 items-center gap-1.5 text-[11.5px]">
+    <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px]">
       {!regular && <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-bold ${TONE_CLASS[s.text.tone]}`}>{s.text.pill}</span>}
-      <span className="min-w-0 break-words text-muted">
-        <span className="tabular">{record}</span>
-        {regular ? ` · ${ordinal(s.rank)} of ${s.teams}` : s.text.detail ? `${record ? ' · ' : ''}${s.text.detail}` : ''}
-      </span>
+      <Dots className="tabular text-muted">
+        {record}
+        {regular ? `${ordinal(s.rank)} of ${s.teams}` : s.text.detail}
+      </Dots>
     </div>
   )
 }
 
-const clock = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+const clock = (at: number) => solid(new Date(at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))
 
 /** What to do in the league, then how this week's game stands; the game goes first when there's nothing to do. */
 function WeekLines({ line, last, week, players }: { line: LeagueLine | 'failed' | 'no projections' | undefined; last: LeagueCheck | undefined; week: number; players: Map<string, Player> }) {
@@ -402,17 +403,13 @@ function ScoreLine({ s, old }: { s: LeagueScore; old: boolean }) {
   const turns = (s.now[0] - s.now[1]) * (s.win - 0.5) < 0
   const chance = <span className={`font-semibold ${tone}`}>{s.over ? result : `${winLabel(s.win)} to win`}</span>
   return (
-    <div className="tabular mt-1.5 text-[12px] leading-snug text-muted">
-      {s.over ? (
-        <>{chance} {to(s.now)}</>
-      ) : s.now[0] || s.now[1] ? (
-        <><span className="font-semibold text-ink">{to(s.now)}</span> · {chance}{turns && <> · {to(s.final)} projected</>}</>
-      ) : (
-        <>{chance} · {to(s.final)} projected</>
-      )}
-      {s.twoWeeks && ' over two weeks'}
-      {old && <span className="text-warn"> · as of {clock(s.at)}</span>}
-    </div>
+    <Dots className="tabular mt-1.5 text-[12px] leading-snug text-muted">
+      {s.over ? <span>{chance} {glue(to(s.now))}</span> : (s.now[0] || s.now[1]) ? <span className="font-semibold text-ink">{glue(to(s.now))}</span> : null}
+      {!s.over && chance}
+      {!s.over && (turns || !(s.now[0] || s.now[1])) && `${to(s.final)} projected`}
+      {s.twoWeeks && 'over two weeks'}
+      {old && <span className="text-warn">as of {clock(s.at)}</span>}
+    </Dots>
   )
 }
 
@@ -421,16 +418,12 @@ function ChopLine({ s, old }: { s: LeagueChop; old: boolean }) {
   const word = chopLabel(s.chance, s.over, s.of)
   const chance = <span className={`font-semibold ${chopTone(s.chance, s.of)}`}>{s.over ? word : `${word} chance of the lowest score`}</span>
   return (
-    <div className="tabular mt-1.5 text-[12px] leading-snug text-muted">
-      {s.over ? (
-        <>{chance} {s.chance ? 'for the lowest score' : 'this week'} · {fmt1(s.now)}</>
-      ) : s.now ? (
-        <><span className="font-semibold text-ink">{fmt1(s.now)}</span> · {chance}</>
-      ) : (
-        <>{chance} · {fmt1(s.final)} projected</>
-      )}
-      {old && <span className="text-warn"> · as of {clock(s.at)}</span>}
-    </div>
+    <Dots className="tabular mt-1.5 text-[12px] leading-snug text-muted">
+      {!s.over && !!s.now && <span className="font-semibold text-ink">{fmt1(s.now)}</span>}
+      {s.over ? <span>{chance} {s.chance ? 'for the lowest score' : 'this week'}</span> : chance}
+      {s.over ? fmt1(s.now) : !s.now && `${fmt1(s.final)} projected`}
+      {old && <span className="text-warn">as of {clock(s.at)}</span>}
+    </Dots>
   )
 }
 
@@ -445,7 +438,7 @@ function TodoLine({ line, players }: { line: LeagueLine | 'failed' | 'no project
     line.count > 1 && `${line.count} moves`,
     line.gain > 0.005 && (
       <span key="gain" className={`tabular font-semibold ${line.tossUp ? '' : 'text-up'}`}>
-        {gainOf(line.gain)} {line.expected ? 'exp. pts' : 'pts'}
+        {solid(`${gainOf(line.gain)} ${line.expected ? 'exp. pts' : 'pts'}`)}
       </span>
     ),
     line.forWeek && `for Week ${line.forWeek}`,
@@ -459,14 +452,7 @@ function TodoLine({ line, players }: { line: LeagueLine | 'failed' | 'no project
           {typeof x === 'string' ? x : <Who id={x.id} players={players} />}
         </Fragment>
       ))}
-      <div className="text-[11.5px] leading-snug text-muted">
-        {notes.map((n, i) => (
-          <Fragment key={i}>
-            {i > 0 && ' · '}
-            {n}
-          </Fragment>
-        ))}
-      </div>
+      <Dots className="text-[11.5px] leading-snug text-muted">{notes}</Dots>
     </div>
   )
 }

@@ -36,7 +36,7 @@ export function BoardSheet({
       player={players.get(id)}
       flags={flags}
       week={currentWeek}
-      opponent={opp === 'BYE' ? '· Bye' : opp ? `· ${opp}` : ''}
+      opponent={opp === 'BYE' ? 'Bye' : opp}
       points={board.scorer.points(id, currentWeek)}
       blend={board.scorer.detail(id, currentWeek)}
       live={board.scorer.live(id)}

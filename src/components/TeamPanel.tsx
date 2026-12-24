@@ -7,7 +7,7 @@ import type { Player, PlayerProjections, Team } from '../lib/types'
 import { useDropTarget } from '../lib/touchDrag'
 import { Named, opponentLabel, PlayerRow, type RowTag } from './PlayerRow'
 import type { RowAction } from './RowActions'
-import { Delta, fmt, SlotBadge, Spinner, TeamAvatar } from './ui'
+import { Delta, Dots, fmt, SlotBadge, Spinner, TeamAvatar } from './ui'
 
 /** Drag payload prefixes: a waiver pickup, or an IR player being activated. */
 export const FA = 'fa:'
@@ -157,7 +157,7 @@ export function TeamPanel(props: Props) {
           <div className="break-words text-[15px] font-semibold">{team.name}</div>
         </div>
         {wr && (
-          <div className="text-right">
+          <div className="shrink-0 text-right">
             <div className="text-[11px] text-muted">Week {week} proj</div>
             <div className="tabular text-[15px] font-semibold">
               <span className="text-faint">{fmt(wr.before.total)}</span>
@@ -174,14 +174,16 @@ export function TeamPanel(props: Props) {
           ev.openSpots > 0 ? 'bg-wr/10 text-wr' : summary.length ? 'bg-panel-2 text-ink' : 'bg-panel-2 text-muted'
         }`}
       >
-        <span>
-          Roster{' '}
-          <span className="tabular font-semibold">
-            {ev.rosterAfter.length}/{ev.limit}
+        <Dots>
+          <span>
+            Roster{' '}
+            <span className="tabular font-semibold">
+              {ev.rosterAfter.length}/{ev.limit}
+            </span>
           </span>
-          {ev.openSpots > 0 && <span className="ml-1">· {ev.openSpots} open</span>}
-        </span>
-        {summary.length > 0 && <span className="text-muted">{summary.join(' · ')} · rest-of-season moves</span>}
+          {ev.openSpots > 0 && `${ev.openSpots} open`}
+        </Dots>
+        {summary.length > 0 && <Dots className="text-muted">{`${summary.join(' · ')} · rest-of-season moves`}</Dots>}
       </div>
 
       {wr && (
@@ -192,7 +194,7 @@ export function TeamPanel(props: Props) {
                 return (
                   <div key={`empty-${i}`} className="flex items-center gap-3 border-b border-line/60 bg-down/5 py-2 pr-3 pl-6">
                     <SlotBadge slot={s.slot} />
-                    <div className="flex h-9 items-center text-[13px] font-medium text-down">Empty — no eligible player</div>
+                    <div className="flex h-9 items-center text-[13px] font-medium text-down">Empty: no eligible player</div>
                   </div>
                 )
               const replaced = replacements.get(s.playerId) ?? null
@@ -214,7 +216,7 @@ export function TeamPanel(props: Props) {
       )}
 
       {(waiverOptions.length > 0 || ev.scanning) && (
-        <Section title="Waiver wire · best fits" tone="wr">
+        <Section title="Waiver wire: best fits" tone="wr">
           <div className="px-4 pt-2 pb-1 text-[11px] text-faint">
             Ranked on rest of season by what each adds to your best lineups. Open spots fill automatically; drag one in or tap
             Add to choose yourself.
@@ -280,8 +282,7 @@ export function TeamPanel(props: Props) {
                 back Wk {ret.week}
                 {ret.drop && (
                   <>
-                    {' '}
-                    · cuts <Named id={ret.drop} players={players} />
+                    , cuts <Named id={ret.drop} players={players} />
                   </>
                 )}
               </>
