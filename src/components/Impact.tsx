@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { tradeVerdict } from '../lib/labWords'
 import type { TeamEval } from '../lib/trade'
 import { Delta, fmt1, signed, TeamAvatar } from './ui'
 
@@ -110,18 +111,9 @@ export function Impact({ me, partner, week, onWeek, hasTrade }: ImpactProps) {
 }
 
 function Verdict({ me, partner }: { me: number; partner: number }) {
-  const text =
-    me > 0.05 && partner > 0.05
-      ? 'Win-win on projections'
-      : me > 0.05
-        ? 'Helps you, hurts them'
-        : partner > 0.05
-          ? 'Helps them more than you'
-          : me < -0.05 && partner < -0.05
-            ? 'Hurts both lineups'
-            : 'Roughly neutral'
-  const tone = me > 0.05 ? 'bg-up/15 text-up' : me < -0.05 ? 'bg-down/15 text-down' : 'bg-panel-3 text-muted'
-  return <span className={`rounded-full px-3 py-1 text-[12px] font-semibold ${tone}`}>{text}</span>
+  const { text, tone } = tradeVerdict(me, partner)
+  const color = { up: 'bg-up/15 text-up', level: 'bg-panel-3 text-muted', down: 'bg-down/15 text-down' }[tone]
+  return <span className={`rounded-full px-3 py-1 text-[12px] font-semibold ${color}`}>{text}</span>
 }
 
 function ImpactCard({
