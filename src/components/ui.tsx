@@ -55,7 +55,7 @@ export function SlotBadge({ slot }: { slot: string }) {
         ? `linear-gradient(135deg, ${positions
             .map((p, i) => `color-mix(in srgb, ${posColor(p)} 32%, transparent) ${(i / positions.length) * 100}% ${((i + 1) / positions.length) * 100}%`)
             .join(', ')})`
-        : `color-mix(in srgb, ${posColor(positions[0] ?? slot)} 20%, transparent)`
+        : `color-mix(in srgb, ${posColor(positions[0] ?? slot)} 16%, transparent)`
   const color =
     BENCHISH.has(slot) ? 'var(--color-muted)' : positions.length > 1 ? 'var(--color-ink)' : posColor(positions[0] ?? slot)
   return (
@@ -181,7 +181,7 @@ export function GradeChip({ pos, grade, shade, compact }: { pos: string; grade: 
       style={{ color, background: `color-mix(in srgb, ${color} 13%, transparent)` }}
       title={shade ? `${shade} ${pos}${grade}` : undefined}
     >
-      {shade && !compact && <span className="font-semibold opacity-80">{shade}</span>}
+      {shade && !compact && <span className="font-semibold opacity-90">{shade}</span>}
       <span>
         {pos}
         {grade}

@@ -7,17 +7,18 @@
   --color-panel-3: #272d3f;
   --color-line: #2b3245;
   --color-ink: #f2f4fa;
-  --color-muted: #8a93a8;
-  --color-faint: #5d6579;
+  --color-muted: #aeb6c9;
+  /* The dimmest text: still 4.5:1 on every panel and tint. */
+  --color-faint: #929bb0;
   --color-teal: #00ceb8;
   --color-up: #1ee3a0;
-  --color-down: #ff4f6d;
+  --color-down: #ff6b84;
   --color-warn: #ffc94d;
-  --color-qb: #ff2a6d;
+  --color-qb: #ff5f96;
   --color-rb: #00ceb8;
   --color-wr: #58a7ff;
   --color-te: #ffae58;
-  --color-k: #bd66ff;
+  --color-k: #c77dff;
   --color-def: #d89a6a;
   --color-idp: #f0d264;
   --font-sans: 'Poppins', ui-sans-serif, system-ui, sans-serif;

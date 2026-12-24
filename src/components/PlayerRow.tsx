@@ -163,11 +163,11 @@ export function PlayerRow({
     e.preventDefault() // Space would scroll the page
       className={`group pop-in drag-row flex items-center gap-2 border-b border-line/60 py-2 pr-3 pl-1.5 transition-colors last:border-b-0 sm:gap-3 ${
         draggable ? 'cursor-grab active:cursor-grabbing' : ''
-      } ${dimmed ? 'opacity-45' : ''} max-sm:active:bg-panel-2`}
+      } max-sm:active:bg-panel-2`}
     >
       <Grip visible={draggable} />
       <SlotBadge slot={slot} />
-      <span className="sm:cursor-pointer" onClick={openCard} aria-hidden>
+      <span className={`sm:cursor-pointer ${dimmed ? 'opacity-45' : ''}`} onClick={openCard} aria-hidden>
         <PlayerAvatar id={id} pos={pos} />
       </span>
       <div className="min-w-0 flex-1">
@@ -178,7 +178,7 @@ export function PlayerRow({
             onClick={openCard}
             onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && openCard(e)}
             title="Player news and details"
-            className={`break-words text-[14px] font-medium decoration-faint underline-offset-2 sm:cursor-pointer sm:hover:underline ${tag === 'traded' ? 'line-through decoration-muted' : ''}`}
+            className={`break-words text-[14px] font-medium decoration-faint underline-offset-2 sm:cursor-pointer sm:hover:underline ${dimmed ? 'text-faint' : ''} ${tag === 'traded' ? 'line-through decoration-muted' : ''}`}
           >
             {name}
           </span>
@@ -215,7 +215,7 @@ export function PlayerRow({
       </div>
       <RowActionsInline actions={acts} onMore={() => setSheet(true)} />
       <PointsCell blend={playing ? null : (blend ?? null)}>
-        <div className="tabular text-[14.5px] font-semibold" style={{ color: playing ? 'var(--color-ink)' : tierColor(pos, points, bye) }}>
+        <div className="tabular text-[14.5px] font-semibold" style={{ color: dimmed ? 'var(--color-faint)' : playing ? 'var(--color-ink)' : tierColor(pos, points, bye) }}>
           {fmt(points)}
         </div>
         {playing ? (
