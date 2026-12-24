@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { LogoMark, Wordmark } from './components/LogoMark'
+import { UpdateNote } from './components/UpdateNote'
 import { TabBar, type Tab } from './components/TabBar'
 import { InstallButton, InstallSheet, useInstall } from './components/InstallApp'
 import { Lab, type LabState } from './components/Lab'
@@ -21,6 +22,7 @@ import type { SharedPickups } from './lib/trade'
 import { buildTeams, getLeague, getLeagueUsers, getMatchupRows, getPlayers, getRosters, getState, getWeekProjections, leagueAvatar, NoProjections, olderPlayers, preloadAdvice, scoringLabel, startsDefenders } from './lib/sleeper'
 import { withCurrentInjuries } from './lib/reports'
 import type { ProjectionMode } from './lib/scoring'
+import { onTabChange, VERSION } from './lib/update'
 import { beforeSeason, choppedWeek, finalWeek, isChopped, playoffWeeks, seasonOver, undrafted, weekFor } from './lib/season'
 import type { League, LeagueUser, MatchupRow, NflState, Player, Team } from './lib/types'
 
@@ -371,6 +373,14 @@ export default function App() {
     if (loaded) writeUrl(labState.current ?? loaded.initial, view, mode)
   }, [loaded, view, mode, writeUrl])
 
+  // After the address has the new tab in it, so a reload lands there.
+  const lastView = useRef(view)
+  useEffect(() => {
+    if (lastView.current === view) return
+    lastView.current = view
+    onTabChange()
+  }, [view])
+
   const syncUrl = useCallback(
     (s: LabState) => {
       labState.current = s
@@ -643,13 +653,14 @@ export default function App() {
       </main>
 
       <footer className={`mx-auto max-w-6xl px-4 ${loaded && loaded.mine !== null ? 'pb-[calc(env(safe-area-inset-bottom)+6.5rem)] sm:pb-10' : 'pb-[calc(env(safe-area-inset-bottom)+2.5rem)]'} text-[11px] leading-relaxed text-faint`}>
-        {!over && !standIn && <>Scored with your league's exact settings.</>} Not affiliated with Sleeper.
+        {!over && !standIn && <>Scored with your league's exact settings.</>} Not affiliated with Sleeper. {VERSION && <span className="whitespace-nowrap">{VERSION}</span>}
         {loaded && !install.installed && (
           <button type="button" onClick={() => setShowInstall(true)} className="mt-1.5 block py-2.5 text-[12px] font-semibold text-brand sm:hidden">
             Get the app
           </button>
         )}
       </footer>
+      <UpdateNote />
       {showInstall && <InstallSheet onClose={() => setShowInstall(false)} />}
     </div>
   )
