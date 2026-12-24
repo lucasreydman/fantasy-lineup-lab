@@ -6,8 +6,9 @@ import { InstallButton, InstallSheet, inPhoneBrowser, useInstall } from './compo
 import type { LabState } from './components/Lab'
 import { Loader } from './components/Loader'
 import { Dots, solid, TeamAvatar } from './components/ui'
-import { forgetAccount, lastLeague, leaguesOf, readAccount, rememberLeague, saveAccount, updateAccount, type Account } from './lib/account'
+import { forgetAccount, lastLeague, leaguesOf, readAccount, readArrangement, rememberLeague, saveAccount, saveArrangement, updateAccount, type Account } from './lib/account'
 import { DEMO_ID } from './lib/demoId'
+import { UNARRANGED, type Arrangement } from './lib/arrange'
 import { firstState, firstUser, leagueBundle, openingLeague } from './lib/early'
 import { lazily, whenIdle } from './lib/lazy'
 import { labFromLink, plainError } from './lib/links'
@@ -249,6 +250,11 @@ export default function App() {
   const [mineError, setMineError] = useState<string | null>(null)
   const [mineTurn, setMineTurn] = useState(0)
   const leagues = mine && mine.of === accountId ? mine.list : null
+  const [arrangement, setArrangement] = useState(readArrangement)
+  const arrange = (a: Arrangement) => {
+    setArrangement(a)
+    saveArrangement(a)
+  }
   useEffect(() => {
     if (!state || !accountId) return
     let on = true
@@ -542,6 +548,7 @@ export default function App() {
   }, [leagues])
   const signOut = () => {
     forgetAccount()
+    setArrangement(UNARRANGED)
     setAccount(null)
     setMine(null)
     setSheet(null)
@@ -854,6 +861,8 @@ export default function App() {
               state={state}
               account={account}
               leagues={leagues}
+              arrangement={arrangement}
+              onArrange={arrange}
               error={mineError}
               onRetry={refreshLeagues}
               onRecheck={recheckLeagues}
@@ -902,6 +911,8 @@ export default function App() {
           account={account}
           current={loaded.league}
           leagues={leagues}
+          arrangement={arrangement}
+          onArrange={arrange}
           error={mineError}
           onRetry={refreshLeagues}
           onPick={(id) => {

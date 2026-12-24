@@ -1,5 +1,7 @@
 import { Fragment, useEffect, useState, type CSSProperties, type FormEvent } from 'react'
 import type { Account } from '../lib/account'
+import { arranged, type Arrangement } from '../lib/arrange'
+import { ArrangeButton, ArrangeLeagues, Pin } from './ArrangeLeagues'
 import { ColorsButton } from './Colors'
 import { Loader } from './Loader'
 import { LogoMark } from './LogoMark'
@@ -24,6 +26,8 @@ interface Props {
   account: Account
   /** Null while they load. */
   leagues: League[] | null
+  arrangement: Arrangement
+  onArrange: (a: Arrangement) => void
   error: string | null
   onRetry: () => void
   onPick: (leagueId: string) => void
@@ -50,7 +54,7 @@ const playing = (l: League, state: NflState) =>
   hasStarted(l, state) && state.season_type === 'regular' && l.season === state.season && !seasonOver(l, state)
 
 /** Your leagues, each with where you stand in it and the first thing to do. */
-export function Setup({ state, account, leagues, error, onRetry, mode, onPick, onSignOut, onColors, onInstall, onRecheck }: Props) {
+export function Setup({ state, account, leagues, arrangement, onArrange, error, onRetry, mode, onPick, onSignOut, onColors, onInstall, onRecheck }: Props) {
   const { season } = state
   const week = weekFor(state, season)
   const userId = account.id
@@ -61,6 +65,7 @@ export function Setup({ state, account, leagues, error, onRetry, mode, onPick, o
   const [last, setLast] = useState<Record<string, LeagueCheck>>({})
   const [players, setPlayers] = useState<Map<string, Player>>(new Map())
   const [turn, setTurn] = useState(0)
+  const [arranging, setArranging] = useState(false)
   const [aliveOnly, setAliveOnly] = useState(() => {
     try {
       return localStorage.getItem(ALIVE_KEY) === '1'
@@ -163,8 +168,9 @@ export function Setup({ state, account, leagues, error, onRetry, mode, onPick, o
     const s = statuses[l.league_id]
     return !!s && (s === 'failed' || s.alive !== false) && playing(l, state)
   }
-  // Once every status is in, so rows don't keep moving: the leagues you can still win go first.
-  const shown = filtering ? alive : checking ? all : [...all.filter(toCheck), ...all.filter((l) => !toCheck(l))]
+  // Once every status is in, so rows don't keep moving: the leagues you can still win go first, unless you've arranged them yourself.
+  const shown = arranged(filtering ? alive : checking ? all : [...all.filter(toCheck), ...all.filter((l) => !toCheck(l))], arrangement)
+  const isPinned = (l: League) => arrangement.pins.includes(l.league_id)
   // The oldest of the scores below; one whose newest check failed gives its own time.
   const scored = shown.flatMap((l) => {
     const s = last[l.league_id]?.score
@@ -204,7 +210,20 @@ export function Setup({ state, account, leagues, error, onRetry, mode, onPick, o
         </div>
       )}
 
-      {leagues && (
+      {leagues && arranging && (
+        <div className="mt-6">
+          <ArrangeLeagues
+            leagues={leagues}
+            arrangement={arrangement}
+            onArrange={onArrange}
+            onDone={() => {
+              setArranging(false)
+              window.scrollTo(0, 0)
+            }}
+          />
+        </div>
+      )}
+      {leagues && !arranging && (
         <div ref={list} className="mt-6 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -236,6 +255,7 @@ export function Setup({ state, account, leagues, error, onRetry, mode, onPick, o
               </div>
             )}
           </div>
+          {all.length > 1 && <ArrangeButton onClick={() => setArranging(true)} />}
           {leagues.length === 0 && (
             <p className="rounded-xl bg-panel px-4 py-4 text-[13px] text-muted ring-1 ring-transparent">
               No {season} NFL leagues on this Sleeper account. If that's wrong, sign out and check the username. If you're new to Sleeper, join a league there first.
@@ -251,7 +271,7 @@ export function Setup({ state, account, leagues, error, onRetry, mode, onPick, o
           )}
           {shown.map((l, i) => (
             <Fragment key={l.league_id}>
-            {i > 0 && l.season !== shown[i - 1].season && (
+            {i > 0 && !isPinned(l) && l.season !== all[0].season && (isPinned(shown[i - 1]) || l.season !== shown[i - 1].season) && (
               <div className="pt-3 text-[12px] font-semibold text-muted">{l.season} leagues, not renewed yet</div>
             )}
             <button
@@ -273,6 +293,11 @@ export function Setup({ state, account, leagues, error, onRetry, mode, onPick, o
                 <StatusLine s={statuses[l.league_id]} />
                 {toCheck(l) && <WeekLines line={lines[l.league_id]} last={last[l.league_id]} week={week} players={players} />}
               </div>
+              {isPinned(l) && (
+                <span role="img" aria-label="Pinned" className="text-brand">
+                  <Pin size={16} />
+                </span>
+              )}
               <span className="text-muted">›</span>
             </button>
             </Fragment>

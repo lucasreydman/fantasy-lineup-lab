@@ -1,6 +1,9 @@
+import { useState } from 'react'
 import type { Account } from '../lib/account'
+import { arranged, type Arrangement } from '../lib/arrange'
 import { leagueAvatar, scoringLabel } from '../lib/sleeper'
 import type { League } from '../lib/types'
+import { ArrangeButton, ArrangeLeagues, Pin } from './ArrangeLeagues'
 import { ColorsButton } from './Colors'
 import { Sheet } from './Sheet'
 import { Dots, Spinner, TeamAvatar } from './ui'
@@ -9,6 +12,8 @@ interface Props {
   account: Account | null
   current: League
   leagues: League[] | null
+  arrangement: Arrangement
+  onArrange: (a: Arrangement) => void
   error: string | null
   onRetry: () => void
   onPick: (leagueId: string) => void
@@ -20,11 +25,26 @@ interface Props {
 }
 
 /** Behind the league's name: your other leagues, and your account. */
-export function LeagueSheet({ account, current, leagues, error, onRetry, onPick, onHome, onColors, onSignOut, onClose }: Props) {
+export function LeagueSheet({ account, current, leagues, arrangement, onArrange, error, onRetry, onPick, onHome, onColors, onSignOut, onClose }: Props) {
   // A league that isn't yours (a link, or the demo) is still the one you're in.
-  const all = leagues?.some((l) => l.league_id === current.league_id) ? leagues : [current, ...(leagues ?? [])]
+  const all = leagues?.some((l) => l.league_id === current.league_id) ? arranged(leagues, arrangement) : [current, ...arranged(leagues ?? [], arrangement)]
+  const newest = all.reduce((s, l) => (l.season > s ? l.season : s), '')
+  const [arranging, setArranging] = useState(false)
+  if (arranging && leagues)
+    return (
+      <Sheet title="Pin or reorder" onClose={onClose}>
+        <div className="p-4">
+          <ArrangeLeagues leagues={leagues} arrangement={arrangement} onArrange={onArrange} onDone={() => setArranging(false)} />
+        </div>
+      </Sheet>
+    )
   return (
     <Sheet title={account ? 'Your leagues' : 'Leagues'} onClose={onClose}>
+      {leagues && leagues.length > 1 && (
+        <div className="px-4 pt-3 pb-1">
+          <ArrangeButton onClick={() => setArranging(true)} />
+        </div>
+      )}
       <ul className="p-2">
         {all.map((l) => {
           const on = l.league_id === current.league_id
@@ -42,9 +62,14 @@ export function LeagueSheet({ account, current, leagues, error, onRetry, onPick,
                   <Dots className="text-[12px] text-muted">
                     {`${l.total_rosters}\u00a0teams`}
                     {scoringLabel(l.scoring_settings)}
-                    {l.season !== all[0].season && l.season}
+                    {l.season !== newest && l.season}
                   </Dots>
                 </span>
+                {arrangement.pins.includes(l.league_id) && (
+                  <span role="img" aria-label="Pinned" className="text-muted">
+                    <Pin />
+                  </span>
+                )}
                 {on && (
                   <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="var(--color-brand)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label="Open now" className="shrink-0">
                     <path d="M3.5 9.5l3.8 3.8L14.5 5" />
