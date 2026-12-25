@@ -1,4 +1,7 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import { playIntro } from '../intro/Intro'
+import { introOn, setIntro } from '../intro/when'
+import { still } from '../lib/arrive'
 import type { Account } from '../lib/account'
 import type { ProjectionMode } from '../lib/scoring'
 import { leagueAvatar } from '../lib/sleeper'
@@ -28,6 +31,7 @@ interface Props {
 
 /** Behind the gear: your account, how the app looks and works, and help. */
 export function Settings({ account, league, team, mode, onMode, onColors, onLeagues, onTeam, onGuide, onTour, onInstall, onSignIn, onSignOut, version, onClose }: Props) {
+  const [opening, setOpening] = useState(introOn)
   return (
     <Sheet title="Settings" onClose={onClose}>
       <div className="space-y-5 p-4 pb-6">
@@ -66,6 +70,39 @@ export function Settings({ account, league, team, mode, onMode, onColors, onLeag
               </span>
             }
           />
+          {account && !still() && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5">
+              <div className="min-w-40 flex-1">
+                <div className="text-[14px] font-semibold">Opening animation</div>
+                <p className="text-[12px] text-muted">Plays when you open the app from your home screen.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose()
+                  playIntro('full')
+                }}
+                className="min-h-11 rounded-full bg-panel-3 px-4 text-[13px] font-semibold transition hover:bg-line"
+              >
+                Play
+              </button>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={opening}
+                aria-label="Opening animation"
+                onClick={() => {
+                  setIntro(!opening)
+                  setOpening(!opening)
+                }}
+                className="relative grid h-11 w-12 place-items-center"
+              >
+                <span className={`flex h-7 w-12 items-center rounded-full p-0.5 transition ${opening ? 'bg-brand' : 'bg-line'}`}>
+                  <span className={`size-6 rounded-full bg-white shadow transition ${opening ? 'translate-x-5' : ''}`} />
+                </span>
+              </button>
+            </div>
+          )}
         </Group>
 
         <Group title="Leagues">
