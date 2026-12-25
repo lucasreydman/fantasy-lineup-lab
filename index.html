@@ -30,12 +30,17 @@
     <script>
       try { document.documentElement.style.cssText = localStorage.getItem('theme:style') || '' } catch {}
     </script>
-    <!-- Whether the opening animation plays (src/intro): the installed app, signed in, started rather than reloaded. Short if it was on screen in the last half hour. -->
+    <!-- Whether the opening animation plays (src/intro): the installed app, signed in, started rather than reloaded. Quicker if it was on screen in the last half hour. Also after "Refresh everything" (lib/refresh.ts). -->
     <script>
       try {
-        const s = localStorage
-        if ((navigator.standalone || matchMedia('(display-mode: standalone)').matches) && s.getItem('account') && s.getItem('intro') !== 'off' && !matchMedia('(prefers-reduced-motion: reduce)').matches && performance.getEntriesByType('navigation')[0]?.type !== 'reload')
-          document.documentElement.dataset.intro = Date.now() - s.getItem('seen') < 18e5 ? 'quick' : 'full'
+        const s = localStorage, d = document.documentElement.dataset, again = sessionStorage.getItem('refresh')
+        sessionStorage.removeItem('refresh')
+        if (again) d.fresh = ''
+        if (s.getItem('intro') !== 'off' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          if (again) d.intro = 'refresh'
+          else if ((navigator.standalone || matchMedia('(display-mode: standalone)').matches) && s.getItem('account') && performance.getEntriesByType('navigation')[0]?.type !== 'reload')
+            d.intro = Date.now() - s.getItem('seen') < 18e5 ? 'quick' : 'full'
+        }
       } catch {}
     </script>
     <!-- On screen before any code has arrived: the header, and the bar the app picks up from (Loader.tsx). -->
@@ -49,7 +54,7 @@
       .splash i { position: absolute; inset: 0; background: var(--color-brand, #ff8a33); transform: translateX(-100%); animation: splash 5s cubic-bezier(0.1, 0.6, 0.3, 1) forwards; }
       /* The opening screen, there before anything else is drawn. If the code never comes, it goes by itself. */
       #intro { display: none; }
-      [data-intro] #intro { display: block; position: fixed; inset: 0; z-index: 90; overflow: hidden; background: var(--color-bg, #0b1533); touch-action: none; user-select: none; -webkit-user-select: none; animation: intro-gone 0s 12s forwards; }
+      [data-intro] #intro { display: block; position: fixed; inset: 0; z-index: 90; overflow: hidden; background: var(--color-bg, #0b1533); touch-action: none; user-select: none; -webkit-user-select: none; animation: intro-gone 0s 18s forwards; }
       [data-intro='open'] #intro { pointer-events: none; box-shadow: 0 1px 0 var(--color-line, #364a85); }
       @keyframes intro-gone { to { visibility: hidden; } }
       @keyframes splash { to { transform: translateX(-90%); } }

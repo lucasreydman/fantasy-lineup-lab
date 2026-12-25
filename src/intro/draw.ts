@@ -15,15 +15,20 @@ type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D
 const ORANGE = ART.liquid.fill
 const LIGHT = ART.surface.fill
 
-/** The laces as thread is pulled: the seam, then each stitch from the top. */
-const SEAM: Pt[] = [{ x: 71, y: 155 }, { x: 83, y: 149.7 }, { x: 97, y: 144.7 }, { x: 111, y: 141.2 }, { x: 125, y: 138.8 }, { x: 142, y: 137.3 }]
+/**
+ * The laces as thread is pulled: the seam, then each stitch from the top. Fitted to the mark's own laces (within 1%
+ * of their area), so what's drawn is what stays: swapping in the mark's at the end showed as a small shrink.
+ */
+const SEAM: Pt[] = [{ x: 72.55, y: 154.45 }, { x: 82.95, y: 149.7 }, { x: 96.85, y: 144.7 }, { x: 110.15, y: 141.2 }, { x: 124.1, y: 138.8 }, { x: 140.45, y: 137.55 }]
 const STITCHES: [Pt, Pt][] = [
-  [{ x: 74.3, y: 141 }, { x: 81.8, y: 162.3 }],
-  [{ x: 88.6, y: 135.6 }, { x: 94.8, y: 157 }],
-  [{ x: 103.2, y: 131.3 }, { x: 108.4, y: 153.2 }],
-  [{ x: 117.6, y: 128.3 }, { x: 122, y: 150.5 }],
-  [{ x: 132.9, y: 126.6 }, { x: 135.8, y: 149 }],
+  [{ x: 74.8, y: 143 }, { x: 81.4, y: 160.8 }],
+  [{ x: 88.9, y: 137.45 }, { x: 94.45, y: 155.5 }],
+  [{ x: 103.3, y: 133.15 }, { x: 107.9, y: 151.5 }],
+  [{ x: 118.05, y: 130.2 }, { x: 121.55, y: 148.75 }],
+  [{ x: 133.05, y: 128.45 }, { x: 135.6, y: 147.25 }],
 ]
+const THREAD = { seam: 6.1, stitch: 6.7 }
+
 /** The mark leaves its stripes out where the surface crosses them: this is that part, for while the glass is emptier. */
 const BRIDGES = 'M37.1 114L38.2 112.6L45.8 110.2L46.2 117.9L40.9 116.6ZM151.9 107.7L160 108.5L165.9 109.3L167.8 118.3L161.6 119.3L154.9 120Z'
 
@@ -32,12 +37,11 @@ export const LACES = { from: 1.95, seam: 0.26, each: 0.16, gap: 0.05 }
 
 const ease = (u: number) => 1 - (1 - Math.min(1, Math.max(0, u))) ** 3
 
-export function painter(ctx: Ctx, frame: Frame, full: boolean) {
+export function painter(ctx: Ctx, frame: Frame) {
   const p = Object.fromEntries(Object.entries(ART).map(([k, a]) => [k, new Path2D(a.d)])) as Record<keyof typeof ART, Path2D>
   const bridges = new Path2D(BRIDGES)
   const source = -frame.y / frame.scale - 14
-  const liquid = new Liquid(source, full)
-  const skip = full ? liquid.t : 0
+  const liquid = new Liquid(source)
 
   const fill = (k: keyof typeof ART, opacity = ART[k].opacity) => {
     ctx.globalAlpha = opacity
@@ -143,11 +147,11 @@ export function painter(ctx: Ctx, frame: Frame, full: boolean) {
 
   const laces = (t: number) => {
     if (t <= 0) return
-    if (t > LACES.seam + LACES.gap * 5 + LACES.each) return fill('laces')
     ctx.save()
     ctx.strokeStyle = ART.laces.fill
     ctx.lineCap = 'round'
-    ctx.lineWidth = 6.2
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = THREAD.seam * Math.min(1, t / 0.05)
     const pull = ease(t / LACES.seam) * (SEAM.length - 1)
     ctx.beginPath()
     ctx.moveTo(SEAM[0].x, SEAM[0].y)
@@ -159,6 +163,7 @@ export function painter(ctx: Ctx, frame: Frame, full: boolean) {
     STITCHES.forEach(([a, b], i) => {
       const u = ease((t - 0.1 - i * LACES.gap) / LACES.each)
       if (u <= 0) return
+      ctx.lineWidth = THREAD.stitch * Math.min(1, u * 4)
       ctx.beginPath()
       ctx.moveTo(a.x, a.y)
       ctx.lineTo(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u)
@@ -168,7 +173,7 @@ export function painter(ctx: Ctx, frame: Frame, full: boolean) {
   }
 
   return (seconds: number) => {
-    liquid.run(seconds + skip)
+    liquid.run(seconds)
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, frame.width, frame.height)
     ctx.setTransform(frame.scale, 0, 0, frame.scale, frame.x, frame.y)
@@ -195,6 +200,6 @@ export function painter(ctx: Ctx, frame: Frame, full: boolean) {
     ctx.restore()
     fill('marks')
     fill('shine')
-    laces(full ? 9 : seconds - LACES.from)
+    laces(seconds - LACES.from)
   }
 }

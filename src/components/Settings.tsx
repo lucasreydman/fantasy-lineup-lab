@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react'
-import { playIntro } from '../intro/Intro'
 import { introOn, setIntro } from '../intro/when'
 import { still } from '../lib/arrive'
-import type { Account } from '../lib/account'
+import { refreshAll, refreshedAt } from '../lib/refresh'
+import { calledName, saveNickname, type Account } from '../lib/account'
 import type { ProjectionMode } from '../lib/scoring'
 import { leagueAvatar } from '../lib/sleeper'
 import { pickedTheme, THEMES } from '../lib/themes'
@@ -11,6 +11,7 @@ import { SchemePreview } from './Colors'
 import { LabProjectionsIntro } from './LabProjectionsIntro'
 import { Overlay } from './Overlay'
 import { Sheet } from './Sheet'
+import { SleeperIcon } from './SleeperIcon'
 import { TeamAvatar } from './ui'
 
 interface Props {
@@ -34,31 +35,39 @@ interface Props {
 
 /** Behind the gear: your account, how the app looks and works, and help. */
 export function Settings({ account, league, team, mode, onMode, onColors, onLeagues, onTeam, onGuide, onTour, onInstall, onSignIn, onSignOut, version, onClose }: Props) {
-  const [opening, setOpening] = useState(introOn)
+  const [animated, setAnimated] = useState(introOn)
   const [over, setOver] = useState<'sure' | 'how' | null>(null)
+  const [offline, setOffline] = useState(false)
   const theme = pickedTheme()
+  const last = refreshedAt()
   return (
     <Sheet title="Settings" onClose={onClose}>
       <div className="space-y-5 p-4 pb-6">
-        <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-panel-2 p-4">
-          {account ? (
-            <>
-              <TeamAvatar key={account.avatar} url={leagueAvatar(account.avatar)} name={account.name} size={44} />
-              <div className="min-w-[8.5rem] flex-1">
-                <div className="text-[12px] text-muted">Signed in as</div>
-                <div className="break-words text-[15px] font-semibold">{account.name}</div>
-              </div>
-              <button type="button" onClick={onSignOut} className="min-h-11 rounded-full bg-panel-3 px-4 text-[13px] font-semibold transition hover:bg-line">
-                Sign out
-              </button>
-            </>
-          ) : (
-            <>
-              <p className="min-w-40 flex-1 text-[13px] text-muted">You're not signed in. Use your Sleeper username to see your own leagues.</p>
-              <button type="button" onClick={onSignIn} className="min-h-11 rounded-full bg-brand px-5 text-[13px] font-semibold text-bg hover:brightness-110">
-                Sign in
-              </button>
-            </>
+        {account ? (
+          <Profile account={account} onSignOut={onSignOut} />
+        ) : (
+          <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-panel-2 p-4">
+            <p className="min-w-40 flex-1 text-[13px] text-muted">You're not signed in. Use your Sleeper username to see your own leagues.</p>
+            <button type="button" onClick={onSignIn} className="min-h-11 rounded-full bg-brand px-5 text-[13px] font-semibold text-bg hover:brightness-110">
+              Sign in
+            </button>
+          </div>
+        )}
+
+        <div className="rounded-2xl bg-panel-2 p-4">
+          <button type="button" onClick={() => setOffline(!refreshAll())} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-panel-3 px-4 text-[14px] font-semibold transition hover:bg-line active:scale-[0.98]">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="text-brand">
+              <path d="M13.5 6.5A5.7 5.7 0 003 5.3M2.5 9.5A5.7 5.7 0 0013 10.7M13.7 2.8v3.7H10M2.3 13.2V9.5H6" />
+            </svg>
+            Refresh everything
+          </button>
+          <p className={`mt-2.5 text-[12px] ${offline ? 'text-warn' : 'text-muted'}`} role="status">
+            {offline
+              ? "You're offline. Try again once you have a connection."
+              : "Pulls the newest injury and practice reports, odds, rosters and scores. The app also updates by itself while it's open."}
+          </p>
+          {last && !offline && (
+            <p className="mt-1 text-[12px] font-semibold">Updated {new Date(last).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</p>
           )}
         </div>
 
@@ -69,47 +78,30 @@ export function Settings({ account, league, team, mode, onMode, onColors, onLeag
             onClick={onColors}
             aside={<SchemePreview theme={theme} small />}
           />
-          {account && !still() && (
-            <div className="flex items-center gap-3 px-4 py-2.5">
-              <div className="min-w-0 flex-1">
-                <div className="text-[14px] font-semibold">Opening animation</div>
-                <p className="text-[12px] text-muted">
-                  Plays when you open the app from your home screen.{' '}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose()
-                      playIntro('full')
-                    }}
-                    className="relative font-semibold text-brand after:absolute after:-inset-x-2 after:-inset-y-3 after:content-[''] hover:underline"
-                  >
-                    Play it now
-                  </button>
-                </p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={opening}
-                aria-label="Opening animation"
-                onClick={() => {
-                  setIntro(!opening)
-                  setOpening(!opening)
-                }}
-                className="relative grid h-11 w-12 place-items-center"
-              >
-                <span className={`flex h-7 w-12 items-center rounded-full p-0.5 transition ${opening ? 'bg-brand' : 'bg-line'}`}>
-                  <span className={`size-6 rounded-full bg-white shadow transition ${opening ? 'translate-x-5' : ''}`} />
-                </span>
-              </button>
-            </div>
-          )}
+          <button
+            type="button"
+            role="switch"
+            aria-checked={animated && !still()}
+            disabled={still()}
+            onClick={() => {
+              setIntro(!animated)
+              setAnimated(!animated)
+            }}
+            className="flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left transition enabled:hover:bg-panel-3"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block text-[14px] font-semibold">Opening animation</span>
+              {still() && <span className="block text-[12px] text-muted">Off while Reduce Motion is on in your device settings.</span>}
+            </span>
+            <span aria-hidden className={`flex h-7 w-12 shrink-0 items-center rounded-full p-0.5 transition ${animated && !still() ? 'bg-brand' : 'bg-line'}`}>
+              <span className={`size-6 rounded-full bg-white shadow transition ${animated && !still() ? 'translate-x-5' : ''}`} />
+            </span>
+          </button>
         </Group>
 
-        <Group title="Leagues">
+        <Group title="Projections">
           <div className="px-4 py-3">
-            <div className="text-[14px] font-semibold">Projections</div>
-            <div className="mt-2.5 flex rounded-full bg-panel-3 p-1" role="group" aria-label="Projections">
+            <div className="flex rounded-full bg-panel-3 p-1" role="group" aria-label="Projections">
               {(['lab', 'sleeper'] as const).map((m) => (
                 <button
                   key={m}
@@ -129,9 +121,14 @@ export function Settings({ account, league, team, mode, onMode, onColors, onLeag
               </button>
             </p>
           </div>
-          {onLeagues && <Row label="Pin or reorder leagues" onClick={onLeagues} />}
-          {league && team && <Row label={`Your team in ${league.name}`} value={team.name} onClick={onTeam} />}
         </Group>
+
+        {(onLeagues || (league && team)) && (
+          <Group title="Leagues">
+            {league && team && <Row label={`Your team in ${league.name}`} value={team.name} onClick={onTeam} />}
+            {onLeagues && <Row label="Pin or reorder leagues" onClick={onLeagues} />}
+          </Group>
+        )}
 
         <Group title="Help">
           <Row label="How it works" value="Every word and number, explained" onClick={onGuide} />
@@ -167,6 +164,70 @@ export function Settings({ account, league, team, mode, onMode, onColors, onLeag
         </Overlay>
       )}
     </Sheet>
+  )
+}
+
+/** Who you are: what the app calls you, which you can change, and the Sleeper account behind it. */
+function Profile({ account, onSignOut }: { account: Account; onSignOut: () => void }) {
+  const [name, setName] = useState(() => calledName(account))
+  const [draft, setDraft] = useState<string | null>(null)
+  return (
+    <div className="divide-y divide-line/60 overflow-hidden rounded-2xl bg-panel-2">
+      {draft === null ? (
+        <div className="flex items-center gap-3 p-4">
+          <TeamAvatar key={account.avatar} url={leagueAvatar(account.avatar)} name={name} size={44} />
+          <div className="min-w-0 flex-1 text-[17px] font-semibold wrap-anywhere">{name}</div>
+          <button type="button" onClick={() => setDraft(name === account.name ? '' : name)} className="min-h-11 shrink-0 rounded-full bg-panel-3 px-4 text-[13px] font-semibold transition hover:bg-line">
+            Edit name
+          </button>
+        </div>
+      ) : (
+        <form
+          className="p-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            // The Sleeper name isn't kept as a pick: it goes on following Sleeper.
+            saveNickname(draft.trim() === account.name ? '' : draft)
+            setName(calledName(account))
+            setDraft(null)
+          }}
+        >
+          <label className="block text-[13px] font-semibold" htmlFor="called">
+            What should we call you?
+          </label>
+          <input
+            id="called"
+            autoFocus
+            autoComplete="off"
+            enterKeyHint="done"
+            maxLength={24}
+            value={draft}
+            placeholder={account.name}
+            onChange={(e) => setDraft(e.target.value)}
+            className="mt-2 min-h-12 w-full rounded-xl border border-line bg-bg px-3.5 text-[16px] text-ink"
+          />
+          <p className="mt-1.5 text-[12px] text-muted">Only you see it. Leave it blank to use {account.name}.</p>
+          <div className="mt-3 flex gap-2">
+            <button type="submit" className="min-h-11 flex-1 rounded-full bg-brand px-4 text-[13px] font-semibold text-bg hover:brightness-110">
+              Save
+            </button>
+            <button type="button" onClick={() => setDraft(null)} className="min-h-11 flex-1 rounded-full bg-panel-3 px-4 text-[13px] font-semibold hover:bg-line">
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+      <div className="flex items-center gap-2.5 px-4 py-2.5">
+        <SleeperIcon size={22} />
+        <div className="min-w-0 flex-1 text-[13px] text-muted wrap-anywhere">
+          <span className="sr-only">Sleeper account: </span>
+          {account.name}
+        </div>
+        <button type="button" onClick={onSignOut} className="min-h-11 shrink-0 rounded-full bg-panel-3 px-4 text-[13px] font-semibold transition hover:bg-line">
+          Sign out
+        </button>
+      </div>
+    </div>
   )
 }
 

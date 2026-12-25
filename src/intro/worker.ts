@@ -4,7 +4,8 @@ import { painter, type Frame } from './draw'
 export interface Start {
   canvas: OffscreenCanvas
   frame: Frame
-  full: boolean
+  /** 1 is full length, 2 is twice as fast. */
+  pace: number
 }
 
 /** First whether it can draw, then when it began, on the clock both sides share (ms). */
@@ -16,14 +17,14 @@ try {
 }
 
 onmessage = (e: MessageEvent<Start>) => {
-  const { canvas, frame, full } = e.data
+  const { canvas, frame, pace } = e.data
   const ctx = canvas.getContext('2d')
   if (!ctx) return
-  const paint = painter(ctx, frame, full)
+  const paint = painter(ctx, frame)
   const at = performance.timeOrigin + performance.now()
   post(at)
   const tick = () => {
-    paint(Math.max(0, performance.timeOrigin + performance.now() - at) / 1000)
+    paint((Math.max(0, performance.timeOrigin + performance.now() - at) / 1000) * pace)
     requestAnimationFrame(tick)
   }
   tick()

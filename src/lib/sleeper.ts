@@ -1,5 +1,6 @@
 import { DEMO_ID } from './demoId'
 import { trimPlayers, type PlayerRow, type PlayersSnapshot } from '../../shared/players'
+import { PLAYERS_KEY, wantsFresh } from './refresh'
 import { feedReady, playoffWeeks } from './season'
 import type {
   BracketMatch,
@@ -23,7 +24,7 @@ const TIMEOUT = 20_000
 
 /** `fresh` skips the browser's own copy: for the feeds that move during a game. */
 async function get<T>(url: string, fresh = false, timeout = TIMEOUT, priority?: RequestPriority): Promise<T> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(timeout), priority, ...(fresh ? { cache: 'no-store' } : {}) })
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeout), priority, ...(fresh || wantsFresh() ? { cache: 'no-store' } : {}) })
   if (!res.ok) throw new Error(`Sleeper request failed (${res.status})`)
   return res.json() as Promise<T>
 }
@@ -106,7 +107,6 @@ export function getPlayers(): Promise<Map<string, Player>> {
 }
 let playersComing: Promise<Map<string, Player>> | null = null
 
-const PLAYERS_KEY = 'sleeper:players:v3'
 const DAY = 24 * 3600 * 1000
 
 /**

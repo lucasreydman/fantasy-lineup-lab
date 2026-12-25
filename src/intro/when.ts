@@ -6,7 +6,7 @@ const SEEN = 'seen'
 const SETTING = 'intro'
 const HOUR = 3_600_000
 
-export type Kind = 'full' | 'quick'
+export type Kind = 'full' | 'quick' | 'refresh'
 
 function stored(key: string): string | null {
   try {

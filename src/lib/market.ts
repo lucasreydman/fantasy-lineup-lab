@@ -1,3 +1,4 @@
+import { wantsFresh } from './refresh'
 import type { DvpSnapshot, GameLine, MarketSnapshot } from '../../shared/market'
 
 /**
@@ -54,7 +55,7 @@ const DVP_TTL = 60 * 60_000
 
 export async function getJson<T>(url: string): Promise<T> {
   // A hung request should fail (and be retried), not spin forever.
-  const r = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(20_000) })
+  const r = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(20_000), ...(wantsFresh() ? { cache: 'no-store' } : {}) })
   const ct = r.headers.get('content-type') ?? ''
   if (!r.ok || !ct.includes('json')) throw new Error(`${url} unavailable (${r.status})`)
   return r.json() as Promise<T>

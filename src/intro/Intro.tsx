@@ -1,27 +1,42 @@
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
-import { readAccount } from '../lib/account'
+import { calledName, readAccount } from '../lib/account'
 import { still, wait } from '../lib/arrive'
+import { loadBlendFeeds } from '../lib/market'
+import { markRefreshed, wantsFresh } from '../lib/refresh'
+import { loadReports } from '../lib/reports'
+import { getPlayers } from '../lib/sleeper'
 import { painter, type Frame } from './draw'
 import { installed, introOn, watchAway, type Kind } from './when'
 import type { Start } from './worker'
 
-/** From the first picture (ms): the earliest it opens, and the longest it waits for the page behind it. */
-const OPENS = { full: 2800, quick: 900 }
-const PATIENCE = 1500
+/** How fast it plays: quicker when the app was on screen a moment ago. */
+const PACE = { full: 1, quick: 1.55, refresh: 1 }
+/** From the first picture (ms, at full length): the earliest it opens. Then the longest it waits for the page behind it. */
+const OPENS = 2800
+const PATIENCE = { full: 1500, quick: 1500, refresh: 9000 }
 const LIFT = 620
 
 /** The page behind has what it needs to be shown. */
 const ready = () => !wait.on && !document.querySelector('#root .splash')
 
+/** After "Refresh everything": the downloads the page is using, not new ones. Notes the time once they're all in. */
+const feeds = () =>
+  Promise.allSettled([getPlayers(), loadBlendFeeds(), loadReports()]).then((all) => {
+    if (all.every((x) => x.status === 'fulfilled')) markRefreshed()
+  })
+
 let playing = false
 
-/** The logo fills, your name comes up, and the screen slides up off the page. One thing at a time. */
+/**
+ * The logo fills, your name comes up, and the screen slides up off the page. One thing at a time.
+ */
 export function playIntro(kind: Kind) {
   const el = document.getElementById('intro')
-  const name = readAccount()?.name
+  const account = readAccount()
+  const refreshing = kind === 'refresh'
   const html = document.documentElement
-  if (!el || !name || playing || still()) {
+  if (!el || playing || still() || (!account && !refreshing)) {
     delete html.dataset.intro
     return
   }
@@ -36,8 +51,8 @@ export function playIntro(kind: Kind) {
           <canvas />
         </div>
         <div className="intro-hello">
-          <p className="font-sans">Welcome back,</p>
-          <p className="font-display">{name}</p>
+          <p className="font-sans">{refreshing ? 'Getting the latest for' : 'Welcome back,'}</p>
+          <p className="font-display">{account ? calledName(account) : 'Lineup Lab'}</p>
         </div>
       </div>,
     ),
@@ -45,6 +60,8 @@ export function playIntro(kind: Kind) {
   const canvas = front.querySelector('canvas')!
   canvas.style.opacity = '0'
 
+  const pace = PACE[kind]
+  const opens = OPENS / pace
   let opening = false
   const timers: number[] = []
   const later = (f: () => void, ms: number) => timers.push(window.setTimeout(f, ms))
@@ -62,9 +79,9 @@ export function playIntro(kind: Kind) {
     began = at
     const rise = (by: number) => [{ opacity: 0, transform: `translateY(${by}px)` }, { opacity: 1, transform: 'none' }]
     const glide = 'cubic-bezier(0.22, 1, 0.36, 1)'
-    move(canvas, rise(18), { duration: 460, easing: glide }).startTime = at
-    move(front.querySelector('.intro-hello')!, rise(12), { duration: 600, delay: kind === 'quick' ? 160 : 1000, easing: glide }).startTime = at
-    later(check, Math.max(0, began + OPENS[kind] - performance.now()))
+    move(canvas, rise(18), { duration: 460 / pace, easing: glide }).startTime = at
+    move(front.querySelector('.intro-hello')!, rise(12), { duration: 600 / pace, delay: 1000 / pace, easing: glide }).startTime = at
+    later(check, Math.max(0, began + opens - performance.now()))
   }
 
   const finish = () => {
@@ -86,19 +103,25 @@ export function playIntro(kind: Kind) {
     later(finish, LIFT + 160)
   }
 
+  // A refresh is for the feeds, so it waits for them too.
+  let fed = !refreshing
+  if (refreshing)
+    void feeds().then(() => {
+      fed = true
+    })
   function check() {
-    if (ready() || performance.now() - began > OPENS[kind] + PATIENCE) open()
+    if ((fed && ready()) || performance.now() - began > opens + PATIENCE[kind]) open()
     else later(check, 40)
   }
-  const stopDrawing = draw(canvas, kind === 'quick', begin)
+  const stopDrawing = draw(canvas, pace, begin)
   // Whatever goes wrong, it opens.
-  later(open, 6000)
+  later(open, refreshing ? 14_000 : 6000)
   // A tap goes straight in.
   el.addEventListener('pointerdown', open)
 }
 
 /** Draws in a worker where that works, and on the page where it doesn't. Returns how to stop. */
-function draw(canvas: HTMLCanvasElement, full: boolean, begin: (at: number) => void): () => void {
+function draw(canvas: HTMLCanvasElement, pace: number, begin: (at: number) => void): () => void {
   const box = canvas.parentElement!
   const size = box.offsetWidth
   const top = box.getBoundingClientRect().top
@@ -118,12 +141,12 @@ function draw(canvas: HTMLCanvasElement, full: boolean, begin: (at: number) => v
     started = true
     const ctx = canvas.getContext('2d')
     if (!ctx) return
-    const paint = painter(ctx, frame, full)
+    const paint = painter(ctx, frame)
     const at = performance.now()
     begin(at)
     const tick = () => {
       if (over) return
-      paint(Math.max(0, performance.now() - at) / 1000)
+      paint((Math.max(0, performance.now() - at) / 1000) * pace)
       requestAnimationFrame(tick)
     }
     tick()
@@ -139,7 +162,7 @@ function draw(canvas: HTMLCanvasElement, full: boolean, begin: (at: number) => v
         if (!e.data) return here()
         started = true
         const off = canvas.transferControlToOffscreen()
-        worker!.postMessage({ canvas: off, frame, full } satisfies Start, [off])
+        worker!.postMessage({ canvas: off, frame, pace } satisfies Start, [off])
       }
       worker.onerror = here
       window.setTimeout(here, 1500)
@@ -156,7 +179,8 @@ function draw(canvas: HTMLCanvasElement, full: boolean, begin: (at: number) => v
 /** On starting the app: index.html already has the opening screen up if it's to play. */
 export function startIntro() {
   const kind = document.documentElement.dataset.intro
-  if (kind) playIntro(kind === 'quick' ? 'quick' : 'full')
+  if (kind) playIntro(kind as Kind)
+  else if (wantsFresh()) void feeds()
   watchAway(() => {
     if (installed() && introOn() && !document.querySelector('[role="dialog"]')) playIntro('full')
   })
