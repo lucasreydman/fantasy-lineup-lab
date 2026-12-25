@@ -8,6 +8,7 @@ import type { BracketMatch, League, MatchupRow, Player, Team } from '../lib/type
 import { Card, Empty, WeekNav } from './bits'
 import { LongTermTeams } from './LongTerm'
 import { FinishedSeason } from './Outlook'
+import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
 import { shortName } from './PlayerRow'
 import { Dots, fmt1, PlayerAvatar, PosText, SlotBadge, TeamAvatar } from './ui'
@@ -82,6 +83,7 @@ function Ending({ league, teams, players, meRosterId, over, view, refresh }: Pro
     }
   }, [league.league_id, over, refresh, attempt])
 
+  const arrived = useArrived(!!winners)
   const me = teams.find((t) => t.rosterId === meRosterId)!
   const chopped = choppedWeek(league, me)
   const last = chopped ?? finalWeek(league)
@@ -99,7 +101,7 @@ function Ending({ league, teams, players, meRosterId, over, view, refresh }: Pro
       </div>
     )
   }
-  if (!winners)
+  if (!winners || !arrived)
     return (
       <div className="mb-4 rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
         {failed ? (
@@ -110,7 +112,7 @@ function Ending({ league, teams, players, meRosterId, over, view, refresh }: Pro
             </button>
           </>
         ) : (
-          <Loader bare steps={[{ says: ['Reading the bracket…', 'Finding the champion…'], done: false }]} />
+          <Loader id="season" done={!!winners} bare steps={[{ says: ['Reading the bracket…', 'Finding the champion…'], done: false }]} />
         )}
       </div>
     )

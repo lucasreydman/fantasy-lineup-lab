@@ -5,7 +5,10 @@ import { UpdateNote } from './components/UpdateNote'
 import { TabBar, type Tab } from './components/TabBar'
 import { InstallButton, InstallSheet, inPhoneBrowser, useInstall } from './components/InstallApp'
 import type { LabState } from './components/Lab'
-import { Loader } from './components/Loader'
+import { Arrive, Loader } from './components/Loader'
+import { wait } from './lib/arrive'
+import { ArrangeLeagues } from './components/ArrangeLeagues'
+import { Sheet } from './components/Sheet'
 import { Dots, solid, TeamAvatar } from './components/ui'
 import { forgetAccount, lastLeague, leaguesOf, readAccount, readArrangement, rememberLeague, saveAccount, saveArrangement, updateAccount, type Account } from './lib/account'
 import { DEMO_ID } from './lib/demoId'
@@ -52,6 +55,7 @@ const VIEWS: Tab<View>[] = [
 // Each page's code comes on its own: the one you're opening first, the rest once the phone is idle.
 const Guide = lazily(() => import('./components/Guide').then((m) => m.Guide))
 const Lab = lazily(() => import('./components/Lab').then((m) => memo(m.Lab)))
+const Settings = lazily(() => import('./components/Settings').then((m) => m.Settings))
 const Colors = lazily(() => import('./components/Colors').then((m) => m.Colors))
 const Landing = lazily(() => import('./components/Landing').then((m) => m.Landing))
 const LeagueSheet = lazily(() => import('./components/LeagueSheet').then((m) => m.LeagueSheet))
@@ -129,7 +133,7 @@ export default function App() {
   // The page about the app comes first in a phone's browser, until you've said you'll use it there. Not for a link to a league.
   const [front, setFront] = useState(opensOnFront)
   const [leagueParam, setLeagueParam] = useState(() => (front ? null : openingLeague()))
-  const [sheet, setSheet] = useState<'install' | 'leagues' | 'guide' | 'tour' | 'colors' | null>(null)
+  const [sheet, setSheet] = useState<'install' | 'leagues' | 'guide' | 'tour' | 'colors' | 'settings' | 'arrange' | null>(null)
   const closeSheet = () => setSheet(null)
   const [view, setView] = useState<View>(() => readParams().view)
   const [visited, setVisited] = useState<Set<View>>(() => new Set<View>([readParams().view]))
@@ -321,6 +325,10 @@ export default function App() {
   const liveSeason = loaded && state && !over && loaded.league.season === state.season && state.season_type === 'regular' ? state.season : null
   const live = useLive(liveSeason, loaded?.currentWeek ?? 1, !!loaded && startsDefenders(loaded.league))
   const anyLive = live?.anyLive ?? false
+  // The league is in: how long that took is how long to expect next time.
+  useEffect(() => {
+    if (leagueId) wait.handedOver()
+  }, [leagueId])
   const future = useLoadLongTerm(loaded?.league, loaded?.teams ?? NO_TEAMS, loaded?.players, refresh)
 
   // Who's locked in which slot, for the trade lab and Power rankings: the week's own lineups, read again at each
@@ -600,10 +608,10 @@ export default function App() {
   const settledIn = !!loaded && loaded.mine !== null
   useEffect(() => {
     if (!settledIn) return
-    return whenIdle([...VIEWS.map((v) => PAGE[v.id].preload), LeagueSheet.preload, Colors.preload, Guide.preload, Tour.preload], 2500)
+    return whenIdle([...VIEWS.map((v) => PAGE[v.id].preload), LeagueSheet.preload, Settings.preload, Colors.preload, Guide.preload, Tour.preload], 2500)
   }, [settledIn])
   useEffect(() => {
-    if (account && !settledIn) return whenIdle([MyTeam.preload, WhichTeam.preload])
+    if (account && !settledIn) return whenIdle([MyTeam.preload, WhichTeam.preload, Settings.preload, Colors.preload])
   }, [account, settledIn])
 
   // The first league you open comes with a look around. Not when a link brought you to a trade, or to someone else's league.
@@ -666,11 +674,13 @@ export default function App() {
           {(loaded || account) && (
             <button
               type="button"
-              onClick={() => setSheet('guide')}
-              aria-label="How it works"
+              onClick={() => setSheet('settings')}
+              data-tour="settings"
+              aria-label="Settings"
+              aria-haspopup="dialog"
               className={`flex size-10 shrink-0 items-center justify-center rounded-full bg-panel-2 text-[15px] font-bold text-muted transition hover:bg-panel-3 hover:text-ink ${loaded ? '' : install.installed ? 'ml-auto' : 'max-sm:ml-auto'}`}
             >
-              ?
+              <Gear />
             </button>
           )}
         </div>
@@ -697,6 +707,8 @@ export default function App() {
           </Suspense>
         ) : error && !loaded && (account || leagueParam) ? null : loading || (!state && (account || leagueParam)) || (leagueParam && !loaded) ? (
           <Loader
+            id={leagueParam === DEMO_ID ? 'demo' : leagueParam ? 'open' : 'page'}
+            then={leagueParam ? view : 'leagues'}
             bones={leagueParam ? 6 : 0}
             steps={[
               { says: ['Connecting to Sleeper…'], done: !!state },
@@ -716,7 +728,9 @@ export default function App() {
           />
         ) : loaded && loaded.mine === null ? (
           <Suspense fallback={<Opening />}>
-            <WhichTeam teams={loaded.teams} onPick={claim} />
+            <Arrive>
+              <WhichTeam teams={loaded.teams} onPick={claim} />
+            </Arrive>
           </Suspense>
         ) : loaded && state && loaded.mine !== null ? (
           <LongTermContext value={future}>
@@ -741,6 +755,7 @@ export default function App() {
             )}
             {standIn && (
               <Pane on>
+              <Arrive>
               <NotStarted
                 league={loaded.league}
                 team={me!}
@@ -750,10 +765,11 @@ export default function App() {
                 title={VIEWS.find((v) => v.id === view)!.label}
                 onPlayers={loaded.noProjections ? undefined : () => show('players')}
               />
+              </Arrive>
               </Pane>
             )}
             {!over && !out && !waiting && (visited.has('team') || visited.has('players')) && (
-              <Pane on={view === 'team'}>
+              <Pane on={view === 'team'} id="team">
                 <MyTeam
                   key={loaded.league.league_id}
                   league={loaded.league}
@@ -773,7 +789,7 @@ export default function App() {
               </Pane>
             )}
             {!waiting && visited.has('matchup') && (
-              <Pane on={view === 'matchup'}>
+              <Pane on={view === 'matchup'} id="matchup">
                 <Matchup
                   key={loaded.league.league_id}
                   league={loaded.league}
@@ -791,7 +807,7 @@ export default function App() {
               </Pane>
             )}
             {!over && !out && !waiting && visited.has('trade') && (
-              <Pane on={view === 'trade'}>
+              <Pane on={view === 'trade'} id="trade">
                 <Lab
                   key={loaded.league.league_id}
                   league={loaded.league}
@@ -808,7 +824,7 @@ export default function App() {
               </Pane>
             )}
             {!over && !loaded.noProjections && visited.has('players') && (
-              <Pane on={view === 'players'}>
+              <Pane on={view === 'players'} id="players">
                 <Players
                   key={loaded.league.league_id}
                   league={loaded.league}
@@ -826,7 +842,7 @@ export default function App() {
               </Pane>
             )}
             {!over && !waiting && visited.has('power') && (
-              <Pane on={view === 'power'}>
+              <Pane on={view === 'power'} id="power">
                 <Rankings
                   key={loaded.league.league_id}
                   league={loaded.league}
@@ -841,7 +857,7 @@ export default function App() {
               </Pane>
             )}
             {!loaded.noProjections && visited.has('history') && (
-              <Pane on={view === 'history'}>
+              <Pane on={view === 'history'} id="history">
                 <TradeHistory
                   key={loaded.league.league_id}
                   league={loaded.league}
@@ -872,8 +888,6 @@ export default function App() {
               onRecheck={recheckLeagues}
               mode={safeGet(MODE_KEY) === 'sleeper' ? 'sleeper' : 'lab'}
               onPick={(id) => pick(id)}
-              onSignOut={signOut}
-              onColors={() => setSheet('colors')}
               onInstall={install.installed ? undefined : () => setSheet('install')}
             />
           ) : (
@@ -908,10 +922,43 @@ export default function App() {
       {sheet === 'install' && <InstallSheet onClose={closeSheet} />}
       <Suspense fallback={null}>
       {sheet === 'guide' && <Guide onClose={closeSheet} onTour={canTour ? () => setSheet('tour') : undefined} />}
-      {sheet === 'colors' && <Colors onClose={closeSheet} />}
+      {sheet === 'colors' && <Colors onClose={closeSheet} onBack={() => setSheet('settings')} />}
+      {sheet === 'settings' && (
+        <Settings
+          account={account}
+          league={loaded?.league}
+          team={me}
+          mode={loaded ? mode : safeGet(MODE_KEY) === 'sleeper' ? 'sleeper' : 'lab'}
+          onMode={chooseMode}
+          onColors={() => setSheet('colors')}
+          onLeagues={account && leagues && leagues.length > 1 ? () => setSheet('arrange') : undefined}
+          onTeam={() => {
+            closeSheet()
+            window.scrollTo(0, 0)
+            setLoaded((cur) => cur && { ...cur, mine: null })
+          }}
+          onGuide={() => setSheet('guide')}
+          onTour={canTour ? () => setSheet('tour') : undefined}
+          onInstall={install.installed ? undefined : () => setSheet('install')}
+          onSignIn={() => {
+            closeSheet()
+            leave()
+          }}
+          onSignOut={signOut}
+          version={VERSION}
+          onClose={closeSheet}
+        />
+      )}
+      {sheet === 'arrange' && leagues && (
+        <Sheet title="Pin or reorder leagues" onClose={closeSheet} onBack={() => setSheet('settings')}>
+          <div className="p-4">
+            <ArrangeLeagues leagues={leagues} arrangement={arrangement} onArrange={arrange} onDone={() => setSheet('settings')} />
+          </div>
+        </Sheet>
+      )}
       {sheet === 'leagues' && loaded && (
         <LeagueSheet
-          onColors={() => setSheet('colors')}
+          onSettings={() => setSheet('settings')}
           account={account}
           current={loaded.league}
           leagues={leagues}
@@ -927,7 +974,6 @@ export default function App() {
             closeSheet()
             leave()
           }}
-          onSignOut={signOut}
           onClose={closeSheet}
         />
       )}
@@ -965,13 +1011,13 @@ const NOTHING: Got = { league: false, players: false, reports: false, weeks: 0, 
 type Opened = { league: League; rosters: Roster[]; users: LeagueUser[]; meId: string | null }
 
 /** One tab's page: kept once visited, only shown while it's on. */
-const Pane = ({ on, children }: { on: boolean; children: ReactNode }) => (
+const Pane = ({ on, id, children }: { on: boolean; id?: string; children: ReactNode }) => (
   <div className={on ? 'view' : 'hidden'}>
-    <Suspense fallback={<Opening />}>{children}</Suspense>
+    <Suspense fallback={<Opening then={id} />}>{children}</Suspense>
   </div>
 )
 
-const Opening = () => <Loader bones={6} steps={[{ says: ['Opening the page…'], done: false }]} />
+const Opening = ({ then }: { then?: string }) => <Loader id="page" then={then} bones={6} steps={[{ says: ['Opening the page…'], done: false }]} />
 
 /** Projections and sportsbook lines are fetched again this often. */
 const SLOW_BEAT = 5 * 60_000
@@ -1014,3 +1060,10 @@ function safeSet(key: string, value: string | null) {
 function Logo() {
   return <LogoMark size={34} />
 }
+
+const Gear = () => (
+  <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <circle cx="12" cy="12" r="3.2" />
+    <path d="M10.3 3h3.4l.5 2.6 1.9 1.1 2.5-.9 1.7 3-2 1.7v2.2l2 1.7-1.7 3-2.5-.9-1.9 1.1-.5 2.6h-3.4l-.5-2.6-1.9-1.1-2.5.9-1.7-3 2-1.7v-2.2l-2-1.7 1.7-3 2.5.9 1.9-1.1z" />
+  </svg>
+)

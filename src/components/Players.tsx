@@ -11,6 +11,7 @@ import type { League, Player, Team } from '../lib/types'
 import { useLeagueBoard, type LeagueBoard } from '../lib/useProjections'
 import type { SharedPickups } from '../lib/trade'
 import { BoardSheet, opponentOf } from './BoardSheet'
+import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
 import { shortName } from './PlayerRow'
 import { useLongTerm } from '../lib/useLongTerm'
@@ -59,8 +60,10 @@ function gradeBands(m: PositionMath, teams: number) {
 
 const pct = (x: number) => (x >= 1 ? '100%' : x >= 0.995 ? '>99%' : x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
 
-const Ranking = ({ loaded = false }: { loaded?: boolean }) => (
+const Ranking = ({ loaded = false, done = false }: { loaded?: boolean; done?: boolean }) => (
   <Loader
+    id="players"
+    done={done}
     bones={8}
     steps={[
       { says: ["Loading everyone's projections…", 'Every week left, every player…'], done: loaded },
@@ -157,6 +160,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
   const myTeam = undrafted ? undefined : teams.find((t) => t.rosterId === meRosterId)
   const pickups = shared?.rosterId === meRosterId ? shared.list : null
 
+  const arrived = useArrived(!!board && !!rankings)
   if (error)
     return (
       <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
@@ -166,7 +170,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
         </button>
       </div>
     )
-  if (!board || !rankings) return <Ranking loaded={!!board} />
+  if (!board || !rankings || !arrived) return <Ranking loaded={!!board} done={!!board && !!rankings} />
 
   const all = pos === 'ALL'
   const q = query.trim().toLowerCase()

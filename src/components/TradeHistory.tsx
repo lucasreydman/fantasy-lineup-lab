@@ -18,6 +18,7 @@ import type { League, Player, Team } from '../lib/types'
 import { availabilityOn, getAbsences } from '../lib/useProjections'
 import { Fold } from './Fold'
 import { Who } from './bits'
+import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
 import { shortName } from './PlayerRow'
 import { TradeMarket } from './TradeMarket'
@@ -158,6 +159,8 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
   const dynasty = isDynasty(league)
   /** Dynasty leagues: every trade since the league began, not just this season's. */
   const [every, setEvery] = useState(false)
+  /** How much of a dynasty league's pricing is done. */
+  const [priced, setPriced] = useState(0)
 
   useEffect(() => {
     let live = true
@@ -290,7 +293,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
       if (!dynasty) return inPoints()
       // The points give what each player has scored since. The grades are on market value, picks included.
       const points = await inPoints().catch(() => null)
-      const { trades, reversed, day } = await gradeDynasty(league, teams, every, points?.trades ?? [])
+      const { trades, reversed, day } = await gradeDynasty(league, teams, every, points?.trades ?? [], (x) => live && setPriced(x))
       return { trades, reversed, marketDay: day, faab: points?.faab ?? { rate: 0, claims: 0, spent: 0, estimated: false } }
     }
     load().then(
@@ -321,6 +324,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
     return () => window.clearTimeout(t)
   }, [focus])
 
+  const arrived = useArrived(!!trades)
   const canGoBack = dynasty && !!league.previous_league_id && league.previous_league_id !== '0'
   const seasons = canGoBack && (
     <div className="mt-3 flex w-fit max-w-full rounded-full bg-panel-2 p-1 ring-1 ring-line">
@@ -333,6 +337,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
             if (every === on) return
             gradedOnce.current = false
             setData(null)
+            setPriced(0)
             setLimit(PAGE)
             setEvery(on)
           }}
@@ -360,13 +365,16 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
         </button>
       </div>
     )
-  if (!data || !trades)
+  if (!data || !trades || !arrived)
     return (
       <Loader
+        id={every ? 'history:every' : dynasty ? 'history:dynasty' : 'history'}
+        done={!!trades}
         bones={4}
         steps={[
           { says: [every ? 'Going back to your first season…' : 'Finding every trade in your league…', 'Reading the waiver claims too…'], done: got > 0 },
-          { says: ["Loading what everyone was projected for, then and now…", 'Adding up what each player has scored since…', 'Checking who still has him…', dynasty ? 'Pricing every player and pick on the day…' : 'Judging both sides of each trade…'], done: Math.max(0, got - 1) / FEEDS },
+          { says: ["Loading what everyone was projected for, then and now…", 'Adding up what each player has scored since…', 'Checking who still has him…', ...(dynasty ? [] : ['Judging both sides of each trade…'])], done: Math.max(0, got - 1) / FEEDS },
+          ...(dynasty ? [{ says: ['Pricing every player and pick on the day…', 'Seeing who each pick turned into…', 'Judging both sides of each trade…'], done: priced }] : []),
         ]}
       />
     )

@@ -17,6 +17,7 @@ import { opponentLabel } from './PlayerRow'
 import { PlayerSheet } from './PlayerSheet'
 import { ProjectionToggle } from './ProjectionToggle'
 import { TradeAlerts } from './TradeAlerts'
+import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
 import { FA, IR, TeamPanel, type MoveKey } from './TeamPanel'
 import { TradeBar } from './TradeBar'
@@ -349,6 +350,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
     else if (owns(partner, id)) setReceive((r) => toggle(r, id, !r.includes(id)))
   }
 
+  const arrived = useArrived(missing === 0)
   const closed = tradesClosed(league, currentWeek)
   const weekIdx = view.weeks.indexOf(viewWeek)
 
@@ -450,8 +452,10 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
             Try again
           </button>
         </div>
-      ) : missing > 0 ? (
+      ) : !arrived ? (
         <Loader
+          id="trade"
+          done={missing === 0}
           bones={5}
           steps={[{ says: ['Reading both rosters…', "Projecting every player's week…", 'Setting both best lineups…'], done: 1 - missing / wanted.ids.length }]}
         />

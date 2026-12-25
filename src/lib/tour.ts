@@ -19,8 +19,8 @@ export interface TourStep {
 
 export function tourSteps({ name, chopped, bestBall }: TourLeague): TourStep[] {
   return [
-    { title: 'Welcome to Lineup Lab', body: `Here's a one-minute look around, using ${name}. You can see it again any time from the ? at the top.` },
-    { view: 'team', target: 'league', title: 'Your league', body: 'You\'re looking at this league. Tap its name to switch to another one or sign out.' },
+    { title: 'Welcome to Lineup Lab', body: `Here's a one-minute look around, using ${name}. You can see it again any time from Settings, the gear at the top.` },
+    { view: 'team', target: 'league', title: 'Your league', body: 'You\'re looking at this league. Tap its name to switch to another one.' },
     {
       view: 'team',
       target: 'moves',
@@ -55,7 +55,7 @@ export function tourSteps({ name, chopped, bestBall }: TourLeague): TourStep[] {
       body: `The rest of the season, played out thousands of times. ${chopped ? 'It shows who has the strongest team left.' : 'It shows who has the best team, and everyone\'s chance of winning the title.'}`,
     },
     { view: 'history', target: 'history', title: 'Who won each trade', body: 'Every trade in your league, judged on the day it was made and again on how it looks now. In a dynasty league, draft picks count too.' },
-    { title: "You're all set", body: 'Not sure what a word or number means? Tap the ? at the top. It explains everything in plain words.' },
+    { title: "You're all set", view: 'team', target: 'settings', body: 'The gear opens Settings: colors, your account, and How it works, which explains every word and number.' },
   ]
 }
 

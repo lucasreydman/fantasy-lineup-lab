@@ -13,6 +13,7 @@ import { useLiveWeek } from '../lib/useLiveWeek'
 import type { LiveWeek } from '../lib/live'
 import { BoardSheet } from './BoardSheet'
 import { BEST_BALL_LOW } from './bits'
+import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
 import { nameWrap, shortName } from './PlayerRow'
 import { ProjectionToggle } from './ProjectionToggle'
@@ -131,6 +132,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
     [chopped, board, rows, teams, live, league, players, currentWeek],
   )
 
+  const arrived = useArrived(!!board && !!rows)
   if (error || loadError)
     return (
       <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
@@ -147,9 +149,11 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
         </button>
       </div>
     )
-  if (!board || !rows)
+  if (!board || !rows || !arrived)
     return (
       <Loader
+        id="matchup"
+        done={!!board && !!rows}
         bones={6}
         steps={[
           { says: ['Getting both lineups…', "Checking who's still to play…"], done: !!rows },

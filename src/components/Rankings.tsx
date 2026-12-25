@@ -18,6 +18,7 @@ import type { BracketMatch, League, Player, Team } from '../lib/types'
 import { useLongTerm } from '../lib/useLongTerm'
 import { LongTermTeams } from './LongTerm'
 import { FinishedSeason, Outlook } from './Outlook'
+import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
 import { shortName } from './PlayerRow'
 import { Dots, fmt1, PlayerAvatar, plainError, PosText, signed, TeamAvatar } from './ui'
@@ -266,7 +267,8 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
     }
   }, [league, teams, players, weeks, firstWeek, currentWeek, chopped, playoffs.start, playoffs.end, attempt, finals, haveLive, refresh, active])
 
-  if (over)
+  const arrived = useArrived(!!data || !!over)
+  if (over && arrived)
     return (
       <div className="space-y-6">
         <FinishedSeason winners={over} teams={teams} meRosterId={meRosterId} />
@@ -289,9 +291,11 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
         </button>
       </div>
     )
-  if (!data)
+  if (!data || !arrived)
     return (
       <Loader
+        id="power"
+        done={!!data || !!over}
         bones={8}
         steps={[
           { says: ["Loading every team's roster and schedule…", 'Projecting every week left…'], done: share !== null },

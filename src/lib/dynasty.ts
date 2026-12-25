@@ -180,7 +180,7 @@ export interface DynastyTrades {
 }
 
 /** This season's trades, or every one since the league began, graded on market value. */
-export async function gradeDynasty(league: League, teams: Team[], everySeason: boolean, points: TradeEval[]): Promise<DynastyTrades> {
+export async function gradeDynasty(league: League, teams: Team[], everySeason: boolean, points: TradeEval[], onShare: (share: number) => void = () => undefined): Promise<DynastyTrades> {
   const seasons = [league]
   while (everySeason && seasons.length < 12) {
     const before = seasons[seasons.length - 1].previous_league_id
@@ -196,7 +196,17 @@ export async function gradeDynasty(league: League, teams: Team[], everySeason: b
   const byDate = (a: RawTrade, b: RawTrade) => when(a) - when(b)
   const trades = loaded.flatMap((x) => x.kept).sort(byDate)
   const days = [...new Set(trades.map((t) => valueDay(when(t))))]
-  const [today, ...past] = await Promise.all([getValues(), ...days.map((d) => getValues(d).catch(() => null))])
+  // Reading the seasons is about a fifth of it; the rest is a price list for each week with a trade.
+  onShare(0.2)
+  let priced = 0
+  const [today, ...past] = await Promise.all([
+    getValues(),
+    ...days.map((d) =>
+      getValues(d)
+        .catch(() => null)
+        .finally(() => onShare(0.2 + (0.78 * ++priced) / days.length)),
+    ),
+  ])
   const onDay = new Map(days.map((d, i) => [d, past[i]]))
 
   const qb = startsTwoQbs(league.roster_positions) ? 1 : 0
