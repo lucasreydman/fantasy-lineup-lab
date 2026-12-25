@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b1533" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Invite a friend to Lineup Lab</title>
+    <style>
+      body { margin: 0; min-height: 100svh; box-sizing: border-box; padding: 24px 20px; display: grid; place-content: center; grid-template-columns: minmax(0, 440px); gap: 12px; background: #0b1533; color: #fff; font: 17px/1.4 system-ui, sans-serif; }
+      h1 { margin: 0 0 4px; font-size: 28px; line-height: 1.15; }
+      img { display: block; width: 100%; height: auto; aspect-ratio: 1200 / 630; border-radius: 16px; border: 1px solid #283b72; box-sizing: border-box; margin-bottom: 8px; }
+      button, a { box-sizing: border-box; width: 100%; padding: 17px; border: 0; border-radius: 16px; font: 600 18px/1.2 system-ui, sans-serif; text-align: center; text-decoration: none; cursor: pointer; }
+      button { background: #ff8a33; color: #0b1533; }
+      a { background: #283b72; color: #fff; }
+      p { margin: 0; min-height: 48px; color: #c0cbee; text-align: center; user-select: text; }
+    </style>
+  </head>
+  <body>
+    <h1>Invite a friend</h1>
+    <img src="/invite.png" alt="You're invited to Lineup Lab, early access" />
+    <button type="button">Copy invite link</button>
+    <a hidden>Open Messages</a>
+    <p role="status">Your friend sees this picture. Send the link by itself.</p>
+    <script>
+      const link = location.origin + '/invite'
+      const [button, text, note] = ['button', 'a', 'p'].map((s) => document.querySelector(s))
+      // Computers other than a Mac have no Messages to open.
+      if (/iPhone|iPad|Macintosh|Android/.test(navigator.userAgent)) {
+        text.href = 'sms:?&body=' + encodeURIComponent(link)
+        text.hidden = false
+      }
+      button.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(link)
+          button.textContent = 'Copied'
+          note.textContent = 'Now paste it in iMessage and send it by itself.'
+        } catch {
+          note.textContent = 'Press and hold to copy: ' + link
+        }
+      }
+    </script>
+  </body>
+</html>

@@ -1,4 +1,5 @@
 import { execSync } from 'node:child_process'
+import { readFileSync, writeFileSync } from 'node:fs'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig, type Plugin } from 'vite'
@@ -61,6 +62,24 @@ const stylesLast = (): Plugin => ({
   },
 })
 
+/** /invite: the same app, with a card that says you're invited when the link is pasted in a chat. Copied from /share (public/share.html). */
+const invitePage = (): Plugin => ({
+  name: 'invite-page',
+  apply: 'build',
+  enforce: 'post',
+  writeBundle({ dir }) {
+    const swap = (page: string, from: string, to: string) => {
+      if (!page.includes(from)) throw new Error(`index.html no longer has ${from}`)
+      return page.replace(from, to)
+    }
+    let page = readFileSync(`${dir}/index.html`, 'utf8')
+    page = swap(page, 'property="og:title" content="Lineup Lab"', 'property="og:title" content="You\'re invited to Lineup Lab (early access)"')
+    page = swap(page, 'vercel.app/og.png', 'vercel.app/invite.png')
+    page = swap(page, 'content="Lineup Lab: set your best lineup"', 'content="You\'re invited to Lineup Lab, early access"')
+    writeFileSync(`${dir}/invite.html`, page)
+  },
+})
+
 export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(version()) },
   plugins: [
@@ -68,6 +87,7 @@ export default defineConfig({
     tailwindcss(),
     devApi(),
     stylesLast(),
+    invitePage(),
     VitePWA({
       registerType: 'autoUpdate',
       // Registered in src/lib/update.ts, which also reloads into a new version.
