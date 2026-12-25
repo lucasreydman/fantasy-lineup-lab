@@ -117,17 +117,9 @@ export class Liquid {
   bubbles: Bubble[] = []
   readonly source: number
 
-  /** `source`: how high above the mark the pour starts. `full`: already poured, and just set down. */
-  constructor(source: number, full = false) {
+  /** `source`: how high above the mark the pour starts. */
+  constructor(source: number) {
     this.source = source
-    if (!full) return
-    this.t = POUR.to + 1
-    this.share = 1
-    this.level = FULL_Y
-    for (let i = 0; i < N; i++) {
-      const u = (at(i) - 37) / 142
-      this.h[i] = 3.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, u)))
-    }
   }
 
   run(to: number) {

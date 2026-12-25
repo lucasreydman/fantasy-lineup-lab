@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { FLOOR, FULL_Y, levelAt, Liquid, POUR, POUR_X, walls } from './liquid'
+import { aged } from '../lib/refresh'
 import { newDay } from './when'
 
 describe('the pour', () => {
@@ -39,14 +40,15 @@ describe('the pour', () => {
 })
 
 describe('when it plays', () => {
-  const script = [...readFileSync('index.html', 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((s) => s.includes('dataset.intro'))!
+  const script = [...readFileSync('index.html', 'utf8').matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((s) => s.includes('d.intro'))!
   const now = 1_800_000_000_000
-  const start = (o: { installed?: boolean; type?: string; reduced?: boolean; store?: Record<string, string> } = {}) => {
-    const { installed = true, type = 'navigate', reduced = false, store = {} } = o
+  const start = (o: { installed?: boolean; type?: string; reduced?: boolean; store?: Record<string, string>; again?: boolean } = {}) => {
+    const { installed = true, type = 'navigate', reduced = false, store = {}, again = false } = o
     const saved: Record<string, string> = { account: '{}', ...store }
     const dataset: { intro?: string } = {}
-    new Function('localStorage', 'navigator', 'matchMedia', 'performance', 'document', 'Date', script)(
+    new Function('localStorage', 'sessionStorage', 'navigator', 'matchMedia', 'performance', 'document', 'Date', script)(
       { getItem: (k: string) => saved[k] ?? null },
+      { getItem: () => (again ? '1' : null), removeItem: () => undefined },
       {},
       (q: string) => ({ matches: q.includes('standalone') ? installed : reduced }),
       { getEntriesByType: () => [{ type }] },
@@ -68,6 +70,18 @@ describe('when it plays', () => {
     expect(start({ store: { account: '' } })).toBeUndefined()
     expect(start({ reduced: true })).toBeUndefined()
     expect(start({ store: { intro: 'off' } })).toBeUndefined()
+  })
+
+  it('plays anywhere after "Refresh everything", unless it is off', () => {
+    expect(start({ again: true, installed: false, type: 'reload', store: { account: '' } })).toBe('refresh')
+    expect(start({ again: true, store: { intro: 'off' } })).toBeUndefined()
+    expect(start({ again: true, reduced: true })).toBeUndefined()
+  })
+
+  it('has the player list fetched again, but keeps the old one', () => {
+    expect(aged(`{"t":${now - 7_200_000},"v":[1]}`, now)).toBe(`{"t":${now - 90_000_000},"v":[1]}`)
+    expect(aged(`{"t":${now - 60_000},"v":[1]}`, now)).toBeNull()
+    expect(aged('', now)).toBeNull()
   })
 
   it('plays on coming back only on a new day', () => {

@@ -26,6 +26,9 @@ const MINE = 'myTeam:'
 /** Where the username lived before there was signing in. */
 const OLD = { name: 'sleeper:username', id: 'sleeper:userId' }
 
+/** What you'd like to be called here, when it isn't your Sleeper name. */
+const NICKNAME = 'nickname'
+
 type Stores = { local: Storage; session: Storage }
 const stores = (): Stores => ({ local: localStorage, session: sessionStorage })
 
@@ -48,6 +51,22 @@ export const readAccount = (given?: Stores) =>
       return id && username ? { id, username, name: username, avatar: null } : null
     },
     null,
+    given,
+  )
+
+/** Your name in Lineup Lab: the one you picked, or Sleeper's. */
+export const calledName = (a: Pick<Account, 'name'>, given?: Stores) => quietly((s) => s.session.getItem(NICKNAME) ?? s.local.getItem(NICKNAME), null, given) ?? a.name
+
+/** Blank goes back to the Sleeper name. */
+export const saveNickname = (name: string, given?: Stores) =>
+  quietly(
+    (s) => {
+      const clean = name.trim().replace(/\s+/g, ' ')
+      const store = visiting(s) ? s.session : s.local
+      if (clean) store.setItem(NICKNAME, clean)
+      else store.removeItem(NICKNAME)
+    },
+    undefined,
     given,
   )
 
@@ -74,7 +93,7 @@ export const forgetAccount = (given?: Stores) =>
   quietly(
     (s) => {
       for (const store of [s.local, s.session]) {
-        for (const k of [KEY, LAST_KEY, ORDER_KEY, OLD.id, OLD.name]) store.removeItem(k)
+        for (const k of [KEY, LAST_KEY, ORDER_KEY, NICKNAME, OLD.id, OLD.name]) store.removeItem(k)
         const mine = Array.from({ length: store.length }, (_, i) => store.key(i)).filter((k) => k?.startsWith(MINE))
         for (const k of mine) store.removeItem(k!)
       }
