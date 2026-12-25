@@ -5,8 +5,11 @@ import { still } from '../lib/arrive'
 import type { Account } from '../lib/account'
 import type { ProjectionMode } from '../lib/scoring'
 import { leagueAvatar } from '../lib/sleeper'
-import { pickedTheme } from '../lib/themes'
+import { pickedTheme, THEMES } from '../lib/themes'
 import type { League, Team } from '../lib/types'
+import { SchemePreview } from './Colors'
+import { LabProjectionsIntro } from './LabProjectionsIntro'
+import { Overlay } from './Overlay'
 import { Sheet } from './Sheet'
 import { TeamAvatar } from './ui'
 
@@ -32,6 +35,8 @@ interface Props {
 /** Behind the gear: your account, how the app looks and works, and help. */
 export function Settings({ account, league, team, mode, onMode, onColors, onLeagues, onTeam, onGuide, onTour, onInstall, onSignIn, onSignOut, version, onClose }: Props) {
   const [opening, setOpening] = useState(introOn)
+  const [over, setOver] = useState<'sure' | 'how' | null>(null)
+  const theme = pickedTheme()
   return (
     <Sheet title="Settings" onClose={onClose}>
       <div className="space-y-5 p-4 pb-6">
@@ -39,7 +44,7 @@ export function Settings({ account, league, team, mode, onMode, onColors, onLeag
           {account ? (
             <>
               <TeamAvatar key={account.avatar} url={leagueAvatar(account.avatar)} name={account.name} size={44} />
-              <div className="min-w-0 flex-1">
+              <div className="min-w-[8.5rem] flex-1">
                 <div className="text-[12px] text-muted">Signed in as</div>
                 <div className="break-words text-[15px] font-semibold">{account.name}</div>
               </div>
@@ -59,33 +64,29 @@ export function Settings({ account, league, team, mode, onMode, onColors, onLeag
 
         <Group title="Look">
           <Row
-            label="Colors"
-            value={pickedTheme().name}
+            label="Color scheme"
+            value={theme === THEMES[0] ? `${theme.name} (default)` : theme.name}
             onClick={onColors}
-            aside={
-              <span aria-hidden className="flex gap-1">
-                {['bg-bg', 'bg-brand', 'bg-up', 'bg-qb'].map((x) => (
-                  <span key={x} className={`size-4 rounded-full ring-1 ring-ink/25 ${x}`} />
-                ))}
-              </span>
-            }
+            aside={<SchemePreview theme={theme} small />}
           />
           {account && !still() && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5">
-              <div className="min-w-40 flex-1">
+            <div className="flex items-center gap-3 px-4 py-2.5">
+              <div className="min-w-0 flex-1">
                 <div className="text-[14px] font-semibold">Opening animation</div>
-                <p className="text-[12px] text-muted">Plays when you open the app from your home screen.</p>
+                <p className="text-[12px] text-muted">
+                  Plays when you open the app from your home screen.{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose()
+                      playIntro('full')
+                    }}
+                    className="relative font-semibold text-brand after:absolute after:-inset-x-2 after:-inset-y-3 after:content-[''] hover:underline"
+                  >
+                    Play it now
+                  </button>
+                </p>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  onClose()
-                  playIntro('full')
-                }}
-                className="min-h-11 rounded-full bg-panel-3 px-4 text-[13px] font-semibold transition hover:bg-line"
-              >
-                Play
-              </button>
               <button
                 type="button"
                 role="switch"
@@ -108,20 +109,25 @@ export function Settings({ account, league, team, mode, onMode, onColors, onLeag
         <Group title="Leagues">
           <div className="px-4 py-3">
             <div className="text-[14px] font-semibold">Projections</div>
-            <p className="mt-0.5 text-[12px] text-muted">Lineup Lab adds ESPN and sportsbook numbers to Sleeper's.</p>
             <div className="mt-2.5 flex rounded-full bg-panel-3 p-1" role="group" aria-label="Projections">
               {(['lab', 'sleeper'] as const).map((m) => (
                 <button
                   key={m}
                   type="button"
                   aria-pressed={mode === m}
-                  onClick={() => onMode(m)}
+                  onClick={() => (m === 'sleeper' && mode !== m ? setOver('sure') : onMode(m))}
                   className={`min-h-9 flex-1 rounded-full px-4 text-[13px] font-semibold transition ${mode === m ? 'bg-brand text-bg' : 'text-muted hover:text-ink'}`}
                 >
                   {m === 'lab' ? 'Lineup Lab' : 'Sleeper'}
                 </button>
               ))}
             </div>
+            <p className="mt-2 text-[12px] text-muted">
+              {mode === 'lab' ? 'A blend of sportsbook odds, ESPN and Sleeper.' : 'The same numbers you see in Sleeper.'}{' '}
+              <button type="button" onClick={() => setOver('how')} className="relative font-semibold text-brand after:absolute after:-inset-x-2 after:-inset-y-3 after:content-[''] hover:underline">
+                How Lineup Lab's work
+              </button>
+            </p>
           </div>
           {onLeagues && <Row label="Pin or reorder leagues" onClick={onLeagues} />}
           {league && team && <Row label={`Your team in ${league.name}`} value={team.name} onClick={onTeam} />}
@@ -134,6 +140,32 @@ export function Settings({ account, league, team, mode, onMode, onColors, onLeag
         </Group>
         {version && <p className="text-center text-[12px] text-faint">Lineup Lab {version}. It updates by itself.</p>}
       </div>
+      {over === 'how' && <LabProjectionsIntro onClose={() => setOver(null)} />}
+      {over === 'sure' && (
+        <Overlay onClose={() => setOver(null)} aria-labelledby="sure-title" className="max-w-sm p-6">
+          <h2 id="sure-title" className="text-[22px]">
+            Switch to Sleeper's projections?
+          </h2>
+          <p className="mt-2 text-[14px] leading-relaxed text-muted">
+            Lineup Lab's numbers are built to give you an edge. Sleeper's are the ones everyone in your league already sees, so the advice here is unlikely to put you ahead of them.
+          </p>
+          <div className="mt-5 grid gap-2">
+            <button type="button" onClick={() => setOver(null)} className="min-h-12 rounded-xl bg-brand px-4 text-[14px] font-semibold text-bg transition hover:brightness-110">
+              Keep Lineup Lab
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onMode('sleeper')
+                setOver(null)
+              }}
+              className="min-h-12 rounded-xl px-4 text-[14px] font-semibold text-muted transition hover:bg-panel-2 hover:text-ink"
+            >
+              Use Sleeper's anyway
+            </button>
+          </div>
+        </Overlay>
+      )}
     </Sheet>
   )
 }

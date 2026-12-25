@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import { Overlay } from './Overlay'
-import type { BlendCtx } from '../lib/blend'
 
 const STEPS: { title: string; body: ReactNode }[] = [
   {
@@ -25,7 +24,7 @@ const STEPS: { title: string; body: ReactNode }[] = [
   },
 ]
 
-export function LabProjectionsIntro({ ctx, onClose }: { ctx: BlendCtx | null; onClose: () => void }) {
+export function LabProjectionsIntro({ onClose }: { onClose: () => void }) {
   return (
     <Overlay onClose={onClose} aria-labelledby="lab-intro-title" className="flex max-h-[92dvh] max-w-lg flex-col">
         {/* The button sits outside the scroll area: on a phone the explanation scrolls, and the
@@ -55,15 +54,6 @@ export function LabProjectionsIntro({ ctx, onClose }: { ctx: BlendCtx | null; on
           ))}
         </ol>
         <div className="mx-6 rounded-xl bg-panel-2 px-4 py-3 text-[12.5px] leading-relaxed text-muted">
-          {ctx ? (
-            <>
-              Right now: <span className="font-semibold text-ink">{ctx.stats.propsMatched}</span> player props,{' '}
-              <span className="font-semibold text-ink">{ctx.stats.games}</span> game lines and{' '}
-              <span className="font-semibold text-ink">{ctx.stats.espnMatched}</span> ESPN projections for Week{'\u00a0'}{ctx.week}.
-            </>
-          ) : (
-            'Loading this week’s props and lines…'
-          )}{' '}
           Books only price the current week, so later weeks use Sleeper's projection. Tap a
           player's points to see how each step moved them; the small number underneath is Sleeper's.
         </div>

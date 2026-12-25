@@ -99,8 +99,6 @@ function readParams() {
     recv: list('recv'),
     from: num('from'),
     to: num('to'),
-    // 'blend' is the pre-rename value; old shared links keep working
-    mode: (['lab', 'blend'].includes(q.get('proj') ?? '') ? 'lab' : q.get('proj') === 'sleeper' ? 'sleeper' : null) as ProjectionMode | null,
   }
 }
 
@@ -137,7 +135,7 @@ export default function App() {
   const closeSheet = () => setSheet(null)
   const [view, setView] = useState<View>(() => readParams().view)
   const [visited, setVisited] = useState<Set<View>>(() => new Set<View>([readParams().view]))
-  const [mode, setMode] = useState<ProjectionMode>('lab')
+  const [mode, setMode] = useState<ProjectionMode>(() => (safeGet(MODE_KEY) === 'sleeper' ? 'sleeper' : 'lab'))
   /** Counts up when the slow feeds should be fetched again. */
   const [refresh, setRefresh] = useState(0)
   const labState = useRef<LabState | null>(null)
@@ -223,7 +221,6 @@ export default function App() {
         if (turn !== opening.current) return
         const initial = labFromLink(params, teams, mine ?? teams[0].rosterId, currentWeek)
         labState.current = initial
-        setMode(params.mode ?? (safeGet(MODE_KEY) === 'sleeper' ? 'sleeper' : 'lab'))
         setLoaded({ league, users, teams, players, currentWeek, mine, noProjections, initial })
         if (mine !== null) rememberLeague(leagueId)
         // Opened on an older list: today's is fetched once the advice has its downloads, and takes its place.
@@ -460,7 +457,7 @@ export default function App() {
 
   // The URL always carries the league, the view and the trade in progress, so a refresh or a shared link lands in the same place.
   const writeUrl = useCallback(
-    (s: LabState, v: View, m: ProjectionMode) => {
+    (s: LabState, v: View) => {
       if (!loaded || loaded.mine === null) return
       const q = new URLSearchParams({ league: loaded.league.league_id, me: String(s.me), vs: String(s.partner) })
       if (v !== 'team') q.set('view', v)
@@ -468,15 +465,14 @@ export default function App() {
       if (s.receive.length) q.set('recv', s.receive.join(','))
       q.set('from', String(s.horizon.start))
       q.set('to', String(s.horizon.end))
-      q.set('proj', m)
       history.replaceState(history.state, '', `${location.pathname}?${q}`)
     },
     [loaded],
   )
 
   useEffect(() => {
-    if (loaded) writeUrl(labState.current ?? loaded.initial, view, mode)
-  }, [loaded, view, mode, writeUrl])
+    if (loaded) writeUrl(labState.current ?? loaded.initial, view)
+  }, [loaded, view, writeUrl])
 
   // After the address has the new tab in it, so a reload lands there.
   const lastView = useRef(view)
@@ -489,9 +485,9 @@ export default function App() {
   const syncUrl = useCallback(
     (s: LabState) => {
       labState.current = s
-      writeUrl(s, view, mode)
+      writeUrl(s, view)
     },
-    [writeUrl, view, mode],
+    [writeUrl, view],
   )
 
   /** How far down each tab was left. */
@@ -575,7 +571,7 @@ export default function App() {
       if (to.league !== leagueParam) return goTo(to.league, to.view)
       turnTo(to.view)
       // The trade may have changed since that entry was written.
-      if (loaded) writeUrl(labState.current ?? loaded.initial, to.view, mode)
+      if (loaded) writeUrl(labState.current ?? loaded.initial, to.view)
     }
   })
   useEffect(() => {
@@ -594,14 +590,12 @@ export default function App() {
     setLoaded({ ...loaded, mine: rosterId, initial })
   }
 
-  // Saved only when you choose it: a link's projections are for that visit.
   const chooseMode = (m: ProjectionMode) => {
     setMode(m)
     safeSet(MODE_KEY, m)
   }
 
   const onNavigate = useStable(show)
-  const onMode = useStable(chooseMode)
   const onLab = useStable(syncUrl)
 
   // With this page up, the code for everywhere else you might go next.
@@ -779,7 +773,6 @@ export default function App() {
                   currentWeek={loaded.currentWeek}
                   meRosterId={loaded.mine}
                   mode={mode}
-                  onMode={onMode}
                   onNavigate={onNavigate}
                   active={view === 'team'}
                   onMyPickups={shareMyPickups}
@@ -799,7 +792,6 @@ export default function App() {
                   over={over}
                   meRosterId={loaded.mine}
                   mode={mode}
-                  onMode={onMode}
                   active={view === 'matchup'}
                   live={live}
                   refresh={refresh}
@@ -816,7 +808,6 @@ export default function App() {
                   currentWeek={loaded.currentWeek}
                   initial={loaded.initial}
                   mode={mode}
-                  onMode={onMode}
                   onStateChange={onLab}
                   live={live}
                   refresh={refresh}
@@ -833,7 +824,6 @@ export default function App() {
                   currentWeek={loaded.currentWeek}
                   meRosterId={loaded.mine}
                   mode={mode}
-                  onMode={onMode}
                   live={live}
                   refresh={refresh}
                   undrafted={waiting === 'draft'}

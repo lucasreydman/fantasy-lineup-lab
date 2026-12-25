@@ -16,7 +16,7 @@ import { Loader } from './Loader'
 import { shortName } from './PlayerRow'
 import { useLongTerm } from '../lib/useLongTerm'
 import { LongTermPlayers } from './LongTerm'
-import { ProjectionToggle } from './ProjectionToggle'
+import { ProjectionNote } from './ProjectionNote'
 import { LostForGood, Who } from './bits'
 import { Dots, fmt1, gainOf, GradeChip, InjuryTag, PlayerAvatar, plainError, posColor, PosText, PracticeNote, signed, TeamAvatar } from './ui'
 
@@ -27,7 +27,6 @@ interface Props {
   currentWeek: number
   meRosterId: number
   mode: ProjectionMode
-  onMode: (m: ProjectionMode) => void
   /** The week in progress: game states and stat lines so far. */
   live?: LiveWeek | null
   /** Changes when the slow feeds (projections, lines) should be fetched again. */
@@ -102,7 +101,7 @@ function useScored(board: LeagueBoard | null, weeks: number[]) {
   return done
 }
 
-function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, onMode, live, refresh, undrafted = false, pickups: shared = null }: Props) {
+function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, live, refresh, undrafted = false, pickups: shared = null }: Props) {
   const { data: future } = useLongTerm()
   const [win, setWin] = useState<Window>('ros')
   const [pos, setPos] = useState('ALL')
@@ -221,7 +220,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
   const tradeLink = (id: string) => {
     const owner = ownerOf.get(id)
     if (!owner || !myTeam || owner.rosterId === meRosterId || !tradesOpen(league, currentWeek)) return undefined
-    return `?${new URLSearchParams({ league: league.league_id, view: 'trade', me: String(meRosterId), vs: String(owner.rosterId), recv: id, proj: mode })}`
+    return `?${new URLSearchParams({ league: league.league_id, view: 'trade', me: String(meRosterId), vs: String(owner.rosterId), recv: id })}`
   }
   // A player ruled out this week: the week he's likely to be back, or his odds of making the last one.
   const backOf = (id: string) => {
@@ -245,7 +244,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, on
             What's Value?
           </button>
         </div>
-        <ProjectionToggle mode={mode} onChange={onMode} blend={board.blend} />
+        <ProjectionNote mode={mode} blend={board.blend} />
       </div>
 
       {help && <Help rankings={rankings} unit={unit} />}

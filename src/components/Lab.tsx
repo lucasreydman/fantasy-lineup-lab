@@ -15,7 +15,7 @@ import { playerFlags, type Flag } from '../lib/flags'
 import { DropDock } from './DropDock'
 import { opponentLabel } from './PlayerRow'
 import { PlayerSheet } from './PlayerSheet'
-import { ProjectionToggle } from './ProjectionToggle'
+import { ProjectionNote } from './ProjectionNote'
 import { TradeAlerts } from './TradeAlerts'
 import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
@@ -41,7 +41,6 @@ interface Props {
   currentWeek: number
   initial: LabState
   mode: ProjectionMode
-  onMode: (m: ProjectionMode) => void
   onStateChange: (s: LabState) => void
   /** The week in progress: game states and stat lines so far. */
   live?: LiveWeek | null
@@ -58,7 +57,7 @@ const toggle = (list: string[], id: string, on: boolean) =>
   on ? (list.includes(id) ? list : [...list, id]) : list.filter((x) => x !== id)
 const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
 
-export function Lab({ league, teams, players, currentWeek, initial, mode, onMode, onStateChange, live, refresh = 0 }: Props) {
+export function Lab({ league, teams, players, currentWeek, initial, mode, onStateChange, live, refresh = 0 }: Props) {
   const [meId, setMeId] = useState(initial.me)
   const [partnerId, setPartnerId] = useState(initial.partner)
   const future = useLongTerm()
@@ -436,7 +435,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onMode
           value={horizon}
           onChange={setHorizon}
         />
-        <ProjectionToggle mode={mode} onChange={onMode} blend={blend} />
+        <ProjectionNote mode={mode} blend={blend} />
       </div>
 
       {missing > 0 && tried === wanted ? (

@@ -45,7 +45,7 @@ const NUMBERS: Term[] = [
   { word: 'Projected points', body: "What a player should score, using your league's scoring. Once his game starts, it's the points he has plus what's projected for the time left." },
   {
     word: 'Lineup Lab or Sleeper projections',
-    body: "Sleeper's are the ones you see in Sleeper. Lineup Lab's combine those with ESPN's, and with sportsbook prices for this week's games. Tap the ? beside that switch for the details. In the Trade lab, the small number under a projection is Sleeper's: ▲ means Lineup Lab is higher, ▼ lower.",
+    body: "Sleeper's are the ones you see in Sleeper. Lineup Lab's combine those with ESPN's, and with sportsbook prices for this week's games. Pick which to use in Settings. In the Trade lab, the small number under a projection is Sleeper's: ▲ means Lineup Lab is higher, ▼ lower.",
   },
   {
     word: 'Q, D, O and IR',
