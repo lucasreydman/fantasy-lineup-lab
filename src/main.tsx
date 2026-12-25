@@ -10,17 +10,30 @@ import { watchTyping } from './lib/typing.ts'
 import { keepUpdated } from './lib/update.ts'
 import { ErrorBoundary } from './components/ErrorBoundary.tsx'
 
+/**
+ * Runs once the stylesheet is in. Safari starts a module script without waiting for a stylesheet at the end of the
+ * page (vite.config.ts), and anything measured before it comes out wrong: the opening's logo was twice its size.
+ */
+function whenStyled(run: () => void) {
+  const link = document.querySelector<HTMLLinkElement>('link[rel="stylesheet"]')
+  if (!link || link.sheet) return run()
+  link.addEventListener('load', run, { once: true })
+  link.addEventListener('error', run, { once: true })
+}
+
 startTheme()
 startEarly()
 keepUpdated()
-startIntro()
-watchTyping()
-holdStill()
+whenStyled(() => {
+  startIntro()
+  watchTyping()
+  holdStill()
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <ErrorBoundary>
-      <App />
-    </ErrorBoundary>
-  </StrictMode>,
-)
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
+    </StrictMode>,
+  )
+})
