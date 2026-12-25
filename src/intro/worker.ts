@@ -1,9 +1,8 @@
-import { copies, type Frame } from './draw'
+import { painter, type Frame } from './draw'
 
 /** Draws the flask away from the page, so it stays smooth while the app loads. */
 export interface Start {
-  /** The one in front, then one on each door: the same picture. */
-  canvases: OffscreenCanvas[]
+  canvas: OffscreenCanvas
   frame: Frame
   full: boolean
 }
@@ -17,8 +16,10 @@ try {
 }
 
 onmessage = (e: MessageEvent<Start>) => {
-  const { canvases, frame, full } = e.data
-  const paint = copies(canvases.map((c) => c.getContext('2d')), frame, full)
+  const { canvas, frame, full } = e.data
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return
+  const paint = painter(ctx, frame, full)
   const at = performance.timeOrigin + performance.now()
   post(at)
   const tick = () => {

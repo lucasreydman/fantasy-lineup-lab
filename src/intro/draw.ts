@@ -28,13 +28,9 @@ const STITCHES: [Pt, Pt][] = [
 const BRIDGES = 'M37.1 114L38.2 112.6L45.8 110.2L46.2 117.9L40.9 116.6ZM151.9 107.7L160 108.5L165.9 109.3L167.8 118.3L161.6 119.3L154.9 120Z'
 
 /** When the laces start, in seconds from the start of the pour, and how long they take. */
-export const LACES = { from: 1.48, seam: 0.2, each: 0.13, gap: 0.04 }
+export const LACES = { from: 1.95, seam: 0.26, each: 0.16, gap: 0.05 }
 
 const ease = (u: number) => 1 - (1 - Math.min(1, Math.max(0, u))) ** 3
-
-/** Carried in from below: how far there is to go, in the mark's units. A spring with nearly no bounce. */
-const TRAVEL = 78
-const carried = (t: number) => TRAVEL * Math.exp(-9.5 * t) * (Math.cos(6 * t) + (9.5 / 6) * Math.sin(6 * t))
 
 export function painter(ctx: Ctx, frame: Frame, full: boolean) {
   const p = Object.fromEntries(Object.entries(ART).map(([k, a]) => [k, new Path2D(a.d)])) as Record<keyof typeof ART, Path2D>
@@ -43,10 +39,8 @@ export function painter(ctx: Ctx, frame: Frame, full: boolean) {
   const liquid = new Liquid(source, full)
   const skip = full ? liquid.t : 0
 
-  /** Everything fades in together at the very start. */
-  let shown = 1
   const fill = (k: keyof typeof ART, opacity = ART[k].opacity) => {
-    ctx.globalAlpha = opacity * shown
+    ctx.globalAlpha = opacity
     ctx.fillStyle = ART[k].fill
     ctx.fill(p[k], 'evenodd')
     ctx.globalAlpha = 1
@@ -56,7 +50,7 @@ export function painter(ctx: Ctx, frame: Frame, full: boolean) {
     const { t } = liquid
     const end = liquid.surface(POUR_X) + 2
     const last = fallTime(end - source)
-    // A pinch every few units, closed off to a point where it breaks.
+    // Closed off to a point at both ends.
     let run: { x: number; y: number; r: number }[] = []
     const flush = () => {
       if (run.length > 1)
@@ -74,7 +68,7 @@ export function painter(ctx: Ctx, frame: Frame, full: boolean) {
       const y = source + ((end - source) * i) / n
       const age = Math.min(last, fallTime(y - source))
       const r = thickness(age, t)
-      const x = POUR_X + Math.sin((t - age) * 23) * 5 * age
+      const x = POUR_X
       if (!r) {
         if (run.length) run.push({ x, y, r: 0 })
         flush()
@@ -145,26 +139,6 @@ export function painter(ctx: Ctx, frame: Frame, full: boolean) {
       ctx.stroke()
       ctx.globalAlpha = 1
     }
-    for (const ring of liquid.rings) {
-      const u = ring.age / 0.22
-      ctx.strokeStyle = `rgba(255,255,255,${0.7 * (1 - u)})`
-      ctx.lineWidth = 0.6
-      ctx.beginPath()
-      ctx.ellipse(ring.x, ring.y, ring.r * (1 + 2.4 * ease(u)), ring.r * 0.4 * (1 + 2.4 * ease(u)), 0, 0, 7)
-      ctx.stroke()
-    }
-  }
-
-  const drops = () => {
-    ctx.strokeStyle = ORANGE
-    ctx.lineCap = 'round'
-    for (const d of liquid.drops) {
-      ctx.lineWidth = d.r * 2
-      ctx.beginPath()
-      ctx.moveTo(d.x, d.y)
-      ctx.lineTo(d.x - d.vx * 0.006, d.y - d.vy * 0.006)
-      ctx.stroke()
-    }
   }
 
   const laces = (t: number) => {
@@ -195,7 +169,6 @@ export function painter(ctx: Ctx, frame: Frame, full: boolean) {
 
   return (seconds: number) => {
     liquid.run(seconds + skip)
-    shown = Math.min(1, seconds / 0.12)
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, frame.width, frame.height)
     ctx.setTransform(frame.scale, 0, 0, frame.scale, frame.x, frame.y)
@@ -206,9 +179,6 @@ export function painter(ctx: Ctx, frame: Frame, full: boolean) {
     ctx.clip()
     stream()
     ctx.restore()
-    ctx.translate(100, 184 + carried(seconds))
-    ctx.rotate((liquid.tilt * Math.PI) / 180)
-    ctx.translate(-100, -184)
     fill('glass')
     fill('inside')
     ctx.save()
@@ -222,24 +192,9 @@ export function painter(ctx: Ctx, frame: Frame, full: boolean) {
     ctx.globalAlpha = 1
     inside()
     stream()
-    drops()
     ctx.restore()
     fill('marks')
     fill('shine')
     laces(full ? 9 : seconds - LACES.from)
-  }
-}
-
-/** Drawn on the first and copied to the rest. */
-export function copies(contexts: (Ctx | null)[], frame: Frame, full: boolean) {
-  const [first, ...rest] = contexts
-  if (!first) return () => undefined
-  const paint = painter(first, frame, full)
-  return (seconds: number) => {
-    paint(seconds)
-    for (const c of rest) {
-      c?.clearRect(0, 0, frame.width, frame.height)
-      c?.drawImage(first.canvas, 0, 0)
-    }
   }
 }
