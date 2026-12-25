@@ -408,12 +408,7 @@ details[open] > :not(summary) {
 }
 
 /* The installed app: the window never scrolls, only `.page` does. When the window did, iOS could leave it shifted after
-   the keyboard, with the tab bar halfway up the screen. */
-[data-frame],
-[data-frame] body {
-  height: 100%;
-  overflow: hidden;
-}
+   the keyboard, with the tab bar halfway up the screen. index.html gives the document the screen's full height. */
 [data-frame] .app {
   position: fixed;
   inset: 0;
