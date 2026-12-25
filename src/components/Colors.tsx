@@ -14,7 +14,7 @@ export function changeTheme(t: Theme, then: () => void) {
 }
 
 /** Pick the app's colors. Each one is shown as a small piece of the app, and the app changes behind as you tap. */
-export function Colors({ onClose }: { onClose: () => void }) {
+export function Colors({ onClose, onBack }: { onClose: () => void; onBack?: () => void }) {
   const [on, setOn] = useState(pickedTheme)
   const group = useRef<HTMLDivElement>(null)
 
@@ -23,7 +23,7 @@ export function Colors({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Sheet title="Colors" onClose={onClose}>
+    <Sheet title="Colors" onClose={onClose} onBack={onBack}>
       <p className="px-5 pt-4 text-[13px] text-muted">Tap one to try it. It stays on this device.</p>
       <div
         ref={group}
@@ -79,20 +79,6 @@ function Swatch({ theme, on, onPick }: { theme: Theme; on: boolean; onPick: () =
             <path d="M3.5 9.5l3.8 3.8L14.5 5" />
           </svg>
         )}
-      </span>
-    </button>
-  )
-}
-
-/** The way in: what's on now, as four dots. */
-export function ColorsButton({ onClick }: { onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick} className="flex w-full items-center gap-3 rounded-xl bg-panel-3 px-4 py-3 text-left text-[14px] font-semibold transition hover:bg-line">
-      <span className="flex-1">Colors</span>
-      <span aria-hidden className="flex gap-1.5">
-        {['bg-bg', 'bg-brand', 'bg-up', 'bg-qb'].map((x) => (
-          <span key={x} className={`size-4 rounded-full ring-1 ring-ink/25 ${x}`} />
-        ))}
       </span>
     </button>
   )

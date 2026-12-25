@@ -20,6 +20,7 @@ import { useLeagueBoard } from '../lib/useProjections'
 import type { SharedPickups } from '../lib/trade'
 import { BEST_BALL_LOW, Card, Empty, LostForGood, WeekNav, Who } from './bits'
 import { BoardSheet, opponentOf } from './BoardSheet'
+import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
 import { shortName } from './PlayerRow'
 import { ProjectionToggle } from './ProjectionToggle'
@@ -243,6 +244,8 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
     })
   }, [mine, lineupsIn, cutRisk, cutBlind, onMyPickups, team.rosterId, meRosterId, league.league_id])
 
+  const ready = !!board && !!leagueView && !!mine && lineupsIn
+  const arrived = useArrived(ready)
   if (error)
     return (
       <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
@@ -252,9 +255,11 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
         </button>
       </div>
     )
-  if (!board || !leagueView || !mine || !lineupsIn)
+  if (!board || !leagueView || !mine || !arrived)
     return (
       <Loader
+        id="team"
+        done={ready}
         bones={6}
         steps={[
           { says: [`Loading Week ${currentWeek} projections…`, 'Scoring every player your league’s way…', 'Looking ahead to the rest of the season…'], done: !!board },

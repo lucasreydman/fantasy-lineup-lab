@@ -4,7 +4,6 @@ import { arranged, type Arrangement } from '../lib/arrange'
 import { leagueAvatar, leagueLabel } from '../lib/sleeper'
 import type { League } from '../lib/types'
 import { ArrangeButton, ArrangeLeagues, Pin } from './ArrangeLeagues'
-import { ColorsButton } from './Colors'
 import { Sheet } from './Sheet'
 import { Dots, Spinner, TeamAvatar } from './ui'
 
@@ -19,13 +18,12 @@ interface Props {
   onPick: (leagueId: string) => void
   /** The page with every league and what to do in each. */
   onHome: () => void
-  onColors: () => void
-  onSignOut: () => void
+  onSettings: () => void
   onClose: () => void
 }
 
-/** Behind the league's name: your other leagues, and your account. */
-export function LeagueSheet({ account, current, leagues, arrangement, onArrange, error, onRetry, onPick, onHome, onColors, onSignOut, onClose }: Props) {
+/** Behind the league's name: your other leagues. */
+export function LeagueSheet({ account, current, leagues, arrangement, onArrange, error, onRetry, onPick, onHome, onSettings, onClose }: Props) {
   // A league that isn't yours (a link, or the demo) is still the one you're in.
   const all = leagues?.some((l) => l.league_id === current.league_id) ? arranged(leagues, arrangement) : [current, ...arranged(leagues ?? [], arrangement)]
   const newest = all.reduce((s, l) => (l.season > s ? l.season : s), '')
@@ -100,9 +98,6 @@ export function LeagueSheet({ account, current, leagues, arrangement, onArrange,
           </button>
         </div>
       )}
-      <div className="px-4 pb-4">
-        <ColorsButton onClick={onColors} />
-      </div>
       <div className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-4">
         {account ? (
           <>
@@ -111,8 +106,8 @@ export function LeagueSheet({ account, current, leagues, arrangement, onArrange,
               <div className="text-[12px] text-muted">Signed in as</div>
               <div className="break-words text-[14px] font-semibold">{account.name}</div>
             </div>
-            <button type="button" onClick={onSignOut} className="rounded-full bg-panel-3 px-4 py-2.5 text-[13px] font-semibold hover:bg-line">
-              Sign out
+            <button type="button" onClick={onSettings} className="rounded-full bg-panel-3 px-4 py-2.5 text-[13px] font-semibold hover:bg-line">
+              Settings
             </button>
           </>
         ) : (

@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState, type CSSProperties, type FormEvent } fro
 import type { Account } from '../lib/account'
 import { arranged, type Arrangement } from '../lib/arrange'
 import { ArrangeButton, ArrangeLeagues, Pin } from './ArrangeLeagues'
-import { ColorsButton } from './Colors'
+import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
 import { LogoMark } from './LogoMark'
 import { Who } from './bits'
@@ -31,8 +31,6 @@ interface Props {
   error: string | null
   onRetry: () => void
   onPick: (leagueId: string) => void
-  onSignOut: () => void
-  onColors: () => void
   /** Shown when not already running as the installed app */
   onInstall?: () => void
   /** Looks up Sleeper's week again, in case it has moved on. */
@@ -54,7 +52,7 @@ const playing = (l: League, state: NflState) =>
   hasStarted(l, state) && state.season_type === 'regular' && l.season === state.season && !seasonOver(l, state)
 
 /** Your leagues, each with where you stand in it and the first thing to do. */
-export function Setup({ state, account, leagues, arrangement, onArrange, error, onRetry, mode, onPick, onSignOut, onColors, onInstall, onRecheck }: Props) {
+export function Setup({ state, account, leagues, arrangement, onArrange, error, onRetry, mode, onPick, onInstall, onRecheck }: Props) {
   const { season } = state
   const week = weekFor(state, season)
   const userId = account.id
@@ -152,6 +150,7 @@ export function Setup({ state, account, leagues, arrangement, onArrange, error, 
     }
   }
 
+  const arrived = useArrived(!!leagues)
   // The filter only means something while some league is in its playoffs.
   const all = leagues ?? []
   const started = all.filter((l) => hasStarted(l, state))
@@ -191,9 +190,6 @@ export function Setup({ state, account, leagues, arrangement, onArrange, error, 
             Signed in as <span className="font-semibold text-ink">{account.name}</span>
           </p>
         </div>
-        <button type="button" onClick={onSignOut} className="rounded-full bg-panel-3 px-4 py-2.5 text-[13px] font-semibold text-muted hover:text-ink">
-          Sign out
-        </button>
       </div>
 
       {error && !leagues && (
@@ -204,13 +200,13 @@ export function Setup({ state, account, leagues, arrangement, onArrange, error, 
           </button>
         </div>
       )}
-      {!error && !leagues && (
+      {!(error && !leagues) && !arrived && (
         <div className="mt-6">
-          <Loader bones={3} steps={[{ says: ['Finding your leagues…', "Reading this season's rosters…"], done: false }]} />
+          <Loader id="leagues" done={!!leagues} bones={3} steps={[{ says: ['Finding your leagues…', "Reading this season's rosters…"], done: false }]} />
         </div>
       )}
 
-      {leagues && arranging && (
+      {leagues && arrived && arranging && (
         <div className="mt-6">
           <ArrangeLeagues
             leagues={leagues}
@@ -223,7 +219,7 @@ export function Setup({ state, account, leagues, arrangement, onArrange, error, 
           />
         </div>
       )}
-      {leagues && !arranging && (
+      {leagues && arrived && !arranging && (
         <div ref={list} className="mt-6 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -258,11 +254,11 @@ export function Setup({ state, account, leagues, arrangement, onArrange, error, 
           {all.length > 1 && <ArrangeButton onClick={() => setArranging(true)} />}
           {leagues.length === 0 && (
             <p className="rounded-xl bg-panel px-4 py-4 text-[13px] text-muted ring-1 ring-transparent">
-              No {season} NFL leagues on this Sleeper account. If that's wrong, sign out and check the username. If you're new to Sleeper, join a league there first.
+              No {season} NFL leagues on this Sleeper account. If that's wrong, sign out in Settings (the gear at the top) and check the username. If you're new to Sleeper, join a league there first.
             </p>
           )}
           {filtering && checking && (
-            <Loader steps={[{ says: ['Checking your playoff brackets…', 'Seeing where you can still win it…'], done: started.filter((l) => statuses[l.league_id] !== undefined).length / started.length }]} />
+            <Loader id="brackets" steps={[{ says: ['Checking your playoff brackets…', 'Seeing where you can still win it…'], done: started.filter((l) => statuses[l.league_id] !== undefined).length / started.length }]} />
           )}
           {filtering && !checking && alive.length === 0 && (
             <p className="rounded-xl bg-panel px-4 py-4 text-[13px] text-muted ring-1 ring-transparent">
@@ -315,14 +311,11 @@ export function Setup({ state, account, leagues, arrangement, onArrange, error, 
         Try a demo league →
       </button>
 
-      <div className="mt-6">
-        <ColorsButton onClick={onColors} />
-      </div>
       {onInstall && (
         <button
           type="button"
           onClick={onInstall}
-          className="mt-3 flex w-full items-center gap-3 rounded-xl bg-panel px-4 py-3 text-left ring-1 ring-transparent transition hover:bg-panel-2 active:scale-[0.99]"
+          className="mt-6 flex w-full items-center gap-3 rounded-xl bg-panel px-4 py-3 text-left ring-1 ring-transparent transition hover:bg-panel-2 active:scale-[0.99]"
         >
           <LogoMark size={36} />
           <div className="min-w-0 flex-1">

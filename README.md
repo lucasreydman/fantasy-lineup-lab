@@ -37,7 +37,8 @@ Deploys to Vercel as-is (pushes to `main` deploy automatically): `api/*.ts` are 
 - **Start-up** without a league in the address opens the last league you had a team in. The league's name in the header switches leagues (staying on the same tab) and signs out.
 - **Back** closes an open player card or dialog first (`src/lib/backCloses.ts`), then returns to the previous tab.
 - **Signing in** (`src/lib/account.ts`) is a Sleeper username, no password. It stays on the device until you sign out, or lasts one visit if "Keep me signed in" is unticked. Signing out also forgets the last league and your answers to "Which team is yours?".
-- **First time**: signing in with one league opens it; the first league opened (or the demo) starts the tour (`src/lib/tour.ts`), which lights up parts marked `data-tour`. The ? in the header has the tour again and explains every page and term (`src/components/Guide.tsx`).
+- **First time**: signing in with one league opens it; the first league opened (or the demo) starts the tour (`src/lib/tour.ts`), which lights up parts marked `data-tour`. The gear in the header opens Settings (`src/components/Settings.tsx`): your account, colors, projections, league order, your team in the league, and help, with the tour again and every page and term explained (`src/components/Guide.tsx`).
+- **Loading bars** (`src/lib/loading.ts`, `src/components/Loader.tsx`) go by time. Each device remembers how long each wait took (`load:times`) and the ball runs the field at that pace, quick first and slower later, adjusted as steps finish early or late. It never reaches the end while anything is still loading, and a page is shown once the ball has run in (`useArrived`).
 
 ## Live
 
