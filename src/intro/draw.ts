@@ -29,7 +29,7 @@ const STITCHES: [Pt, Pt][] = [
 ]
 const THREAD = { seam: 6.1, stitch: 6.7 }
 
-/** The mark leaves its stripes out where the surface crosses them: this is that part, for while the glass is emptier. */
+/** The stripes' part where the surface sits once the glass is full, for while it's emptier. */
 const BRIDGES = 'M37.1 114L38.2 112.6L45.8 110.2L46.2 117.9L40.9 116.6ZM151.9 107.7L160 108.5L165.9 109.3L167.8 118.3L161.6 119.3L154.9 120Z'
 
 /** When the laces start, in seconds from the start of the pour, and how long they take. */
@@ -40,6 +40,7 @@ const ease = (u: number) => 1 - (1 - Math.min(1, Math.max(0, u))) ** 3
 export function painter(ctx: Ctx, frame: Frame) {
   const p = Object.fromEntries(Object.entries(ART).map(([k, a]) => [k, new Path2D(a.d)])) as Record<keyof typeof ART, Path2D>
   const bridges = new Path2D(BRIDGES)
+  const stripes = new Path2D(ART.stripesDry.d + ART.stripesWet.d + BRIDGES)
   const source = -frame.y / frame.scale - 14
   const liquid = new Liquid(source)
 
@@ -133,6 +134,13 @@ export function painter(ctx: Ctx, frame: Frame) {
       line(near)
       line(far, true)
       ctx.fill()
+      // The stripes are on the glass, so they pass in front of the surface.
+      ctx.save()
+      ctx.clip()
+      ctx.globalAlpha = ART.stripesOver.opacity
+      ctx.fillStyle = ART.stripesOver.fill
+      ctx.fill(stripes)
+      ctx.restore()
       // Light catches the crest while it's moving.
       ctx.strokeStyle = 'rgba(255,226,200,.85)'
       ctx.lineWidth = 0.7
@@ -199,7 +207,6 @@ export function painter(ctx: Ctx, frame: Frame) {
     stream()
     ctx.restore()
     fill('marks')
-    fill('shine')
     laces(seconds - LACES.from)
   }
 }
