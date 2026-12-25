@@ -210,8 +210,7 @@ export function PlayerRow({
             </span>
           )}
           {freshNews && (
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="ml-1.5 inline-block align-middle text-muted" aria-label="Recent news">
-              <title>News in the last 3 days</title>
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="ml-1.5 inline-block align-middle text-muted" role="img" aria-label="News in the last 3 days" {...{ title: 'News in the last 3 days' }}>
               <rect x="1.5" y="2.5" width="11" height="11" rx="1.5" />
               <path d="M12.5 5.5h2v6.5a1.5 1.5 0 0 1-3 0M4 5.5h6M4 8h6M4 10.5h4" strokeLinecap="round" />
             </svg>

@@ -1,3 +1,4 @@
+import { page as scroller } from '../lib/scroller'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { useDialog } from '../lib/dialog'
 import { useLeave } from '../lib/leave'
@@ -93,7 +94,7 @@ export function Tour({ league, onView, onAhead, onInstall, onClose }: Props) {
   }, [step])
   useEffect(() => {
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const page = document.scrollingElement!
+    const page = scroller()
     let raf = 0
     let timer = 0
     let then = 0
@@ -114,7 +115,7 @@ export function Tour({ league, onView, onAhead, onInstall, onClose }: Props) {
       if (el) {
         const inHeader = !!el.closest('header')
         const r = el.getBoundingClientRect()
-        if (!inHeader) to = Math.max(0, Math.min(page.scrollHeight - innerHeight, page.scrollTop + r.top - (top + 14)))
+        if (!inHeader) to = Math.max(0, Math.min(page.scrollHeight - page.clientHeight, page.scrollTop + r.top - (top + 14)))
         // Where it will be once the page has finished scrolling.
         const by = to === null ? 0 : page.scrollTop - to
         const y = Math.max(inHeader ? 2 : top + 2, r.top + by - PAD)

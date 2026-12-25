@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { page } from '../lib/scroller'
 
 export interface Tab<T extends string> {
   id: T
@@ -30,7 +31,7 @@ export function TabBar<T extends string>({ tabs, current, onPick }: { tabs: Tab<
   const lit = pressed?.from === current ? pressed.id : current
   const pick = (id: T) => {
     // The section you're in: back to its top.
-    if (id === current) return window.scrollTo({ top: 0, behavior: 'smooth' })
+    if (id === current) return page().scrollTo({ top: 0, behavior: 'smooth' })
     setPressed({ id, from: current })
     onPick(id)
   }

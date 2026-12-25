@@ -1,3 +1,5 @@
+import { Arrow, Picker } from './Picker'
+import { teamChoice } from './teamChoice'
 import { FieldBar } from './FieldBar'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { lineupAt, SLOT_LABEL, starterSlots } from '../lib/lineup'
@@ -633,7 +635,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <label className="relative flex min-w-0 cursor-pointer items-center gap-3 rounded-2xl bg-panel px-4 py-3 max-sm:w-full ring-1 ring-transparent transition hover:ring-faint">
+        <div className="relative flex min-w-0 cursor-pointer items-center gap-3 rounded-2xl bg-panel px-4 py-3 max-sm:w-full ring-1 ring-transparent transition hover:ring-faint">
           <TeamAvatar url={team.avatarUrl} name={team.name} size={44} />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -653,22 +655,17 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
               <div className="break-words text-[12px] text-muted">@{team.ownerName}</div>
             )}
           </div>
-          <svg width="12" height="12" viewBox="0 0 12 12" className="ml-1 shrink-0 text-muted" fill="currentColor">
-            <path d="M2 4l4 4 4-4z" />
-          </svg>
-          <select
-            className="absolute inset-0 cursor-pointer bg-panel-2 text-ink opacity-0"
+          <Arrow className="ml-1 text-muted" />
+          <Picker
+            label="Team to view"
+            className="absolute inset-0 rounded-2xl"
             value={team.rosterId}
-            onChange={(e) => setTeamId(Number(e.target.value))}
-            aria-label="Team to view"
+            onChange={setTeamId}
+            choices={teams.map((t) => teamChoice(t, t.rosterId === meRosterId))}
           >
-            {teams.map((t) => (
-              <option key={t.rosterId} value={t.rosterId}>
-                {t.name} (@{t.ownerName}){t.rosterId === meRosterId ? ' · you' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
+            {null}
+          </Picker>
+        </div>
         <ProjectionNote mode={mode} blend={board.blend} />
       </div>
 

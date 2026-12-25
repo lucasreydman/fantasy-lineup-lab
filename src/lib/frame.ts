@@ -1,3 +1,6 @@
+import { framed } from './scroller'
+import { isTextBox } from './typing'
+
 /**
  * Holds the screen still on a phone, as an app does: no pinch or double-tap zoom, and no page left shifted once the
  * keyboard goes. index.css has the other half (`touch-action`, `overscroll-behavior`); iOS needs both.
@@ -14,13 +17,22 @@ export function holdStill() {
     },
     { passive: false },
   )
-  // iOS slides the page up for the keyboard and can leave it there: scrolling to where we already are puts it back.
+  // iOS slides the page up for the keyboard and can leave it there, with the tab bar halfway up the screen: scrolling
+  // to where we already are puts it back. In the installed app the window never scrolls, so that's always the top.
   const settle = () => {
-    const at = document.activeElement
-    if (at instanceof HTMLInputElement || at instanceof HTMLTextAreaElement) return
-    if ((window.visualViewport?.offsetTop ?? 0) >= 1 || window.scrollX) window.scrollTo(0, window.scrollY)
+    if (isTextBox(document.activeElement)) return
+    if ((window.visualViewport?.offsetTop ?? 0) >= 1 || window.scrollX || (framed() && window.scrollY)) window.scrollTo(0, framed() ? 0 : window.scrollY)
   }
-  document.addEventListener('focusout', () => {
+  const soon = () => {
     for (const ms of [60, 350, 800]) setTimeout(settle, ms)
+  }
+  document.addEventListener('focusout', soon)
+  if (!framed()) return
+  window.visualViewport?.addEventListener('resize', soon)
+  window.addEventListener('scroll', settle, { passive: true })
+  document.addEventListener('visibilitychange', () => {
+    // Left with the keyboard up, iOS can come back sized as if it still were.
+    if (document.visibilityState === 'hidden' && isTextBox(document.activeElement)) (document.activeElement as HTMLElement).blur()
+    soon()
   })
 }

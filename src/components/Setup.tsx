@@ -4,6 +4,7 @@ import { arranged, type Arrangement } from '../lib/arrange'
 import { ArrangeButton, ArrangeLeagues, Pin } from './ArrangeLeagues'
 import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
+import { page } from '../lib/scroller'
 import { LogoMark } from './LogoMark'
 import { Who } from './bits'
 import { chopLabel, chopTone } from '../lib/chopped'
@@ -214,7 +215,7 @@ export function Setup({ state, account, leagues, arrangement, onArrange, error, 
             onArrange={onArrange}
             onDone={() => {
               setArranging(false)
-              window.scrollTo(0, 0)
+              page().scrollTo(0, 0)
             }}
           />
         </div>
@@ -364,6 +365,7 @@ function ByLink({ onOpen }: { onOpen: (leagueId: string) => void }) {
       <div className="mt-2 flex gap-2">
         <input
           id="league-link"
+          autoComplete="off"
           autoFocus
           value={text}
           onChange={(e) => setText(e.target.value)}

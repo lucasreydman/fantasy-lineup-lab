@@ -43,6 +43,10 @@
         }
       } catch {}
     </script>
+    <!-- The installed app on a phone or tablet: the window stands still and the page scrolls inside it (index.css, lib/scroller.ts). -->
+    <script>
+      if ((navigator.standalone || matchMedia('(display-mode: standalone)').matches) && matchMedia('(pointer: coarse)').matches) document.documentElement.dataset.frame = ''
+    </script>
     <!-- On screen before any code has arrived: the header, and the bar the app picks up from (Loader.tsx). -->
     <style>
       html, body { margin: 0; background: var(--color-bg, #0b1533); }

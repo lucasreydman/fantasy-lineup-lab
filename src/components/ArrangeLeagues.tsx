@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } fr
 import { arranged, moved, reordered, togglePin, UNARRANGED, type Arrangement } from '../lib/arrange'
 import { leagueAvatar } from '../lib/sleeper'
 import type { League } from '../lib/types'
+import { page } from '../lib/scroller'
 import { TeamAvatar } from './ui'
 
 /** Within this many px of the top or bottom of the screen, a drag scrolls. */
@@ -66,7 +67,7 @@ function Group({ list, pinned, onOrder, onPin }: { list: League[]; pinned: boole
     const rows = [...box.current.children] as HTMLElement[]
     const mids = rows.map((r) => r.offsetTop + r.offsetHeight / 2)
     const step = rows[from].offsetHeight + 8
-    const scroller = handle.closest('.overflow-y-auto') ?? document.scrollingElement!
+    const scroller = handle.closest('.overflow-y-auto') ?? page()
     const y0 = e.clientY + scroller.scrollTop
     let y = e.clientY
     let now: Drag = { from, to: from, dy: 0, step }

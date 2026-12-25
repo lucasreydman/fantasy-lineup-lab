@@ -1,3 +1,5 @@
+import { Arrow, Picker } from './Picker'
+import { teamChoice } from './teamChoice'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { BlendResult } from '../lib/blend'
 import { irEligible, rosterLimit, starterSlots } from '../lib/lineup'
@@ -379,7 +381,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
         </p>
       )}
       <h2 className="sr-only">Trade lab</h2>
-      <div className="grid gap-3 md:grid-cols-[1fr_auto_1fr] md:items-center">
+      <div className="grid gap-3 md:grid-cols-[1fr_auto_1fr]">
         <TeamSelect
           label="Your team"
           teams={teams}
@@ -390,7 +392,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
             resetTrade()
           }}
         />
-        <div className="hidden text-center text-[12px] font-semibold tracking-widest text-faint md:block">VS</div>
+        <div className="hidden self-center text-center text-[12px] font-semibold tracking-widest text-faint md:block">VS</div>
         <TeamSelect
           label="Trade partner"
           teams={teams}
@@ -535,31 +537,24 @@ function TeamSelect({
 }: { label: string; teams: Team[]; value: number; exclude: number; onChange: (id: number) => void }) {
   const t = teams.find((x) => x.rosterId === value)!
   return (
-    <label className="relative flex cursor-pointer items-center gap-3 rounded-2xl bg-panel px-4 py-3 ring-1 ring-transparent transition hover:ring-faint">
+    <div className="relative flex cursor-pointer items-center gap-3 rounded-2xl bg-panel px-4 py-3 ring-1 ring-transparent transition hover:ring-faint">
       <TeamAvatar url={t.avatarUrl} name={t.name} />
       <div className="min-w-0 flex-1">
         <div className="text-[12px] font-semibold text-muted">{label}</div>
         <div className="break-words text-[15px] font-semibold">{t.name}</div>
         {t.ownerName !== t.name && <div className="break-words text-[11.5px] text-faint">@{t.ownerName}</div>}
       </div>
-      <svg width="12" height="12" viewBox="0 0 12 12" className="shrink-0 text-muted" fill="currentColor">
-        <path d="M2 4l4 4 4-4z" />
-      </svg>
-      <select
-        className="absolute inset-0 cursor-pointer bg-panel-2 text-ink opacity-0"
+      <Arrow className="text-muted" />
+      <Picker
+        label={label}
+        className="absolute inset-0 rounded-2xl"
         value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        aria-label={label}
+        onChange={onChange}
+        choices={teams.filter((x) => x.rosterId !== exclude).map((x) => teamChoice(x))}
       >
-        {teams
-          .filter((x) => x.rosterId !== exclude)
-          .map((x) => (
-            <option key={x.rosterId} value={x.rosterId}>
-              {x.name} (@{x.ownerName})
-            </option>
-          ))}
-      </select>
-    </label>
+        {null}
+      </Picker>
+    </div>
   )
 }
 
