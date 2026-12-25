@@ -50,6 +50,8 @@
     <!-- On screen before any code has arrived: the header, and the bar the app picks up from (Loader.tsx). -->
     <style>
       html, body { margin: 0; background: var(--color-bg, #0b1533); }
+      /* iOS 26 sizes an installed app a status bar short, with a dead strip under the tab bar, unless the document is as tall as the screen (WebKit bug 301108). So: this height, and no `overflow: hidden` here, though nothing in the document scrolls. */
+      [data-frame], [data-frame] body { height: 100vh; }
       .splash header { box-sizing: border-box; min-height: calc(57px + env(safe-area-inset-top)); padding: calc(env(safe-area-inset-top) + 11px) 16px 0; border-bottom: 1px solid var(--color-line, #364a85); }
       .splash header div { max-width: 1120px; margin: 0 auto; }
       .splash section { box-sizing: border-box; max-width: 1120px; height: 156px; margin: 20px auto 0; border-radius: 16px; background: var(--color-panel, #152247); padding: 71px 20px 0; }
