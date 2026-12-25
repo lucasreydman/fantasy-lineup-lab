@@ -32,8 +32,8 @@ Deploys to Vercel as-is (pushes to `main` deploy automatically): `api/*.ts` are 
 
 ## Links, and which team is yours
 
-- **The address** carries the league, the tab, the trade and the projections, so a refresh or a shared link lands in the same place (`src/lib/links.ts`). Weeks already played are left out. A failed load leaves the address alone and offers Retry.
-- **Your team** comes from the Sleeper username you signed in with, or from your answer to "Which team is yours?", remembered per league on the device. A link never decides it: a trade sent to you opens with you on the left. A link's projections aren't saved over your own choice.
+- **The address** carries the league, the tab and the trade, so a refresh or a shared link lands in the same place (`src/lib/links.ts`). Weeks already played are left out. A failed load leaves the address alone and offers Retry.
+- **Your team** comes from the Sleeper username you signed in with, or from your answer to "Which team is yours?", remembered per league on the device. A link never decides it: a trade sent to you opens with you on the left.
 - **Start-up** without a league in the address opens the last league you had a team in. The league's name in the header switches leagues (staying on the same tab) and signs out.
 - **Back** closes an open player card or dialog first (`src/lib/backCloses.ts`), then returns to the previous tab.
 - **Signing in** (`src/lib/account.ts`) is a Sleeper username, no password. It stays on the device until you sign out, or lasts one visit if "Keep me signed in" is unticked. Signing out also forgets the last league and your answers to "Which team is yours?".
@@ -183,7 +183,7 @@ In other leagues, draft picks are listed but not valued. Sleeper keeps each past
 
 ## Projections: Sleeper or Lineup Lab
 
-Lineup Lab's own projections are the default (`src/lib/blend.ts`); the toggle switches to Sleeper's. The choice applies to My team, the trade lab and the player rankings:
+Lineup Lab's own projections are the default (`src/lib/blend.ts`); Settings has the switch to Sleeper's, which asks first. A link never changes it. The choice applies to My team, the trade lab and the player rankings:
 
 1. **Sportsbooks lead**: Pinnacle + Underdog player props set the stats they price, at 70–85% weight. A line is where the over and under are even, which is a player's median game, not his average one, and points are scored on the average. So the line is moved by the de-vigged juice and then from median to mean: nothing for passing yards, attempts and completions (measured 0.99–1.01 on every player-season of 8+ games, 2025 and 2026), 6% for rushing yards, 9% for receiving yards (20% for a back's), 4.5% for receptions and targets. Touchdown passes and interceptions are a handful of events, so their lines are inverted exactly as Poisson counts (0.5 at 62% over is 0.96 expected, not 0.65), as is anytime-TD.
 2. **Sleeper + ESPN fill the gaps**: books price only some stats for some players (about 210 players this week, few kickers, no defenses), and only the current week. Every other stat comes from Sleeper's and ESPN's projections averaged 50/50. A player ESPN lists with no projection counts as a zero from ESPN once it has the week up (200+ players matched), since that's what a player who isn't expected to play looks like before his tag changes; never for a defense. When his status or practice already puts him in doubt, that zero isn't counted on top: his chance of playing is the lower of the two (at most 50%), and what he'd score if he plays is left whole. A sportsbook still pricing him overrules it.

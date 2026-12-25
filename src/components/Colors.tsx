@@ -23,12 +23,12 @@ export function Colors({ onClose, onBack }: { onClose: () => void; onBack?: () =
   }
 
   return (
-    <Sheet title="Colors" onClose={onClose} onBack={onBack}>
+    <Sheet title="Color scheme" onClose={onClose} onBack={onBack}>
       <p className="px-5 pt-4 text-[13px] text-muted">Tap one to try it. It stays on this device.</p>
       <div
         ref={group}
         role="radiogroup"
-        aria-label="Colors"
+        aria-label="Color scheme"
         className="grid grid-cols-2 gap-3 p-4"
         onKeyDown={(e) => {
           const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
@@ -48,7 +48,6 @@ export function Colors({ onClose, onBack }: { onClose: () => void; onBack?: () =
 }
 
 function Swatch({ theme, on, onPick }: { theme: Theme; on: boolean; onPick: () => void }) {
-  const c = colorsOf(theme)
   return (
     <button
       type="button"
@@ -58,22 +57,12 @@ function Swatch({ theme, on, onPick }: { theme: Theme; on: boolean; onPick: () =
       onClick={onPick}
       className={`flex flex-col rounded-2xl p-1.5 text-left ring-2 transition ${on ? 'ring-brand' : 'ring-line hover:ring-faint'}`}
     >
-      <span aria-hidden className="block w-full rounded-xl p-2.5" style={{ background: c.bg }}>
-        <span className="block rounded-lg p-2.5" style={{ background: c.panel }}>
-          <span className="flex items-center justify-between gap-2">
-            <span className="h-2 w-12 rounded-full" style={{ background: c.ink }} />
-            <span className="h-2 w-5 rounded-full" style={{ background: c.up }} />
-          </span>
-          <span className="mt-2 flex gap-1">
-            {[c.qb, c.rb, c.wr, c.te].map((p, i) => (
-              <span key={i} className="h-3.5 flex-1 rounded" style={{ background: p }} />
-            ))}
-          </span>
-          <span className="mt-2 block h-4 rounded-full" style={{ background: c.brand }} />
-        </span>
-      </span>
+      <SchemePreview theme={theme} />
       <span className="flex min-h-9 items-center justify-between gap-2 px-1.5 pt-1.5 pb-0.5 text-[13.5px] font-semibold">
-        <span className="min-w-0">{theme.name}</span>
+        <span className="min-w-0">
+          {theme.name}
+          {theme === THEMES[0] && <span className="block text-[11.5px] font-medium text-muted">Default</span>}
+        </span>
         {on && (
           <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="var(--color-brand)" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0">
             <path d="M3.5 9.5l3.8 3.8L14.5 5" />
@@ -81,5 +70,26 @@ function Swatch({ theme, on, onPick }: { theme: Theme; on: boolean; onPick: () =
         )}
       </span>
     </button>
+  )
+}
+
+/** A small piece of the app in a scheme's colors. `small` fits in a row. */
+export function SchemePreview({ theme, small = false }: { theme: Theme; small?: boolean }) {
+  const c = colorsOf(theme)
+  return (
+    <span aria-hidden className={small ? 'block w-[74px] shrink-0 rounded-lg p-1 ring-1 ring-ink/20' : 'block w-full rounded-xl p-2.5'} style={{ background: c.bg }}>
+      <span className={`block ${small ? 'rounded-[5px] p-1' : 'rounded-lg p-2.5'}`} style={{ background: c.panel }}>
+        <span className="flex items-center justify-between gap-2">
+          <span className={`rounded-full ${small ? 'h-1 w-6' : 'h-2 w-12'}`} style={{ background: c.ink }} />
+          <span className={`rounded-full ${small ? 'h-1 w-3' : 'h-2 w-5'}`} style={{ background: c.up }} />
+        </span>
+        <span className={`flex ${small ? 'mt-1 gap-0.5' : 'mt-2 gap-1'}`}>
+          {[c.qb, c.rb, c.wr, c.te].map((p, i) => (
+            <span key={i} className={`flex-1 ${small ? 'h-2 rounded-[2px]' : 'h-3.5 rounded'}`} style={{ background: p }} />
+          ))}
+        </span>
+        <span className={`block rounded-full ${small ? 'mt-1 h-2' : 'mt-2 h-4'}`} style={{ background: c.brand }} />
+      </span>
+    </span>
   )
 }

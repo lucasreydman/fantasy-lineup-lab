@@ -23,7 +23,7 @@ import { BoardSheet, opponentOf } from './BoardSheet'
 import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
 import { shortName } from './PlayerRow'
-import { ProjectionToggle } from './ProjectionToggle'
+import { ProjectionNote } from './ProjectionNote'
 import { Dots, fmt1, gainOf, glue, GradeChip, InjuryTag, kickLabel, PlayerAvatar, PosText, plainError, PracticeNote, signed, SlotBadge, solid, TeamAvatar, tierColor } from './ui'
 
 interface Props {
@@ -35,7 +35,6 @@ interface Props {
   currentWeek: number
   meRosterId: number
   mode: ProjectionMode
-  onMode: (m: ProjectionMode) => void
   onNavigate: (view: 'trade' | 'players' | 'power' | 'matchup') => void
   /** The tab is on screen: only then does it keep refreshing the week's matchups during games. */
   active: boolean
@@ -52,7 +51,7 @@ const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a +
 const pct = (x: number) => (x >= 1 ? '100%' : x >= 0.995 ? '>99%' : x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`
 
-export function MyTeam({ league, teams: rostered, everyone, players, currentWeek, meRosterId, mode, onMode, onNavigate, live, refresh, active, onMyPickups }: Props) {
+export function MyTeam({ league, teams: rostered, everyone, players, currentWeek, meRosterId, mode, onNavigate, live, refresh, active, onMyPickups }: Props) {
   const [teamId, setTeamId] = useState(meRosterId)
   const [card, setCard] = useState<string | null>(null)
   // The week the lineup and bench show, when it isn't the one the page opens on: earlier ones as played, later ones projected.
@@ -670,7 +669,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
             ))}
           </select>
         </label>
-        <ProjectionToggle mode={mode} onChange={onMode} blend={board.blend} />
+        <ProjectionNote mode={mode} blend={board.blend} />
       </div>
 
       {(todo.moves.length > 0 || todo.add || waiting.length > 0 || todo.forWeek || (!noGame && !weekDone)) && (

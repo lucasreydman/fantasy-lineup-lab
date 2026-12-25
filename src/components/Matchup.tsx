@@ -16,7 +16,7 @@ import { BEST_BALL_LOW } from './bits'
 import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
 import { nameWrap, shortName } from './PlayerRow'
-import { ProjectionToggle } from './ProjectionToggle'
+import { ProjectionNote } from './ProjectionNote'
 import { Dots, fmt1, glue, InjuryTag, PlayerAvatar, PosText, plainError, PracticeNote, SlotBadge, solid, TeamAvatar } from './ui'
 
 interface Props {
@@ -26,7 +26,6 @@ interface Props {
   currentWeek: number
   meRosterId: number
   mode: ProjectionMode
-  onMode: (m: ProjectionMode) => void
   /** The season is finished: the final week as it was played, with nothing projected. */
   over?: boolean
   /** The tab is on screen: only then does it keep refreshing during games. */
@@ -41,7 +40,7 @@ const isTitle = (label: string) => label !== 'Consolation' && !label.includes('p
 const pairKey = (p: [number, number]) => [...p].sort((a, b) => a - b).join('-')
 
 /** You against this week's opponent, live: points so far, what's left, a projected final and a win chance. */
-export function Matchup({ league, teams, players, currentWeek, over: seasonOver = false, meRosterId, mode, onMode, active, live: appLive, refresh }: Props) {
+export function Matchup({ league, teams, players, currentWeek, over: seasonOver = false, meRosterId, mode, active, live: appLive, refresh }: Props) {
   const round = roundOfWeek(league.settings, currentWeek)
   const lastRoundWeek = Math.max(currentWeek, ...(round > 0 ? (playoffRounds(league.settings)[round - 1] ?? []) : []))
   const { board, error, retry } = useLeagueBoard(league, players, currentWeek, lastRoundWeek, mode, appLive, refresh)
@@ -188,7 +187,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
             </button>
           </Dots>}
         </div>
-        {!seasonOver && <ProjectionToggle mode={mode} onChange={onMode} blend={board.blend} />}
+        {!seasonOver && <ProjectionNote mode={mode} blend={board.blend} />}
       </div>
 
       {!seasonOver && status && status.kind !== 'regular' && !playing && myStatus && (
