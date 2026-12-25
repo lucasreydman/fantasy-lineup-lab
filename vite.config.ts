@@ -48,7 +48,7 @@ function version(): string {
 
 /**
  * The stylesheet goes after the opening screen, which has its own few styles: a browser draws nothing until every
- * stylesheet above it is in. The app still waits for it, as a module script does for any stylesheet on the page.
+ * stylesheet above it is in. The app waits for it (src/main.tsx).
  */
 const stylesLast = (): Plugin => ({
   name: 'styles-last',
