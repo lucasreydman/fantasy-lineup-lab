@@ -212,6 +212,10 @@ These come from this app's own functions, no keys needed:
 
 Installable PWA (manifest, icons, offline app shell; offline, Sleeper data falls back to the last copy for up to a week and market data for a day; past weeks' stats and headshots are kept on the device). "Get the app" walks through installing on each platform. Drag works by touch: press and hold a player, and a dock with both teams appears at the bottom of the screen. Tap any player for their actions. By keyboard, Enter or Space on a player opens his card; Escape or Back closes it and returns to him.
 
+## Discord
+
+A private server for sending bugs, screenshots and ideas to Claude Code. `/inbox` (`.claude/skills/inbox/`) reads what's new in every text channel, deals with it and has the bot reply to each message; that reply is also the record, so a message without one is still new (`scripts/inbox.mjs`). It needs `DISCORD_BOT_TOKEN` in `.env.local`: copy the token and run `node scripts/inbox.mjs token`.
+
 ## Brand
 
 - **Mark**: a flask in the shape of a football, laces and all. The masters are in `brand/`: full, small (thicker glass, fewer stitches, for under 48px), on light, and one color. `src/components/LogoMark.tsx` draws it in the app.
