@@ -588,3 +588,71 @@ p,
 li {
   text-wrap: pretty;
 }
+
+/* The opening animation (src/intro). The doors themselves are in index.html. */
+.intro-half {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 200%;
+}
+.l > .intro-half {
+  left: 0;
+}
+.r > .intro-half {
+  right: 0;
+}
+.intro-front {
+  position: absolute;
+  /* Above the handles, however long the name is. */
+  inset: 0 0 26%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: calc(env(safe-area-inset-top) + 5vh) 24px 0;
+  text-align: center;
+  color: var(--color-ink);
+}
+.intro-flask {
+  position: relative;
+  width: min(52vw, 29vh, 260px);
+  aspect-ratio: 1;
+  flex: none;
+}
+.intro-word,
+.intro-hello,
+.intro-name {
+  opacity: 0;
+}
+.intro-whole,
+.intro-flask canvas {
+  position: absolute;
+  max-width: none;
+}
+.intro-word {
+  width: min(48vw, 230px);
+  margin-top: 14px;
+}
+.intro-hello {
+  margin-top: min(30px, 3.4vh);
+  font-size: 16px;
+  color: var(--color-muted);
+}
+.intro-name {
+  max-width: 100%;
+  font-size: clamp(28px, min(10vw, 6.4vh), 54px);
+  font-weight: 700;
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+/* The page comes up to meet you as the doors open. */
+[data-intro='open'] #root main > :not(nav) {
+  animation: intro-arrive 900ms 60ms var(--ease-glide) backwards;
+}
+@keyframes intro-arrive {
+  from {
+    scale: 0.93;
+    translate: 0 14px;
+  }
+}

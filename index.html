@@ -30,6 +30,14 @@
     <script>
       try { document.documentElement.style.cssText = localStorage.getItem('theme:style') || '' } catch {}
     </script>
+    <!-- Whether the opening animation plays (src/intro): the installed app, signed in, started rather than reloaded. Short if it was on screen in the last half hour. -->
+    <script>
+      try {
+        const s = localStorage
+        if ((navigator.standalone || matchMedia('(display-mode: standalone)').matches) && s.getItem('account') && s.getItem('intro') !== 'off' && !matchMedia('(prefers-reduced-motion: reduce)').matches && performance.getEntriesByType('navigation')[0]?.type !== 'reload')
+          document.documentElement.dataset.intro = Date.now() - s.getItem('seen') < 18e5 ? 'quick' : 'full'
+      } catch {}
+    </script>
     <!-- On screen before any code has arrived: the header, and the bar the app picks up from (Loader.tsx). -->
     <style>
       html, body { margin: 0; background: var(--color-bg, #0b1533); }
@@ -39,12 +47,34 @@
       .splash .outer { padding: 0 16px; }
       .splash p { position: relative; max-width: 448px; height: 12px; margin: 0 auto; border-radius: 4px; background: var(--color-panel-3, #283b72); overflow: hidden; }
       .splash i { position: absolute; inset: 0; background: var(--color-brand, #ff8a33); transform: translateX(-100%); animation: splash 5s cubic-bezier(0.1, 0.6, 0.3, 1) forwards; }
+      /* The doors, shut before anything else is drawn. If the code never comes, they go by themselves. */
+      #intro { display: none; }
+      [data-intro] #intro { display: block; position: fixed; inset: 0; z-index: 90; overflow: hidden; perspective: 1100px; touch-action: none; user-select: none; -webkit-user-select: none; animation: intro-gone 0s 12s forwards; }
+      [data-intro='open'] #intro { pointer-events: none; }
+      #intro .glow { position: absolute; inset: 0; background: radial-gradient(ellipse 75% 62% at 50% 46%, #fff3e2, color-mix(in srgb, var(--color-brand, #ff8a33) 80%, #fff3e2) 22%, color-mix(in srgb, var(--color-brand, #ff8a33) 30%, transparent) 62%, transparent), var(--color-bg, #0b1533); }
+      #intro .doors { position: absolute; inset: 0; transform-style: preserve-3d; }
+      #intro .door { position: absolute; top: 0; bottom: 0; width: 50%; box-sizing: border-box; overflow: hidden; backface-visibility: hidden; background: linear-gradient(180deg, var(--color-panel-2, #1d2d5a), var(--color-panel, #152247) 42%, var(--color-bg, #0b1533)); }
+      #intro .l { left: 0; transform-origin: 0 50%; box-shadow: inset -1px 0 0 rgba(0, 0, 0, 0.55), inset -3px 0 0 rgba(255, 255, 255, 0.07); }
+      #intro .r { right: 0; transform-origin: 100% 50%; box-shadow: inset 1px 0 0 rgba(0, 0, 0, 0.55), inset 3px 0 0 rgba(255, 255, 255, 0.07); }
+      #intro .pane { position: absolute; left: 13%; right: 13%; border-radius: 10px; background: rgba(0, 0, 0, 0.1); box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.35), inset 0 -1px 0 rgba(255, 255, 255, 0.07), 0 1px 0 rgba(255, 255, 255, 0.06); }
+      #intro .pane.a { top: calc(env(safe-area-inset-top) + 5%); bottom: 21%; }
+      #intro .pane.b { top: 82%; bottom: calc(env(safe-area-inset-bottom) + 4%); }
+      #intro .pull { position: absolute; top: 75%; height: 13%; width: 9px; border-radius: 9px; background: linear-gradient(90deg, #5f6b88, #c6cee0 38%, #56617d); box-shadow: 3px 7px 10px rgba(0, 0, 0, 0.45), inset 0 1px 1px rgba(255, 255, 255, 0.5); }
+      #intro .l .pull { right: 14px; }
+      #intro .r .pull { left: 14px; }
+      #intro .dim { position: absolute; inset: 0; background: #000; opacity: 0; }
+      #intro .seam { position: absolute; top: 0; bottom: 0; left: calc(50% - 1px); width: 2px; opacity: 0; background: #ffe9cc; box-shadow: 0 0 22px 3px color-mix(in srgb, var(--color-brand, #ff8a33) 60%, transparent); }
+      /* The lights come up on them. */
+      #intro .dark { position: absolute; inset: 0; background: var(--color-bg, #0b1533); opacity: 0; animation: intro-lights 620ms cubic-bezier(0.3, 0, 0.3, 1); }
+      @keyframes intro-lights { from { opacity: 1; } }
+      @keyframes intro-gone { to { visibility: hidden; } }
       @keyframes splash { to { transform: translateX(-90%); } }
     </style>
     <title>Lineup Lab</title>
   </head>
   <body>
     <div id="root"><div class="splash" aria-hidden="true"><header><div><img src="/mark.svg" width="34" height="34" alt="" fetchpriority="high" /></div></header><div class="outer"><section><p><i></i></p></section></div></div></div>
+    <div id="intro" aria-hidden="true"><div class="glow"></div><div class="doors"><div class="door l"><i class="pane a"></i><i class="pane b"></i><i class="pull"></i><i class="dim"></i></div><div class="door r"><i class="pane a"></i><i class="pane b"></i><i class="pull"></i><i class="dim"></i></div></div><i class="seam"></i><i class="dark"></i></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

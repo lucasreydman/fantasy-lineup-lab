@@ -42,7 +42,8 @@ let untouched = true
 let checkedAt = 0
 
 const typing = () => isTextBox(document.activeElement)
-const dialog = () => !!document.querySelector('[role="dialog"]')
+/** Or the opening animation is playing. */
+const dialog = () => !!document.querySelector('[role="dialog"], [data-intro]')
 
 async function check(force = false) {
   if (ready || (!force && Date.now() - checkedAt < 15_000)) return
