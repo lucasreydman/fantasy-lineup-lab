@@ -1,3 +1,4 @@
+import { page } from './scroller'
 import { isTextBox } from './typing'
 
 /**
@@ -63,7 +64,7 @@ function reloadIfClear() {
     dialog: dialog(),
     untouched,
     sinceTouch: Date.now() - touchedAt,
-    scrollY: window.scrollY,
+    scrollY: page().scrollTop,
     filled: [...document.querySelectorAll('input, textarea')].some((el) => isTextBox(el) && (el as HTMLInputElement).value !== ''),
   })
   if (now) location.reload()

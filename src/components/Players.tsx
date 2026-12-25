@@ -377,14 +377,23 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, li
             { v: 'board', label: 'Tier board' },
           ]}
         />}
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Find a player"
-          aria-label="Find a player"
-          className="h-9 min-w-36 flex-1 rounded-full bg-panel-2 px-4 text-[13px] ring-1 ring-line outline-none placeholder:text-faint focus:ring-brand sm:max-w-56"
-        />
+        <div className="relative min-w-40 flex-1 sm:max-w-56">
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Find a player"
+            aria-label="Find a player"
+            className="h-9 w-full rounded-full bg-panel-2 pr-10 pl-4 text-[13px] ring-1 ring-line outline-none placeholder:text-faint focus:ring-brand"
+          />
+          {query && (
+            <button type="button" onClick={() => setQuery('')} aria-label="Clear" className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-full text-muted transition hover:text-ink">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden>
+                <path d="M3 3l10 10M13 3L3 13" />
+              </svg>
+            </button>
+          )}
+        </div>
       </div>
 
       {win === 'years' && future ? (

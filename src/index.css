@@ -141,11 +141,6 @@ body {
 .overflow-hidden .w-full:focus-visible {
   outline-offset: -2px;
 }
-/* Team pickers are an invisible select over the team's name. */
-label:has(> select:focus-visible) {
-  outline: 2px solid var(--color-brand);
-  outline-offset: 2px;
-}
 
 .tabular {
   font-variant-numeric: tabular-nums;
@@ -379,24 +374,67 @@ details[open] > :not(summary) {
   }
 }
 
+/* With a mouse, a slim bar of ours. */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--color-line);
-  border-radius: 8px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: var(--color-line) content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-faint);
+}
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line) transparent;
+  }
+}
+/* Under a finger, none: whatever scrolls runs off its edge, which says there's more. */
+@media (pointer: coarse) {
+  * {
+    scrollbar-width: none;
+  }
+  ::-webkit-scrollbar {
+    display: none;
+  }
 }
 
-/* Native dropdown lists follow the page: without this, Windows/Chrome renders the
-   <option> list light while it inherits our light text. */
+/* The installed app: the window never scrolls, only `.page` does. When the window did, iOS could leave it shifted after
+   the keyboard, with the tab bar halfway up the screen. */
+[data-frame],
+[data-frame] body {
+  height: 100%;
+  overflow: hidden;
+}
+[data-frame] .app {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+[data-frame] .app > header {
+  position: relative;
+  flex: none;
+}
+[data-frame] .page {
+  min-height: 0;
+  flex: 1;
+  overflow: hidden auto;
+  overscroll-behavior: none;
+}
+
+/* Anything the browser still draws itself follows the page. */
 :root {
   color-scheme: dark;
-}
-select option,
-select optgroup {
-  background: var(--color-panel-2);
-  color: var(--color-ink);
 }
 
 /* Rows are dragged by long-press on touch: no callout menu or text selection. */
@@ -425,20 +463,75 @@ select optgroup {
 .safe-top {
   padding-top: env(safe-area-inset-top);
 }
-/* The browser's own arrow sits hard against a round end. */
-.pill-select {
+/* ── nothing of the browser's own ──────────────────────────────────────────
+   Dropdowns are components/Picker.tsx and hover tips are lib/tips.ts. */
+.tip {
+  position: fixed;
+  z-index: 95;
+  max-width: 260px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--color-panel-3);
+  color: var(--color-ink);
+  font: 500 12px/1.45 var(--font-sans);
+  box-shadow:
+    0 0 0 1px var(--color-line),
+    0 10px 30px -8px rgb(0 0 0 / 0.6);
+  pointer-events: none;
+  animation: fade 140ms ease-out;
+}
+.check {
   appearance: none;
-  padding-right: 2.25rem;
-  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(-45deg, transparent 50%, currentColor 50%);
-  background-position: right 1.25rem center, right 0.95rem center;
-  background-size: 0.31rem 0.31rem;
-  background-repeat: no-repeat;
+  display: grid;
+  place-content: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: 7px;
+  background: var(--color-bg);
+  box-shadow: inset 0 0 0 2px var(--color-faint);
+  cursor: pointer;
+}
+.check:checked {
+  background: var(--color-brand);
+  box-shadow: none;
+}
+.check::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  background: var(--color-bg);
+  clip-path: polygon(12% 46%, 0 60%, 40% 96%, 100% 18%, 86% 6%, 38% 70%);
+  scale: 0;
+  transition: scale 200ms var(--ease-spring);
+}
+.check:checked::before {
+  scale: 1;
+}
+input,
+textarea {
+  caret-color: var(--color-brand);
+}
+input[type='search'] {
+  appearance: none;
+}
+input[type='search']::-webkit-search-cancel-button,
+input[type='search']::-webkit-search-decoration {
+  display: none;
+}
+/* The browser paints a box it filled in pale yellow or blue: this holds that off for good. */
+input:autofill {
+  -webkit-text-fill-color: var(--color-ink);
+  transition: background-color 0s 99999s;
+}
+::selection {
+  background: color-mix(in srgb, var(--color-brand) 40%, transparent);
 }
 
 /* iOS zooms the page into any field under 16px. */
 @media (pointer: coarse) {
   input,
-  select {
+  textarea {
     font-size: 16px;
   }
 }

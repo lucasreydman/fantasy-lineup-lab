@@ -5,6 +5,7 @@ import App from './App.tsx'
 import { startIntro } from './intro/Intro.tsx'
 import { startEarly } from './lib/early.ts'
 import { holdStill } from './lib/frame.ts'
+import { ownTips } from './lib/tips.ts'
 import { startTheme } from './lib/themes.ts'
 import { watchTyping } from './lib/typing.ts'
 import { keepUpdated } from './lib/update.ts'
@@ -28,6 +29,7 @@ whenStyled(() => {
   startIntro()
   watchTyping()
   holdStill()
+  ownTips()
 
   createRoot(document.getElementById('root')!).render(
     <StrictMode>

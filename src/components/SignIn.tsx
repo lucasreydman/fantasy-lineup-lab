@@ -71,7 +71,7 @@ export function SignInForm({ onSignIn, onLeague, action }: Pick<Props, 'onSignIn
         autoCapitalize="none"
         autoCorrect="off"
         spellCheck={false}
-        autoComplete="username"
+        autoComplete="off"
         enterKeyHint="go"
         className="mt-2 w-full rounded-xl bg-bg px-4 py-3 text-[16px] outline-none ring-1 ring-line focus:ring-2 focus:ring-brand"
       />
@@ -84,7 +84,7 @@ export function SignInForm({ onSignIn, onLeague, action }: Pick<Props, 'onSignIn
         No password needed. It's the username on your Sleeper profile, not your team name or email.
       </p>
       <label className="mt-2 flex cursor-pointer items-center gap-3 py-2.5 text-[14px]">
-        <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} className="size-5 shrink-0 cursor-pointer accent-brand" />
+        <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} className="check" />
         Keep me signed in
       </label>
       <button

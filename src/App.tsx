@@ -24,6 +24,8 @@ import { withCurrentInjuries } from './lib/reports'
 import type { ProjectionMode } from './lib/scoring'
 import { markTourSeen, tourSeen } from './lib/tour'
 import { onTabChange, VERSION } from './lib/update'
+import { framed, page } from './lib/scroller'
+import { useMedia } from './lib/useMedia'
 import { useStable } from './lib/useStable'
 import { beforeSeason, choppedWeek, finalWeek, isChopped, playoffWeeks, seasonOver, undrafted, weekFor } from './lib/season'
 import type { League, LeagueUser, MatchupRow, NflState, Player, Roster, Team } from './lib/types'
@@ -140,6 +142,7 @@ export default function App() {
   const [refresh, setRefresh] = useState(0)
   const labState = useRef<LabState | null>(null)
   const install = useInstall()
+  const narrow = useMedia('(width < 640px)')
   const onPhone = install.platform !== 'desktop' && !install.installed
   const landing = !install.installed && !leagueParam && !loaded && (onPhone ? front || (!account && !safeGet(BROWSER_KEY)) : !account)
   /** The browser it is, from now on: into the league you last had open, or the page before it. */
@@ -149,7 +152,7 @@ export default function App() {
     const last = lastLeague()
     if (last) return pick(last)
     history.replaceState({ pick: true }, '', location.pathname)
-    window.scrollTo(0, 0)
+    page().scrollTo(0, 0)
   }
 
   const loadState = () => firstState().then(setState, (e) => setError(plainError(e)))
@@ -494,7 +497,7 @@ export default function App() {
   const places = useRef<Partial<Record<View, number>>>({})
   const turnTo = (v: View) => {
     if (v === view) return
-    places.current[view] = window.scrollY
+    places.current[view] = page().scrollTop
     const at = (x: View) => VIEWS.findIndex((t) => t.id === x)
     document.documentElement.dataset.dir = at(v) > at(view) ? 'next' : 'back'
     PAGE[v].preload()
@@ -505,7 +508,7 @@ export default function App() {
     })
   }
   useLayoutEffect(() => {
-    window.scrollTo(0, places.current[view] ?? 0)
+    page().scrollTo(0, places.current[view] ?? 0)
   }, [view])
   /** Each tab is its own history entry, so Back returns to the one before. */
   const show = (v: View) => {
@@ -526,7 +529,7 @@ export default function App() {
     setVisited(new Set<View>([v]))
     labState.current = null
     setLeagueParam(leagueId)
-    window.scrollTo(0, 0)
+    page().scrollTo(0, 0)
   }
   const leave = () => {
     history.pushState({ pick: true }, '', location.pathname)
@@ -546,7 +549,7 @@ export default function App() {
     setFront(false)
     justSignedIn.current = true
     setAccount(a)
-    window.scrollTo(0, 0)
+    page().scrollTo(0, 0)
   }
   useEffect(() => {
     if (!leagues || !justSignedIn.current) return
@@ -561,7 +564,7 @@ export default function App() {
     setMine(null)
     setSheet(null)
     leave()
-    window.scrollTo(0, 0)
+    page().scrollTo(0, 0)
   }
 
   const onPop = useRef(() => {})
@@ -625,12 +628,16 @@ export default function App() {
   const endTour = () => {
     markTourSeen()
     setSheet(null)
-    window.scrollTo(0, 0)
+    page().scrollTo(0, 0)
   }
+
+  const bar = !loading && loaded && state && loaded.mine !== null && !landing ? <TabBar tabs={VIEWS} current={view} onPick={show} /> : null
+  // In the installed app the bar stands outside the part that scrolls.
+  const barBelow = narrow && framed()
 
   return (
     // Things slide in from the side: none of it may widen the page.
-    <div className="min-h-screen overflow-x-clip">
+    <div className="app min-h-screen overflow-x-clip">
       <header className="safe-top sticky top-0 z-20 border-b border-line bg-bg">
         <div className="mx-auto flex min-h-14 max-w-6xl items-center gap-3 px-4 py-2">
           <button type="button" onClick={leave} className="flex shrink-0 items-center gap-2.5" aria-label="Lineup Lab home">
@@ -680,6 +687,7 @@ export default function App() {
         </div>
       </header>
 
+      <div className="page">
       <main className="mx-auto max-w-6xl px-4 pt-5 pb-16">
         {loaded && <h1 className="sr-only">{loaded.league.name}</h1>}
         {error && (
@@ -728,7 +736,7 @@ export default function App() {
           </Suspense>
         ) : loaded && state && loaded.mine !== null ? (
           <LongTermContext value={future}>
-            <TabBar tabs={VIEWS} current={view} onPick={show} />
+            {!barBelow && bar}
             {/* Views mount on first visit and then stay, so a trade in progress survives a look elsewhere. */}
             {/* The Players tab shows My team's pickups, so My team runs whenever either has been opened. */}
             {(over || out) && view !== 'history' && (
@@ -890,7 +898,7 @@ export default function App() {
                 onPhone
                   ? () => {
                       setFront(true)
-                      window.scrollTo(0, 0)
+                      page().scrollTo(0, 0)
                     }
                   : undefined
               }
@@ -908,6 +916,8 @@ export default function App() {
           </button>
         )}
       </footer>
+      </div>
+      {barBelow && bar}
       <UpdateNote />
       {sheet === 'install' && <InstallSheet onClose={closeSheet} />}
       <Suspense fallback={null}>
@@ -924,7 +934,7 @@ export default function App() {
           onLeagues={account && leagues && leagues.length > 1 ? () => setSheet('arrange') : undefined}
           onTeam={() => {
             closeSheet()
-            window.scrollTo(0, 0)
+            page().scrollTo(0, 0)
             setLoaded((cur) => cur && { ...cur, mine: null })
           }}
           onGuide={() => setSheet('guide')}

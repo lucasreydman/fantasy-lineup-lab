@@ -238,7 +238,7 @@ export function GradeChip({ pos, grade, shade, compact }: { pos: string; grade: 
     <span
       className="tabular inline-flex shrink-0 items-baseline gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-bold whitespace-nowrap"
       style={{ color, background: `color-mix(in srgb, ${color} 13%, transparent)` }}
-      title={shade ? `${shade} ${pos}${grade}` : undefined}
+      title={shade && compact ? `${shade} ${pos}${grade}` : undefined}
     >
       {shade && !compact && <span className="font-semibold opacity-90">{shade}</span>}
       <span>

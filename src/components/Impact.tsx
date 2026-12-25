@@ -1,3 +1,4 @@
+import { Picker } from './Picker'
 import { useEffect, useRef, useState } from 'react'
 import { tradeVerdict } from '../lib/labWords'
 import type { TeamEval } from '../lib/trade'
@@ -35,7 +36,7 @@ export function HorizonPicker({ current, lastWeek, playoffs, value, onChange }: 
       : []),
   ].filter((p, i, all) => all.findIndex((q) => q.h.start === p.h.start && q.h.end === p.h.end) === i)
   const weeks = Array.from({ length: lastWeek - current + 1 }, (_, i) => current + i)
-  const select = 'rounded-lg bg-panel-3 px-2 py-1.5 text-[12px] font-medium outline-none ring-1 ring-line focus:ring-brand'
+  const select = 'tabular flex min-h-8 items-center gap-1.5 rounded-lg bg-panel-3 px-2.5 py-1.5 text-[12px] font-semibold text-ink ring-1 ring-line transition hover:ring-faint'
   return (
     <div className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
       <div className="flex max-w-full min-w-0 flex-wrap rounded-2xl bg-panel-2 p-1 ring-1 ring-line sm:flex-nowrap sm:rounded-full sm:whitespace-nowrap">
@@ -57,31 +58,23 @@ export function HorizonPicker({ current, lastWeek, playoffs, value, onChange }: 
       </div>
       <div className="flex items-center gap-1.5 text-[12px] text-muted">
         Wk
-        <select
+        <Picker
+          label="First week"
+          tiles
           className={select}
           value={value.start}
-          onChange={(e) => {
-            const start = Number(e.target.value)
-            onChange({ start, end: Math.max(start, value.end) })
-          }}
-        >
-          {weeks.map((w) => (
-            <option key={w}>{w}</option>
-          ))}
-        </select>
+          choices={weeks.map((w) => ({ value: w, label: String(w) }))}
+          onChange={(start) => onChange({ start, end: Math.max(start, value.end) })}
+        />
         to
-        <select
+        <Picker
+          label="Last week"
+          tiles
           className={select}
           value={value.end}
-          onChange={(e) => {
-            const end = Number(e.target.value)
-            onChange({ start: Math.min(value.start, end), end })
-          }}
-        >
-          {weeks.map((w) => (
-            <option key={w}>{w}</option>
-          ))}
-        </select>
+          choices={weeks.map((w) => ({ value: w, label: String(w) }))}
+          onChange={(end) => onChange({ start: Math.min(value.start, end), end })}
+        />
       </div>
     </div>
   )
@@ -302,9 +295,9 @@ function WeekBars({
                   className="cursor-pointer"
                   onMouseEnter={() => setHover(r.week)}
                   onClick={() => onWeek(r.week)}
-                >
-                  <title>{`Week ${r.week}: you ${signed(r.you, 1)}, ${partnerName} ${signed(r.them, 1)}`}</title>
-                </rect>
+                  aria-label={`Week ${r.week}: you ${signed(r.you, 1)}, ${partnerName} ${signed(r.them, 1)}`}
+                  {...{ title: `Week ${r.week}: you ${signed(r.you, 1)}, ${partnerName} ${signed(r.them, 1)}` }}
+                />
               </g>
             )
           })}

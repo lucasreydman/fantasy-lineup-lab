@@ -3,6 +3,7 @@
 // into a floating chip that follows the finger, and releasing over a team panel drops
 // it there. A swipe that starts moving before the hold completes is left to scroll.
 
+import { page } from './scroller'
 import { useEffect, useRef, useState, type DragEvent, type TouchEvent as ReactTouchEvent } from 'react'
 
 const HOLD_MS = 260
@@ -16,6 +17,14 @@ let endActive: (() => void) | null = null
 
 /** 'player' = a rostered player (moves between teams); 'add' = a waiver or IR pickup. */
 const kindOf = (data: string) => (/^(fa|ir):/.test(data) ? 'add' : 'player')
+
+function chip(label: string) {
+  const el = document.createElement('div')
+  el.className = 'touch-ghost'
+  el.textContent = label
+  document.body.appendChild(el)
+  return el
+}
 
 function setDragging(on: boolean, source?: Element | null, data = '') {
   document.body.classList.toggle('dragging', on)
@@ -54,7 +63,7 @@ function startTouchDrag(startX: number, startY: number, data: string, label: str
     const EDGE = 72
     const v = lastY < EDGE ? -(EDGE - lastY) : lastY > bottom - EDGE && lastY < bottom ? lastY - (bottom - EDGE) : 0
     if (v) {
-      window.scrollBy(0, v * 0.35)
+      page().scrollBy(0, v * 0.35)
       setHovered(sideAt(lastX, lastY))
     }
     raf = requestAnimationFrame(autoScroll)
@@ -95,10 +104,7 @@ function startTouchDrag(startX: number, startY: number, data: string, label: str
   }
   const timer = window.setTimeout(() => {
     active = true
-    ghost = document.createElement('div')
-    ghost.className = 'touch-ghost'
-    ghost.textContent = label
-    document.body.appendChild(ghost)
+    ghost = chip(label)
     place(startX, startY)
     setDragging(true, source, data)
     navigator.vibrate?.(12)
@@ -116,13 +122,20 @@ function startTouchDrag(startX: number, startY: number, data: string, label: str
 export function useDraggable(data: string, label: string, enabled = true) {
   if (!enabled) return {}
   return {
-    draggable: true,
+    // Under a finger the browser would lift the row its own way.
+    draggable: !window.matchMedia('(pointer: coarse)').matches,
     onDragStart: (e: DragEvent) => {
       e.dataTransfer.setData('text/plain', data)
       e.dataTransfer.effectAllowed = 'move'
       const el = e.currentTarget
-      // Next frame, so the browser snapshots the row before it dims.
-      requestAnimationFrame(() => setDragging(true, el, data))
+      // Our chip under the mouse too, not the browser's picture of the row. It has to be on the page to be copied.
+      const held = chip(label)
+      held.style.transform = 'translateX(-200vw)'
+      e.dataTransfer.setDragImage(held, 20, 46)
+      requestAnimationFrame(() => {
+        held.remove()
+        setDragging(true, el, data)
+      })
     },
     onDragEnd: () => setDragging(false),
     onTouchStart: (e: ReactTouchEvent) => {

@@ -1,3 +1,5 @@
+import { Picker } from './Picker'
+import { teamChoice } from './teamChoice'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import {
   fallbackFaabRate, faabRate, firstUnplayed, firstWeek, gradeTrade, KIND_LABEL, replacementByPosition, seasonStartFrom, splitReversed,
@@ -594,33 +596,22 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
         onPick={(id) => showTeam(id ?? 'all')}
       />
 
-      <div id="trade-list" className="scroll-mt-20 space-y-2">
+      <div id="trade-list" className="scroll-mt-20 space-y-2 in-data-frame:scroll-mt-3">
         <div className="flex flex-wrap items-center gap-2">
-          <select
+          <Picker
+            label="Rank trades by"
             value={lensId}
-            onChange={(e) => showLens(e.target.value as LensId)}
-            aria-label="Rank trades by"
-            className="pill-select max-w-full rounded-full bg-brand py-2 pl-3.5 max-sm:w-full text-[12.5px] font-semibold text-bg"
-          >
-            {[...LENSES, ...PLAYER_LENSES].map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.label}
-              </option>
-            ))}
-          </select>
-          <select
+            onChange={showLens}
+            choices={[...LENSES, ...PLAYER_LENSES].map((l) => ({ value: l.id, label: l.label, note: l.blurb }))}
+            className="flex min-h-9 max-w-full items-center justify-between gap-2 rounded-full bg-brand px-3.5 py-2 text-[12.5px] font-semibold text-bg transition hover:brightness-110 max-sm:w-full"
+          />
+          <Picker<number | 'all'>
+            label="Filter by team"
             value={filter}
-            onChange={(e) => showTeam(e.target.value === 'all' ? 'all' : Number(e.target.value))}
-            aria-label="Filter by team"
-            className="pill-select max-w-full rounded-full bg-panel-2 py-2 pl-3.5 max-sm:w-full text-[12.5px] font-semibold outline-none ring-1 ring-line focus:ring-brand"
-          >
-            <option value="all">All teams</option>
-            {teams.map((t) => (
-              <option key={t.rosterId} value={t.rosterId}>
-                {t.name}
-              </option>
-            ))}
-          </select>
+            onChange={showTeam}
+            choices={[{ value: 'all', label: 'All teams' }, ...teams.map((t) => teamChoice(t, t.rosterId === meRosterId))]}
+            className="flex min-h-9 max-w-full items-center justify-between gap-2 rounded-full bg-panel-2 px-3.5 py-2 text-[12.5px] font-semibold ring-1 ring-line transition hover:ring-faint max-sm:w-full"
+          />
           <span className="text-[12px] text-faint">
             {lens ? `${shown.length} of ${trades.length} trades` : `${playerRows.length} players`}
           </span>
