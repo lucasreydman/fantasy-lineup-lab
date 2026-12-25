@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { FLOOR, FULL_Y, levelAt, Liquid, POUR, POUR_X, swing, walls } from './liquid'
+import { FLOOR, FULL_Y, levelAt, Liquid, POUR, POUR_X, walls } from './liquid'
 import { newDay } from './when'
 
 describe('the pour', () => {
@@ -21,26 +21,14 @@ describe('the pour', () => {
   it('only ever rises, stays in the flask, and ends still at the mark', () => {
     const l = new Liquid(-250)
     let last = FLOOR
-    for (let t = 0; t < 4; t += 1 / 60) {
+    for (let t = 0; t < 4.5; t += 1 / 60) {
       l.run(t)
       expect(l.level).toBeLessThanOrEqual(last)
       last = l.level
-      expect(Math.abs(l.tilt)).toBeLessThan(t < 0.4 ? 7.1 : 3.5)
       expect([...l.h].every((h) => Number.isFinite(h) && Math.abs(h) <= 11)).toBe(true)
     }
     expect(l.share).toBe(1)
     expect(Math.max(...l.h.map(Math.abs))).toBeLessThan(1.5)
-    expect(Math.abs(l.tilt)).toBeLessThan(0.3)
-  })
-
-  it('rocks when the stream lands', () => {
-    const l = new Liquid(-250)
-    let most = 0
-    for (let t = 0; t < 1.3; t += 1 / 60) {
-      l.run(t)
-      if (t > 0.75) most = Math.max(most, Math.abs(l.tilt))
-    }
-    expect(most).toBeGreaterThan(1)
   })
 
   it('has filled up soon after the bottle is tipped back', () => {
@@ -48,13 +36,6 @@ describe('the pour', () => {
     for (let t = 0; t < POUR.to + 0.3; t += 1 / 60) l.run(t)
     expect(l.share).toBeGreaterThan(0.99)
   })
-})
-
-it('pushes the doors open slowly at first, never back', () => {
-  const a = swing(1000)
-  expect(a.at(-1)).toBeCloseTo(100)
-  expect(a[5]).toBeLessThan(8)
-  expect(a.every((x, i) => !i || x >= a[i - 1])).toBe(true)
 })
 
 describe('when it plays', () => {

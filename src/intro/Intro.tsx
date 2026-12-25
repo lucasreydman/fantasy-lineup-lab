@@ -1,38 +1,22 @@
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
-import { Wordmark } from '../components/LogoMark'
 import { readAccount } from '../lib/account'
 import { still, wait } from '../lib/arrive'
-import { copies, type Frame } from './draw'
-import { swing } from './liquid'
+import { painter, type Frame } from './draw'
 import { installed, introOn, watchAway, type Kind } from './when'
 import type { Start } from './worker'
 
-/** From the start (ms): the earliest the doors open, and the longest they wait for the page behind them. */
-const OPENS = { full: 1950, quick: 820 }
+/** From the first picture (ms): the earliest it opens, and the longest it waits for the page behind it. */
+const OPENS = { full: 2800, quick: 900 }
 const PATIENCE = 1500
-const SWING = 880
-/** From the latch giving to the doors moving. */
-const LATCH = 60
+const LIFT = 620
 
-function Front({ name }: { name: string }) {
-  return (
-    <div className="intro-front">
-      <div className="intro-flask">
-        <canvas />
-      </div>
-      <Wordmark className="intro-word" />
-      <p className="intro-hello font-sans">Welcome back,</p>
-      <p className="intro-name font-display">{name}</p>
-    </div>
-  )
-}
-
-/** The page behind the doors has what it needs to be shown. */
+/** The page behind has what it needs to be shown. */
 const ready = () => !wait.on && !document.querySelector('#root .splash')
 
 let playing = false
 
+/** The logo fills, your name comes up, and the screen slides up off the page. One thing at a time. */
 export function playIntro(kind: Kind) {
   const el = document.getElementById('intro')
   const name = readAccount()?.name
@@ -43,41 +27,43 @@ export function playIntro(kind: Kind) {
   }
   playing = true
   html.dataset.intro = kind
-  // Painted across both doors, half on each, so it goes with them when they open.
-  const halves = [...el.querySelectorAll('.door')].map((door) => {
-    const box = document.createElement('div')
-    box.className = 'intro-half'
-    door.insertBefore(box, door.querySelector('.pull'))
-    const root = createRoot(box)
-    flushSync(() => root.render(<Front name={name} />))
-    return { box, root }
-  })
-
-  // Two canvases can be a frame apart, which would show while it moves. So one in front of the doors is what's seen
-  // until they open, when it's all but still.
-  const whole = el.insertBefore(document.createElement('canvas'), el.querySelector('.seam'))
-  whole.className = 'intro-whole'
+  const front = el.appendChild(document.createElement('div'))
+  const root = createRoot(front)
+  flushSync(() =>
+    root.render(
+      <div className="intro-front">
+        <div className="intro-flask">
+          <canvas />
+        </div>
+        <div className="intro-hello">
+          <p className="font-sans">Welcome back,</p>
+          <p className="font-display">{name}</p>
+        </div>
+      </div>,
+    ),
+  )
+  const canvas = front.querySelector('canvas')!
+  canvas.style.opacity = '0'
 
   let opening = false
   const timers: number[] = []
   const later = (f: () => void, ms: number) => timers.push(window.setTimeout(f, ms))
   const moves: Animation[] = []
-  const move = (sel: string, frames: Keyframe[], o: KeyframeAnimationOptions) => {
-    for (const target of el.querySelectorAll(sel)) moves.push(target.animate(frames, { fill: 'both', ...o }))
+  const move = (target: Element, frames: Keyframe[], o: KeyframeAnimationOptions) => {
+    const m = target.animate(frames, { fill: 'both', ...o })
+    moves.push(m)
+    return m
   }
-  const glide = 'cubic-bezier(0.22, 1, 0.36, 1)'
-  const quick = kind === 'quick'
 
-  const rise = [{ opacity: 0, transform: 'translateY(16px)' }, { opacity: 1, transform: 'none' }]
   let began = performance.now()
   /** The first picture is drawn: everything else goes by its clock. */
   const begin = (at: number) => {
     if (opening || !playing) return
     began = at
-    move('.intro-word', rise, { duration: 620, delay: quick ? 60 : 260, easing: glide })
-    move('.intro-hello', rise, { duration: 620, delay: quick ? 130 : 560, easing: glide })
-    move('.intro-name', rise, { duration: 700, delay: quick ? 180 : 640, easing: glide })
-    for (const m of moves) m.startTime = began
+    const rise = (by: number) => [{ opacity: 0, transform: `translateY(${by}px)` }, { opacity: 1, transform: 'none' }]
+    const glide = 'cubic-bezier(0.22, 1, 0.36, 1)'
+    move(canvas, rise(18), { duration: 460, easing: glide }).startTime = at
+    move(front.querySelector('.intro-hello')!, rise(12), { duration: 600, delay: kind === 'quick' ? 160 : 1000, easing: glide }).startTime = at
     later(check, Math.max(0, began + OPENS[kind] - performance.now()))
   }
 
@@ -86,11 +72,8 @@ export function playIntro(kind: Kind) {
     stopDrawing()
     delete html.dataset.intro
     moves.forEach((m) => m.cancel())
-    whole.remove()
-    for (const { root, box } of halves) {
-      root.unmount()
-      box.remove()
-    }
+    root.unmount()
+    front.remove()
     el.removeEventListener('pointerdown', open)
     playing = false
   }
@@ -99,47 +82,33 @@ export function playIntro(kind: Kind) {
     if (opening) return
     opening = true
     html.dataset.intro = 'open'
-    whole.style.visibility = 'hidden'
-    const angles = swing(SWING)
-    // The latch gives, light shows down the middle, and they swing. Once there's a gap, the light is what's behind.
-    const all = { duration: SWING, delay: LATCH }
-    move('.seam', [{ opacity: 0 }, { opacity: 0.95, offset: 0.3 }, { opacity: 0.95, offset: 0.65 }, { opacity: 0 }], { duration: 230 })
-    move('.door.l', angles.map((a) => ({ transform: `rotateY(${a.toFixed(2)}deg)` })), all)
-    move('.door.r', angles.map((a) => ({ transform: `rotateY(${(-a).toFixed(2)}deg)` })), all)
-    move('.dim', angles.map((a) => ({ opacity: 0.5 * Math.sin((Math.min(90, a) * Math.PI) / 180) })), all)
-    // You walk through: the doors come up on both sides and go past.
-    move('.doors', [{ transform: 'scale(1)' }, { transform: 'scale(1.32)' }], { duration: SWING, delay: LATCH, easing: 'cubic-bezier(0.5, 0, 0.5, 1)' })
-    move('.glow', [{ opacity: 1 }, { opacity: 0 }], { duration: SWING * 0.8, delay: LATCH + SWING * 0.16, easing: 'cubic-bezier(0.3, 0, 0.3, 1)' })
-    later(finish, LATCH + SWING)
+    move(el!, [{ transform: 'none' }, { transform: 'translateY(-101%)' }], { duration: LIFT, easing: 'cubic-bezier(0.6, 0, 0.15, 1)' })
+    later(finish, LIFT + 160)
   }
 
   function check() {
     if (ready() || performance.now() - began > OPENS[kind] + PATIENCE) open()
     else later(check, 40)
   }
-  const stopDrawing = draw(whole, el, quick, begin)
-  // Whatever goes wrong, the doors open.
-  later(open, 5000)
+  const stopDrawing = draw(canvas, kind === 'quick', begin)
+  // Whatever goes wrong, it opens.
+  later(open, 6000)
   // A tap goes straight in.
   el.addEventListener('pointerdown', open)
 }
 
 /** Draws in a worker where that works, and on the page where it doesn't. Returns how to stop. */
-function draw(whole: HTMLCanvasElement, el: HTMLElement, full: boolean, begin: (at: number) => void): () => void {
-  const canvases = [whole, ...el.querySelectorAll<HTMLCanvasElement>('.intro-flask canvas')]
-  const box = el.querySelector<HTMLElement>('.intro-flask')!
+function draw(canvas: HTMLCanvasElement, full: boolean, begin: (at: number) => void): () => void {
+  const box = canvas.parentElement!
   const size = box.offsetWidth
-  const { top, left } = box.getBoundingClientRect()
+  const top = box.getBoundingClientRect().top
   const dpr = Math.min(3, window.devicePixelRatio || 1)
-  // Room to lean, and to come up from below.
-  const side = size * 0.2
-  const css = { width: size + side * 2, height: top + size * 1.45 }
-  const frame: Frame = { width: Math.round(css.width * dpr), height: Math.round(css.height * dpr), scale: (size * dpr) / 200, x: side * dpr, y: top * dpr }
-  for (const c of canvases) {
-    Object.assign(c.style, { width: `${css.width}px`, height: `${css.height}px`, left: `${c === whole ? left - side : -side}px`, top: `${c === whole ? 0 : -top}px` })
-    c.width = frame.width
-    c.height = frame.height
-  }
+  // From the top of the screen, where the pour comes from, to just under the flask.
+  const css = { width: size, height: top + size }
+  canvas.width = Math.round(css.width * dpr)
+  canvas.height = Math.round(css.height * dpr)
+  Object.assign(canvas.style, { width: `${css.width}px`, height: `${css.height}px`, left: '0', top: `${-top}px` })
+  const frame: Frame = { width: canvas.width, height: canvas.height, scale: (size * dpr) / 200, x: 0, y: top * dpr }
 
   let over = false
   let started = false
@@ -147,7 +116,9 @@ function draw(whole: HTMLCanvasElement, el: HTMLElement, full: boolean, begin: (
   const here = () => {
     if (over || started) return
     started = true
-    const paint = copies(canvases.map((c) => c.getContext('2d')), frame, full)
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    const paint = painter(ctx, frame, full)
     const at = performance.now()
     begin(at)
     const tick = () => {
@@ -157,7 +128,7 @@ function draw(whole: HTMLCanvasElement, el: HTMLElement, full: boolean, begin: (
     }
     tick()
   }
-  if (!('transferControlToOffscreen' in canvases[0]) || typeof Worker === 'undefined') here()
+  if (!('transferControlToOffscreen' in canvas) || typeof Worker === 'undefined') here()
   else {
     try {
       worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
@@ -167,8 +138,8 @@ function draw(whole: HTMLCanvasElement, el: HTMLElement, full: boolean, begin: (
         if (started) return
         if (!e.data) return here()
         started = true
-        const off = canvases.map((c) => c.transferControlToOffscreen())
-        worker!.postMessage({ canvases: off, frame, full } satisfies Start, off)
+        const off = canvas.transferControlToOffscreen()
+        worker!.postMessage({ canvas: off, frame, full } satisfies Start, [off])
       }
       worker.onerror = here
       window.setTimeout(here, 1500)
@@ -182,7 +153,7 @@ function draw(whole: HTMLCanvasElement, el: HTMLElement, full: boolean, begin: (
   }
 }
 
-/** On starting the app: index.html has already shut the doors if it's to play. */
+/** On starting the app: index.html already has the opening screen up if it's to play. */
 export function startIntro() {
   const kind = document.documentElement.dataset.intro
   if (kind) playIntro(kind === 'quick' ? 'quick' : 'full')

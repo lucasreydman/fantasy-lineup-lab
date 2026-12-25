@@ -4,8 +4,8 @@ import { ART } from './art'
  * What the liquid in the opening animation does. Nothing here draws.
  *
  * One scale runs through all of it: the flask is 24 cm across, about 160 of the mark's units, so gravity is 6,500
- * units a second squared. The fall, the slosh and the splashes all follow from that, which is why they look like
- * they belong to each other.
+ * units a second squared. The fall and the slosh both follow from that, which is why they look like they
+ * belong to each other.
  */
 export const G = 6500
 /** Straight down through the neck without touching the glass. */
@@ -62,8 +62,8 @@ const smooth = (a: number, b: number, x: number) => {
 }
 
 /** The bottle is tipped, held, and tipped back: how much is leaving it at a moment (0 to 1). */
-export const POUR = { from: 0.4, to: 1.32 }
-export const flow = (t: number) => smooth(POUR.from, POUR.from + 0.14, t) * (1 - smooth(POUR.to - 0.28, POUR.to, t)) ** 1.5
+export const POUR = { from: 0.45, to: 1.75 }
+export const flow = (t: number) => smooth(POUR.from, POUR.from + 0.18, t) * (1 - smooth(POUR.to - 0.3, POUR.to, t)) ** 1.5
 
 const TICK = 0.005
 const POURED: number[] = [0]
@@ -74,35 +74,18 @@ const poured = (t: number) => POURED[Math.min(POURED.length - 1, Math.max(0, Mat
 
 export const fallTime = (drop: number) => (Math.sqrt(V0 * V0 + 2 * G * Math.max(0, drop)) - V0) / G
 
-/**
- * How thick the stream is where the liquid is `age` seconds out of the bottle. It thins as it speeds up, and small
- * swells grow until a thin one breaks into drops, as water from a tap does. 0 is a gap.
- */
+/** How thick the stream is where the liquid is `age` seconds out of the bottle: it thins as it speeds up. */
 export function thickness(age: number, t: number): number {
-  const left = t - age
-  const f = flow(left)
-  if (f < 0.004) return 0
-  const base = R0 * Math.sqrt(f * (V0 / (V0 + G * age)))
-  const swell = Math.sin(left * 210) * 0.6 + Math.sin(left * 133 + 1) * 0.4
-  const r = base * (1 + swell * Math.min(1.5, (0.03 * Math.exp(age * 6)) / (f * f + 0.03)))
-  return r < 0.35 ? 0 : r
+  const r = R0 * Math.sqrt(flow(t - age) * (V0 / (V0 + G * age)))
+  return r < 0.3 ? 0 : r
 }
 
-export interface Drop extends Pt {
-  vx: number
-  vy: number
-  r: number
-}
 export interface Bubble extends Pt {
   vy: number
   r: number
   /** Which way it's swaying, and how near the front of the glass it is (-1 to 1). */
   sway: number
   near: number
-}
-export interface Ring extends Pt {
-  r: number
-  age: number
 }
 
 const N = 80
@@ -131,12 +114,7 @@ export class Liquid {
   private v = new Float32Array(N)
   private next = new Float32Array(N)
   private roll = dice(7)
-  drops: Drop[] = []
   bubbles: Bubble[] = []
-  rings: Ring[] = []
-  /** How far the flask is rocked, in degrees. It's carried in leaning, and rights itself. */
-  tilt = -7
-  private tiltV = 0
   readonly source: number
 
   /** `source`: how high above the mark the pour starts. `full`: already poured, and just set down. */
@@ -148,10 +126,8 @@ export class Liquid {
     this.level = FULL_Y
     for (let i = 0; i < N; i++) {
       const u = (at(i) - 37) / 142
-      this.h[i] = 6.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, u)))
+      this.h[i] = 3.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, u)))
     }
-    this.tilt = -5
-    for (let i = 0; i < 9; i++) this.bubbles.push({ x: 60 + this.roll() * 90, y: 135 + this.roll() * 30, vy: -40, r: 1.2 + this.roll() * 2, sway: this.roll() * 6, near: this.roll() * 2 - 1 })
   }
 
   run(to: number) {
@@ -183,8 +159,8 @@ export class Liquid {
         const lap = h[Math.max(a, i - 1)] + h[Math.min(b, i + 1)] - 2 * h[i]
         const thick = v[Math.max(a, i - 1)] + v[Math.min(b, i + 1)] - 2 * v[i]
         const d = (at(i) - POUR_X) / 5.5
-        const push = hit * Math.exp(-d * d) * (2600 + 1500 * Math.sin(this.t * 71) + 1100 * Math.sin(this.t * 113 + 2))
-        v[i] += ((c2 * lap) / DX ** 2 - (hit > 0.02 ? 3.1 : 1.5) * v[i] - push) * dt + thick * 0.045
+        const push = hit * Math.exp(-d * d) * (1500 + 350 * Math.sin(this.t * 31))
+        v[i] += ((c2 * lap) / DX ** 2 - 2.6 * v[i] - push) * dt + thick * 0.045
         next[i] = h[i] + v[i] * dt
         mean += next[i]
       }
@@ -196,46 +172,15 @@ export class Liquid {
       for (let i = b + 1; i < N; i++) h[i] = h[b]
     }
 
-    // The weight of it moving rocks the flask.
-    let lean = 0
-    for (let i = a; i <= b; i++) lean += h[i] * (at(i) - 100)
-    this.tiltV += (-520 * this.tilt - 13 * this.tiltV + lean * 0.16 - hit * 850) * dt
-    this.tilt += this.tiltV * dt
-
-    this.splash(hit, dt)
     this.fizz(hit, dt)
-  }
-
-  private splash(hit: number, dt: number) {
-    const { roll } = this
-    if (hit > 0.05 && roll() < 95 * hit * dt) {
-      const up = 260 + 520 * roll() ** 1.6
-      this.drops.push({ x: POUR_X + (roll() - 0.5) * 8, y: this.surface(POUR_X) - 1, vx: (roll() - 0.36) * 420, vy: -up, r: 0.8 + roll() * 1.5 })
-    }
-    this.drops = this.drops.filter((d) => {
-      d.vy += G * dt
-      d.x += d.vx * dt
-      d.y += d.vy * dt
-      const [l, r] = walls(d.y)
-      // Against the glass it loses its speed and runs down.
-      if (d.x < l + d.r || d.x > r - d.r) {
-        d.x = Math.min(r - d.r, Math.max(l + d.r, d.x))
-        d.vx *= -0.2
-      }
-      if (d.vy < 0 || d.y < this.surface(d.x)) return true
-      this.v[this.col(d.x)] -= d.r * 22
-      return false
-    })
   }
 
   private fizz(hit: number, dt: number) {
     const { roll } = this
     const depth = FLOOR - this.level
     // The stream drags air under with it.
-    if (depth > 9 && roll() < 62 * hit * dt)
+    if (depth > 9 && roll() < 20 * hit * dt)
       this.bubbles.push({ x: POUR_X + (roll() - 0.5) * 9, y: this.level + 5, vy: 210 + roll() * 260, r: 0.9 + 2.5 * roll() ** 2, sway: roll() * 6, near: roll() * 1.6 - 0.8 })
-    // Once it's still, a few come up from the glass.
-    if (this.share > 0.98 && roll() < 5 * dt) this.bubbles.push({ x: 55 + roll() * 85, y: 166, vy: -20, r: 0.8 + roll() * 1.3, sway: roll() * 6, near: roll() * 1.6 - 0.8 })
     this.bubbles = this.bubbles.filter((b) => {
       // Big ones rise faster.
       const rise = -(58 + 34 * b.r)
@@ -248,32 +193,7 @@ export class Liquid {
       if (b.y > FLOOR - 6) b.vy = Math.min(b.vy, 0)
       const top = this.surface(b.x) + b.near * 6
       if (b.vy > 0 || b.y - b.r > top) return true
-      this.rings.push({ x: b.x, y: top, r: b.r, age: 0 })
-      this.v[this.col(b.x)] += b.r * 9
       return false
     })
-    for (const ring of this.rings) ring.age += dt
-    this.rings = this.rings.filter((x) => x.age < 0.22)
   }
-}
-
-/**
- * A heavy door pushed open: slow to get going, then coasting against its closer. Angles in degrees, evenly spaced
- * over `seconds`.
- */
-export function swing(seconds: number, to = 100, frames = 48): number[] {
-  const out = [0]
-  let angle = 0
-  let speed = 0
-  const n = 20
-  const dt = seconds / (frames * n)
-  for (let f = 0; f < frames; f++) {
-    for (let k = 0; k < n; k++) {
-      const u = ((f * n + k) * dt) / seconds
-      speed += ((u < 0.32 ? Math.sin((Math.PI * u) / 0.32) : 0) - (3.4 / seconds) * speed * (u > 0.24 ? 1 : 0.35)) * dt
-      angle += speed * dt
-    }
-    out.push(angle)
-  }
-  return out.map((x) => (x / angle) * to)
 }
