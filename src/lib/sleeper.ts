@@ -306,6 +306,25 @@ export const fetchWeekStats = (season: string, week: number, defenders = false):
     (defenders ? [OFFENSE, DEFENDERS] : [OFFENSE]).map((positions) => get<StatRow[] | null>(weekUrl('stats', season, week, positions), true)),
   ).then((all) => all.flatMap((rows) => rows ?? []))
 
+const roads = new Map<string, Promise<Set<string> | null>>()
+
+/** "16:PHI" for every team on the road that week: the weekly feed names the opponent but not whose field it's on. Null if the schedule can't be had. */
+function roadTeams(season: string): Promise<Set<string> | null> {
+  let p = roads.get(season)
+  if (!p) {
+    p = fetch(`https://api.sleeper.app/schedule/nfl/regular/${season}`, { signal: AbortSignal.timeout(8000) })
+      .then((r) => r.json() as Promise<{ week: number; away: string }[] | null>)
+      .then((games) => (games?.length ? new Set(games.map((g) => `${g.week}:${g.away}`)) : null))
+      .catch(() => null)
+      .then((set) => {
+        if (!set) roads.delete(season)
+        return set
+      })
+    roads.set(season, p)
+  }
+  return p
+}
+
 /**
  * Projections for every player over a run of weeks, one call per week (a whole league
  * is ~200 players, far too many for the per-player endpoint). Bye = null, as there.
@@ -313,7 +332,7 @@ export const fetchWeekStats = (season: string, week: number, defenders = false):
  * left without a line (0 points) instead.
  */
 export async function getWeekProjections(season: string, weeks: number[], defenders = false): Promise<Map<string, PlayerProjections>> {
-  const all = await weeksRows('projections', season, weeks, defenders)
+  const [all, road] = await Promise.all([weeksRows('projections', season, weeks, defenders), roadTeams(season)])
   const out = new Map<string, PlayerProjections>()
   all.forEach((rows, i) => {
     const playing = new Set<string>()
@@ -321,7 +340,7 @@ export async function getWeekProjections(season: string, weeks: number[], defend
     for (const r of rows) {
       let p = out.get(r.player_id)
       if (!p) out.set(r.player_id, (p = {}))
-      if (r.opponent) p[weeks[i]] = { stats: r.stats ?? {}, opponent: r.opponent, away: false }
+      if (r.opponent) p[weeks[i]] = { stats: r.stats ?? {}, opponent: r.opponent, away: road?.has(`${weeks[i]}:${r.team}`) }
       else if (!playing.has(r.team ?? r.player?.team ?? '')) p[weeks[i]] = null
     }
   })

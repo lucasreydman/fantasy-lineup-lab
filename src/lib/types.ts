@@ -105,7 +105,8 @@ export interface NflState {
 export interface WeekProjection {
   stats: Record<string, number>
   opponent: string | null
-  away: boolean
+  /** Left out when the schedule couldn't be had. */
+  away?: boolean
 }
 
 /** Raw projections per week, index = week number (1..18). */

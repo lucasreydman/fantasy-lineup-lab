@@ -18,7 +18,7 @@ import { useLongTerm } from '../lib/useLongTerm'
 import { LongTermPlayers } from './LongTerm'
 import { ProjectionNote } from './ProjectionNote'
 import { LostForGood, Who } from './bits'
-import { Dots, fmt1, gainOf, GradeChip, InjuryTag, PlayerAvatar, plainError, posColor, PosText, PracticeNote, signed, TeamAvatar } from './ui'
+import { Dots, fmt1, gainOf, GradeChip, InjuryTag, PlayerAvatar, plainError, posColor, PosText, PracticeNote, signed, solid, TeamAvatar } from './ui'
 
 interface Props {
   league: League
@@ -530,7 +530,7 @@ function Season({ board, id }: { board: LeagueBoard; id: string }) {
 }
 
 const GRID =
-  'grid items-center gap-x-3 grid-cols-[1.75rem_minmax(0,1fr)_3.25rem] lg:grid-cols-[2rem_minmax(0,1.5fr)_6.75rem_4.5rem_minmax(0,1fr)_3.5rem_3.5rem_3.5rem_8.5rem]'
+  'grid items-center gap-x-3 grid-cols-[1.75rem_minmax(0,1fr)_3.5rem] lg:grid-cols-[2rem_minmax(0,1.5fr)_6.75rem_4.5rem_minmax(0,1fr)_3.5rem_3.5rem_3.5rem_8.5rem]'
 
 function RankList({
   rows, all, top, win, math, board, players, ownerOf, meRosterId, currentWeek, backOf, onOpen,
@@ -627,7 +627,7 @@ function RankList({
                     {opp && <span className="text-faint">{opp === 'BYE' ? 'bye' : opp}</span>}
                     {lv && lv.state !== 'pre' && (
                       <span className={lv.state === 'live' ? 'font-semibold text-up' : 'text-faint'}>
-                        {gameLabel(lv.game)}, {fmt1(lv.actual)}
+                        {gameLabel(lv.game)}, {solid(`${fmt1(lv.actual)} pts`)}{lv.state === 'live' && solid(' so far')}
                       </span>
                     )}
                     {(!lv || lv.state === 'pre') && <PracticeNote player={p} />}
@@ -659,10 +659,10 @@ function RankList({
                     style={{ width: `${Math.max(0, (100 * r.value) / top)}%`, background: posColor(r.pos) }}
                   />
                 </span>
-                <span className={`tabular w-11 text-right text-[13.5px] font-semibold ${r.value < 0 ? 'text-muted' : ''}`}>
+                <span className={`tabular w-14 text-right lg:w-11 text-[13.5px] font-semibold ${r.value < 0 ? 'text-muted' : ''}`}>
                   {signed(r.value, 1)}
                   <span className="block text-[10.5px] font-normal whitespace-nowrap text-muted lg:hidden">
-                    {win === 'week' ? `${fmt1(r.total)} pts` : `${fmt1(r.ppg)}/g`}
+                    {win === 'week' ? (lv?.state === 'final' ? `proj ${fmt1(lv.before)}` : `${lv?.state === 'live' ? 'pace' : 'proj'} ${fmt1(r.total)}`) : `${fmt1(r.ppg)}/g`}
                   </span>
                 </span>
               </span>

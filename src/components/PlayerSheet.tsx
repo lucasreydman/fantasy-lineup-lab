@@ -2,11 +2,12 @@ import { useLongTerm } from '../lib/useLongTerm'
 import { LongTermLine } from './LongTerm'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Overlay } from './Overlay'
-import { BLEND_LABEL, type BlendPart, type BlendResult } from '../lib/blend'
+import { blendLabel, type BlendPart, type BlendResult } from '../lib/blend'
 import { newsVsTag, type Flag, type FlagLevel } from '../lib/flags'
 import { opening } from '../lib/labWords'
 import { gameLabel } from '../lib/live'
-import type { PlayerLive } from '../lib/scoring'
+import { inGameFactor } from '../lib/liveMatchup'
+import { withNews, type PlayerLive } from '../lib/scoring'
 import { getPlayerNews } from '../lib/sleeper'
 import type { NewsItem, Player } from '../lib/types'
 import type { RowAction } from './RowActions'
@@ -76,8 +77,9 @@ interface Props {
 /** A player's card: what's wrong (if anything), this week's projection, the latest news, and what you can do. */
 export function PlayerSheet({ id, player, flags, week, opponent, points, blend, live, actions = [], tradeLink, note, onClose }: Props) {
   const worth = useLongTerm()
-  const playing = live && live.state !== 'pre' ? live : null
   const [news, setNews] = useState<NewsItem[] | null>(null)
+  const factor = live?.state === 'live' && news ? inGameFactor(news, live.game.kickoff) : 1
+  const playing = live && live.state !== 'pre' ? withNews(live, factor) : null
   const [newsError, setNewsError] = useState(false)
   const [open, setOpen] = useState<number | null>(null)
   useEffect(() => {
@@ -93,7 +95,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
 
   const name = player ? `${player.first} ${player.last}`.trim() : `Player ${id}`
   const pos = player?.pos ?? ''
-  // Once he's played, the chance he'd sit (or his being hurt since) isn't part of what he was projected for.
+  // Ruled out during the game: that isn't part of what he was projected for going in.
   const cleared = !!playing && !!blend && playing.before !== blend.points
   const parts = blend ? (Object.entries(blend.contrib) as [BlendPart, number][]).filter(([k]) => !cleared || k !== 'health') : []
 
@@ -112,13 +114,12 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
               </span>
               {`Week ${week}`}
               {opponent !== '—' && opponent !== '' && <span>{solid(opponent)}</span>}
+              {playing && <span className={playing.state === 'live' ? 'font-semibold text-up' : ''}>{gameLabel(playing.game)}</span>}
             </Dots>
           </div>
           <div className="shrink-0 text-right">
             <div className="tabular text-[20px] font-semibold">{fmt(playing ? playing.actual : points)}</div>
-            <div className={`text-[11px] ${playing?.state === 'live' ? 'font-semibold text-up' : 'text-muted'}`}>
-              {playing ? (playing.state === 'final' ? 'final' : gameLabel(playing.game)) : 'proj pts'}
-            </div>
+            <div className="text-[11px] text-muted">{playing ? (playing.state === 'final' ? 'points' : 'points so far') : 'projected'}</div>
           </div>
           <button
             type="button"
@@ -143,40 +144,56 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
             </Block>
           )}
 
-          {worth.data && (
-            <Block title="Long-term value">
-              <LongTermLine id={id} pos={pos} />
-            </Block>
-          )}
-
           {playing && (
             <Block title={`Week ${week} ${playing.state === 'final' ? 'result' : 'so far'}`}>
               <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-[12.5px]">
                 <span className="text-muted">{playing.state === 'final' ? 'Scored' : 'Scored so far'}</span>
                 <span className="tabular text-right">{fmt(playing.actual)}</span>
-                <span className="text-muted">Projected before kickoff</span>
-                <span className="tabular text-right">{fmt(playing.before)}</span>
+                {playing.state === 'final' && (
+                  <>
+                    <span className="text-muted">Projected before kickoff</span>
+                    <span className="tabular text-right">{fmt(playing.before)}</span>
+                    <span className="border-t border-line pt-1 font-semibold">{playing.actual >= playing.before ? 'Beat it by' : 'Fell short by'}</span>
+                    <span className="tabular border-t border-line pt-1 text-right font-semibold">{fmt(Math.abs(playing.actual - playing.before))}</span>
+                  </>
+                )}
                 {playing.state === 'live' && (
                   <>
+                    <span className="text-muted">Projected for the rest of the game</span>
+                    <span className="tabular text-right">{signed(playing.total - playing.actual)}</span>
                     <span className="border-t border-line pt-1 font-semibold">On pace for</span>
                     <span className="tabular border-t border-line pt-1 text-right font-semibold">{fmt(playing.total)}</span>
                   </>
                 )}
               </div>
+              {playing.state === 'live' && <p className="mt-2 text-[12px] leading-relaxed text-muted">{restNote(playing, factor, pos)}</p>}
+            </Block>
+          )}
+
+          {!playing && !parts.length && points > 0 && (
+            <Block title={`Week ${week} projection`}>
+              <p className="text-[12.5px] text-muted">Sleeper's projection, in your league's scoring.</p>
             </Block>
           )}
 
           {parts.length > 0 && blend && (
             <Block title={`Week ${week} projection${playing ? ' before kickoff' : ''}`}>
               <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-[12.5px]">
-                <span className="text-muted">Sleeper</span>
+                <span className="text-muted">Sleeper's projection</span>
                 <span className="tabular text-right">{fmt(blend.sleeper)}</span>
                 {parts.map(([k, v]) => (
-                  <Row key={k} label={k === 'health' && v > 0 ? 'Hurt teammate' : BLEND_LABEL[k]} value={signed(v)} tone={v > 0 ? 'text-up' : 'text-down'} />
+                  <Row key={k} label={blendLabel(k, v)} value={signed(v)} tone={v > 0 ? 'text-up' : 'text-down'} />
                 ))}
-                <span className="border-t border-line pt-1 font-semibold">Lineup Lab</span>
+                <span className="border-t border-line pt-1 font-semibold">Lineup Lab projection</span>
                 <span className="tabular border-t border-line pt-1 text-right font-semibold">{fmt(cleared ? playing.before : blend.points)}</span>
               </div>
+            </Block>
+          )}
+
+          {worth.data && (
+            <Block title="Long-term value">
+              <LongTermLine id={id} pos={pos} />
+              <p className="mt-1 text-[12px] text-muted">For the years ahead, from expert rankings. The best player is about 10,000.</p>
             </Block>
           )}
 
@@ -256,6 +273,15 @@ const ACTION_TONE = {
   down: 'bg-down/12 text-down hover:bg-down/20',
   brand: 'bg-brand/15 text-brand hover:bg-brand/25',
   wr: 'bg-wr/15 text-wr hover:bg-wr/25',
+}
+
+/** How the rest of his game was worked out, in a sentence. */
+function restNote(lv: PlayerLive, factor: number, pos: string): string {
+  if (pos === 'DEF') return `A defense starts with its shutout points and gives them back as it's scored on. So its pace moves from its projection (${fmt(lv.before)}) to its score as the game goes on.`
+  if (factor === 0 || (lv.proj === 0 && lv.before > 0)) return "He's out for the rest of the game, so nothing more is added."
+  const left = `${Math.round(lv.game.left * 100)}%`
+  const sum = `${left} of the game is left, so ${left} of his ${fmt(lv.proj)} projection is added.${lv.proj > lv.before + 0.005 ? ` That's his full projection, now that he's playing. The ${fmt(lv.before)} before kickoff allowed for him sitting out.` : ''}`
+  return factor < 1 ? `${sum} It's cut to ${Math.round(factor * 100)}% of that because he may not return.` : sum
 }
 
 function Block({ title, children }: { title: string; children: ReactNode }) {

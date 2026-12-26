@@ -1035,7 +1035,7 @@ function LiveNote({ live }: { live: LiveWeek | null }) {
         Live: {on.length === 1 ? [`${on[0].away} ${on[0].awayScore},`, `${on[0].home} ${on[0].homeScore},`, gameLabel(on[0])].map(solid).join(' ') : solid(`${on.length} games`)}
       </span>
     )
-  if (games.length && live.finals === games.length) return <span>all games final</span>
+  if (games.length && live.finals === games.length) return <span>All games final</span>
   return null
 }
 

@@ -4,10 +4,11 @@ import type { Player, PlayerProjections } from '../lib/types'
 import type { LeagueBoard } from '../lib/useProjections'
 import { PlayerSheet } from './PlayerSheet'
 
-/** "DAL", "BYE", or nothing when the week has no line for him. */
+/** "vs DAL", "@ DAL", "BYE", or nothing when the week has no line for him. */
 export function opponentOf(proj: PlayerProjections | undefined, week: number): string {
   const wk = proj?.[week]
-  return wk === null ? 'BYE' : (wk?.opponent ?? '')
+  if (wk === null) return 'BYE'
+  return wk?.opponent ? `${wk.away === undefined ? '' : wk.away ? '@\u00a0' : 'vs\u00a0'}${wk.opponent}` : ''
 }
 
 /** The player card, fed from a league-wide board (My team, Player rankings). */

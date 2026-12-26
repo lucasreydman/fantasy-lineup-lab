@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { BLEND_LABEL, type BlendPart, type BlendResult } from '../lib/blend'
+import { blendLabel, type BlendPart, type BlendResult } from '../lib/blend'
 import { gameLabel } from '../lib/live'
 import { weekNumbers, type PlayerLive } from '../lib/scoring'
 import type { Player, PlayerProjections } from '../lib/types'
@@ -79,13 +79,13 @@ function PointsCell({ blend, children }: { blend: BlendResult | null; children: 
   }, [open])
   if (!blend)
     return (
-      <div className="w-12 shrink-0 text-right sm:w-16" title={TIER_HINT}>
+      <div className="w-14 shrink-0 text-right sm:w-16" title={TIER_HINT}>
         {children}
       </div>
     )
   const parts = Object.entries(blend.contrib) as [BlendPart, number][]
   return (
-    <div ref={ref} className="relative w-12 shrink-0 sm:w-16">
+    <div ref={ref} className="relative w-14 shrink-0 sm:w-16">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -98,9 +98,9 @@ function PointsCell({ blend, children }: { blend: BlendResult | null; children: 
       {open && (
         <div ref={intoView} className="pop-in absolute top-full right-0 z-20 mt-1 w-56 scroll-mb-28 rounded-xl bg-panel-3 p-3 text-[12px] shadow-2xl ring-1 ring-line">
           <div className="mb-1.5 text-[12px] font-semibold text-muted">How we got here</div>
-          <Line label="Sleeper" value={fmt(blend.sleeper)} />
+          <Line label="Sleeper's projection" value={fmt(blend.sleeper)} />
           {parts.map(([k, v]) => (
-            <Line key={k} label={BLEND_LABEL[k]} value={signed(v)} tone={v > 0 ? 'up' : 'down'} />
+            <Line key={k} label={blendLabel(k, v)} value={signed(v)} tone={v > 0 ? 'up' : 'down'} />
           ))}
           {!parts.length && <div className="py-0.5 text-faint">No adjustments this week</div>}
           <div className="mt-1.5 border-t border-line pt-1.5">
@@ -154,7 +154,6 @@ export function PlayerRow({
   const pos = player?.pos ?? '?'
   const name = player ? `${player.first} ${player.last}`.trim() : `Player ${id}`
   const bye = opponent === 'BYE'
-  const diff = blend ? blend.points - blend.sleeper : 0
   const drag = useDraggable(dragData ?? id, player ? shortName(player, id) : id, draggable)
   const [sheet, setSheet] = useState(false)
   const closeSheet = useCallback(() => setSheet(false), [])
@@ -246,16 +245,10 @@ export function PlayerRow({
           <div className="tabular whitespace-nowrap text-[10px] text-faint sm:text-[10.5px]" title={playing.state === 'live' ? 'Locked. On pace for: points so far plus the projection for the time left' : 'What he was projected for before the game'}>
             {weekNumbers(playing.state, playing).note}
           </div>
-        ) : blend && Math.abs(diff) >= 0.05 ? (
-          <div className="tabular whitespace-nowrap text-[10px] text-faint sm:text-[10.5px]">
-            <span className="max-sm:hidden">SLP </span>
-            {fmt(blend.sleeper)}
-            <span className={`ml-0.5 ${diff > 0 ? 'text-up' : 'text-down'}`}>{diff > 0 ? '▲' : '▼'}</span>
-          </div>
         ) : (
-          horizonPoints !== undefined && (
-            <div className="tabular text-[10.5px] text-faint" title="Total over the selected weeks">
-              {horizonPoints.toFixed(1)}
+          !bye && (
+            <div className="tabular whitespace-nowrap text-[10px] text-faint sm:text-[10.5px]" title={horizonPoints === undefined ? undefined : 'Projected for this week, and in total over the weeks picked'}>
+              {horizonPoints === undefined ? 'proj' : `${horizonPoints.toFixed(1)} total`}
             </div>
           )
         )}

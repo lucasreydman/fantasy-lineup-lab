@@ -7,13 +7,17 @@ import { restOfWeek } from './week.fixture'
 /** Sleeper, faked: `reply` decides what each URL answers. A fresh copy of the module per test, so nothing is remembered between them. */
 let asked: string[] = []
 let reply: (url: string) => unknown = () => []
+/** The season's schedule, asked for once beside the weekly feeds; not counted in `asked`. */
+let games: unknown = null
 const down = (status: number) => new Response('{}', { status })
 
 beforeEach(() => {
   asked = []
   reply = () => []
+  games = null
   vi.resetModules()
   vi.stubGlobal('fetch', async (url: string) => {
+    if (url.includes('/schedule/')) return new Response(JSON.stringify(games))
     asked.push(url)
     const r = reply(url)
     return r instanceof Response ? r : new Response(JSON.stringify(r))
@@ -244,6 +248,26 @@ describe('defenders', () => {
     // The offense's copy is reused.
     expect(asked).toHaveLength(2)
     expect((await fetchWeekStats('2026', 16, true)).map((r) => r.player_id).filter((id) => !id.startsWith('rest'))).toEqual(['back', 'backer'])
+  })
+})
+
+describe('home and away', () => {
+  const at = async () => {
+    const { getWeekProjections } = await import('./sleeper')
+    reply = () => [{ player_id: 'back', stats: { rush_yd: 80 }, opponent: 'BUF', team: 'NYJ' }, ...restOfWeek]
+    return (await getWeekProjections('2026', [16])).get('back')?.[16]?.away
+  }
+
+  it('come from the schedule, for that week only', async () => {
+    games = [{ week: 16, home: 'BUF', away: 'NYJ' }]
+    expect(await at()).toBe(true)
+    vi.resetModules()
+    games = [{ week: 15, home: 'BUF', away: 'NYJ' }, { week: 16, home: 'NYJ', away: 'BUF' }]
+    expect(await at()).toBe(false)
+  })
+
+  it("aren't guessed at without it", async () => {
+    expect(await at()).toBeUndefined()
   })
 })
 

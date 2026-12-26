@@ -4,7 +4,7 @@ import { lineupAt } from './lineup'
 import { buildLive, gameLabel, nextPoll } from './live'
 import { bestNote, clocksFrom, gameFor, lastPlayers, withLineups } from './liveMatchup'
 import { powerRankings, type PowerInput } from './power'
-import { makeScorer, weekLock, weekNumbers, withLive } from './scoring'
+import { makeScorer, weekLock, weekNumbers, withLive, withNews } from './scoring'
 import type { League, MatchupRow, Player, PlayerProjections, Team } from './types'
 
 const WEEK = 12
@@ -78,6 +78,12 @@ describe('live scoring', () => {
     expect(shown('later')).toEqual({ main: scorer.proj('later', WEEK), note: 'proj' })
     expect(shown('half')).toEqual({ main: 7, note: 'pace\u00a012.0' })
     expect(shown('done')).toEqual({ main: 22.2, note: 'proj\u00a010.0' })
+  })
+
+  it('cuts the rest of his game by the news from it, and leaves other games alone', () => {
+    expect(withNews(scorer.live('half')!, 0.5)).toMatchObject({ actual: 7, ahead: 2.5, total: 9.5 })
+    expect(withNews(scorer.live('half')!, 0).total).toBe(7)
+    expect(withNews(scorer.live('done')!, 0)).toBe(scorer.live('done'))
   })
 
   it('leans a defense from its projection to the scoreboard instead of adding them', () => {

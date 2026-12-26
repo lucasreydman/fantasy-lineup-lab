@@ -233,9 +233,10 @@ function dvpTable(ctx: BlendCtx, pos: string, scoring: Record<string, number>): 
 // ── the model ───────────────────────────────────────────────────────────────
 
 export type BlendPart = 'consensus' | 'vegas' | 'game' | 'matchup' | 'health'
-export const BLEND_LABEL: Record<BlendPart, string> = {
-  consensus: 'ESPN consensus', vegas: 'Sportsbooks', game: 'Game script', matchup: 'Matchup', health: 'Health',
+const BLEND_LABEL: Record<BlendPart, string> = {
+  consensus: 'Averaged with ESPN', vegas: 'Sportsbook prices', game: 'How his team should score', matchup: 'Opponent', health: 'Might not play',
 }
+export const blendLabel = (part: BlendPart, change: number) => (part === 'health' && change > 0 ? 'Hurt teammate' : BLEND_LABEL[part])
 
 export interface BlendResult {
   points: number
