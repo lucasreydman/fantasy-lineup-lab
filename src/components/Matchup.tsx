@@ -9,6 +9,7 @@ import { isChopped } from '../lib/season'
 import { pairRows } from '../lib/sleeper'
 import type { League, MatchupRow, Player, Team } from '../lib/types'
 import { useLeagueBoard } from '../lib/useProjections'
+import { NumberKeyButton } from './NumberKey'
 import { useLiveWeek } from '../lib/useLiveWeek'
 import type { LiveWeek } from '../lib/live'
 import { BoardSheet } from './BoardSheet'
@@ -273,13 +274,23 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                   <Score side={sides[1]} me={sides[1].team.rosterId === meRosterId} seed={seeds?.get(sides[1].team.rosterId) ?? null} played={seasonOver} bestBall={league.settings.best_ball === 1} right />
                 </div>
                 {!seasonOver && <div className="px-4 pb-4">
-                  <FieldBar win={win} />
-                  <div className="mt-2.5 flex justify-between text-[13px]">
-                    <span className="tabular font-semibold text-brand">{winLabel(win, over)} to win</span>
-                    <span className="tabular font-semibold text-muted">{winLabel(1 - win, over)}</span>
-                  </div>
+                  {over ? (
+                    <p className="tabular text-center text-[14px] font-semibold">
+                      {win === 0.5
+                        ? 'It’s a tie'
+                        : `${sides[win > 0.5 ? 0 : 1].team.rosterId === meRosterId ? 'You' : sides[win > 0.5 ? 0 : 1].team.name} won by ${fmt1(Math.abs(sides[0].total.actual - sides[1].total.actual))}`}
+                    </p>
+                  ) : (
+                    <>
+                      <FieldBar win={win} />
+                      <div className="mt-2.5 flex justify-between text-[13px]">
+                        <span className="tabular font-semibold text-brand">{winLabel(win, over)} to win</span>
+                        <span className="tabular font-semibold text-muted">{winLabel(1 - win, over)} to win</span>
+                      </div>
+                    </>
+                  )}
                   {last && <LastWord last={last} sides={game.sides} me={meRosterId} players={players} />}
-                  {best && <p className="tabular mt-1 text-[11.5px] text-muted">With lineups as set. {best}.</p>}
+                  {best && <p className="tabular mt-1 text-[11.5px] text-muted">With the lineups set in Sleeper now. {best}.</p>}
                   {league.settings.best_ball === 1 && !over && <p className="mt-1 text-[11.5px] text-muted">{BEST_BALL_LOW}</p>}
                 </div>}
               </section>
@@ -288,7 +299,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                 <header className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-line px-3 py-2 text-[12px] font-semibold text-muted sm:px-4">
                   <span>Starters</span>
                   <span className="w-9 sm:w-11" />
-                  <span className="text-right">Points</span>
+                  <span className="text-right">{seasonOver ? 'Points' : <NumberKeyButton lab={board.lab} />}</span>
                 </header>
                 {sides[0].starters.map((s, i) => (
                   <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2 border-b border-line/60 px-3 py-1.5 last:border-b-0 sm:px-4 sm:py-2">
@@ -308,7 +319,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                 >
                   Bench
                   <Dots end className="tabular text-[11.5px]">
-                    {showBench ? 'Hide' : `${fmt1(sides[0].bench.reduce((s, l) => s + l.actual, 0))} vs ${fmt1(sides[1].bench.reduce((s, l) => s + l.actual, 0))} on the bench · Show`}
+                    {showBench ? 'Hide' : `${fmt1(sides[0].bench.reduce((s, l) => s + l.actual, 0))} vs ${fmt1(sides[1].bench.reduce((s, l) => s + l.actual, 0))} pts on the bench · Show`}
                   </Dots>
                 </button>
                 {showBench &&
@@ -322,8 +333,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
               </section>
 
               {!seasonOver && <p className="text-[11.5px] leading-relaxed text-faint">
-                Before a game you see a player's projection (proj). During it, his points and the finish he's on pace for. After it, his points
-                and what he'd been projected for. Points are Sleeper's live scoring; pace adds his projection for the part of the game still to play. The win chance comes from how far those projections typically miss.{' '}
+                The win chance comes from how far those projections typically miss.{' '}
                 {league.settings.best_ball === 1
                   ? 'Best ball: each lineup is the best one on pace, and the score is the best one so far.'
                   : 'Lineups are the ones set in Sleeper.'}
@@ -418,6 +428,9 @@ function Score({ side, me, right, seed, played, bestBall }: { side: Side; me: bo
   const done = allPlayed([side]) && !extra?.projected
   const started = side.starters.some((s) => s.line?.game && s.line.game.state !== 'pre')
   // Best ball's lineup is only known afterwards, so it had no projection going in.
+  const playing = [...side.starters.map((s) => s.line), ...(bestBall ? side.bench : [])].filter((l) => l?.game?.state === 'in' && l.remaining > 0 && l.proj > 0).length
+  const toPlay = total.yetToPlay - playing
+  const left = [playing ? `${playing} playing` : '', toPlay ? `${toPlay} to play` : ''].filter(Boolean).join(', ')
   const proj = done ? (bestBall ? null : total.before) : total.live
   return (
     <div className={`flex min-w-0 flex-col gap-2 ${right ? 'items-end text-right' : 'items-start'}`}>
@@ -436,7 +449,7 @@ function Score({ side, me, right, seed, played, bestBall }: { side: Side; me: bo
       <div className="tabular display mt-auto text-[clamp(28px,10vw,46px)] leading-none">{fmt1(total.actual)}</div>
       <Dots end={right} className="text-[11.5px] text-muted">
         {played ? 'Final' : proj !== null && <span>{started && !done ? 'On\u00a0pace\u00a0for' : 'Proj'}{'\u00a0'}<span className={`tabular font-semibold ${done ? '' : 'text-ink'}`}>{fmt1(proj)}</span></span>}
-        {!played && <span className="text-faint">{total.yetToPlay ? glue(`${total.yetToPlay} left to play`) : 'Final'}</span>}
+        {!played && <span className="text-faint">{left ? glue(left) : 'Final'}</span>}
       </Dots>
       {extra && (
         <div className="text-[11px] text-faint">

@@ -48,7 +48,7 @@ const NUMBERS: Term[] = [
   },
   {
     word: 'Lineup Lab or Sleeper projections',
-    body: "Sleeper's are the ones you see in Sleeper. Lineup Lab's combine those with ESPN's, and with sportsbook prices for this week's games. Pick which to use in Settings. In the Trade lab, the small number under a projection is Sleeper's: ▲ means Lineup Lab is higher, ▼ lower.",
+    body: "Sleeper's are the ones you see in Sleeper. Lineup Lab's combine those with ESPN's, and with sportsbook prices for this week's games. Pick which to use in Settings. Tap a player to see Sleeper's number and what changed it.",
   },
   {
     word: 'Q, D, O and IR',

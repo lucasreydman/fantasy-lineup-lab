@@ -139,6 +139,10 @@ export function TeamPanel(props: Props) {
     />
   )
 
+  // Its total is a projection, then where it's headed, then what it scored.
+  const states = (wr?.after.slots ?? []).flatMap((s) => (s.playerId ? [props.liveOf(s.playerId)?.state ?? 'pre'] : []))
+  const stage = states.every((s) => s === 'pre') ? 'proj' : states.every((s) => s === 'final') ? 'points' : 'pace'
+
   const summary = [
     ev.autoAdds.length + ev.adds.length && `${ev.autoAdds.length + ev.adds.length} added`,
     ev.autoActivations.length + ev.activations.length && `${ev.autoActivations.length + ev.activations.length} off IR`,
@@ -150,15 +154,15 @@ export function TeamPanel(props: Props) {
 
   return (
     <section {...bind} className={`min-w-0 rounded-2xl bg-panel transition-shadow ${over ? 'drop-glow drop-over' : ''}`}>
-      <header className="flex items-center gap-3 border-b border-line px-4 py-3">
+      <header className="flex items-center gap-3 border-b max-[23.4rem]:flex-wrap border-line px-4 py-3">
         <TeamAvatar url={team.avatarUrl} name={team.name} />
         <div className="min-w-0 flex-1">
           <div className="text-[12px] font-semibold text-muted">{label}</div>
           <div className="break-words text-[15px] font-semibold">{team.name}</div>
         </div>
         {wr && (
-          <div className="shrink-0 text-right">
-            <div className="text-[11px] text-muted">Week {week} proj</div>
+          <div className="ml-auto shrink-0 text-right max-[23.4rem]:w-full">
+            <div className="text-[11px] text-muted">Week {week} {stage}</div>
             <div className="tabular text-[15px] font-semibold">
               <span className="text-faint">{fmt(wr.before.total)}</span>
               <span className="mx-1 text-faint">→</span>

@@ -118,6 +118,10 @@ const r2 = (x: number) => Math.round(x * 100) / 100
 export const onPace = (actual: number, proj: number, left: number, pos: string | undefined) =>
   pos === 'DEF' ? actual * (1 - left) + proj * left : actual + proj * left
 
+/** A live line once news from the game is counted: `factor` is the share of what's left he's still good for (`inGameFactor`). */
+export const withNews = (lv: PlayerLive, factor: number): PlayerLive =>
+  lv.state !== 'live' || factor >= 1 ? lv : { ...lv, ahead: r2(lv.ahead * factor), total: r2(lv.actual + (lv.total - lv.actual) * factor) }
+
 /**
  * The two numbers a player's week shows, by where his game stands. Before: his projection.
  * During: his points, and where he's headed. After: his points, and what he'd been projected for.
@@ -151,7 +155,8 @@ export function withLive(
       // Someone on the field is playing, whatever his tag said.
       const onField = game.state !== 'pre' && (line?.gp ?? 0) > 0
       const proj = onField ? base.ifPlays(id, live.week) : base.proj(id, live.week)
-      const before = onField ? (base.detail(id, live.week)?.healthy ?? proj) : proj
+      // The number shown going in, his chance of sitting out included. Ruled out since, that's gone: what he'd have scored healthy.
+      const before = base.proj(id, live.week) || (onField ? (base.detail(id, live.week)?.healthy ?? 0) : 0)
       const actual = game.state === 'pre' || !line ? 0 : scoreStats(line, scoring)
       const left = game.state === 'pre' ? 1 : game.state === 'final' ? 0 : game.left
       const ahead = r2(proj * left)

@@ -13,7 +13,7 @@ import { keepWorth } from '../lib/dynasty'
 import { useLongTerm } from '../lib/useLongTerm'
 import { firstLock, INACTIVES_MS, leagueNumbers, newsLate, sitsOut, teamNow, tooClose } from '../lib/myTeam'
 import type { Plan } from '../lib/plan'
-import { weekNumbers, type ProjectionMode } from '../lib/scoring'
+import { weekNumbers, withNews, type ProjectionMode } from '../lib/scoring'
 import { isChopped, playoffWeeks, tradesOpen } from '../lib/season'
 import { carryPairs, getMatchupRows, pairRows } from '../lib/sleeper'
 import type { League, MatchupRow, Player, Team } from '../lib/types'
@@ -21,6 +21,7 @@ import { pointsSoFar, roundWeeksOf, useLiveWeek } from '../lib/useLiveWeek'
 import { useLeagueBoard } from '../lib/useProjections'
 import type { SharedPickups } from '../lib/trade'
 import { BEST_BALL_LOW, Card, Empty, LostForGood, WeekNav, Who } from './bits'
+import { NumberKeyButton } from './NumberKey'
 import { BoardSheet, opponentOf } from './BoardSheet'
 import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
@@ -296,7 +297,8 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
     const pts = actual ?? board.scorer.points(id, w)
     const opp = actual === undefined ? opponentOf(board.projections.get(id), w) : null
     const r = leagueView.ranks.byId.get(id)
-    const lv = w === currentWeek ? board.scorer.live(id) : null
+    const at = w === currentWeek ? board.scorer.live(id) : null
+    const lv = at && withNews(at, week.factorOf(id))
     const odds = actual === undefined ? playOdds(id, w) : null
     const when = lv ? gameLabel(lv.game) : ''
     const flags = actual === undefined ? unsaid(playerFlags(p, { currentWeek, rosWeeks, points: board.scorer.proj, proj: board.projections.get(id) }), p) : []
@@ -305,7 +307,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
         key={id}
         type="button"
         onClick={() => setCard(id)}
-        className="grid w-full grid-cols-[auto_auto_minmax(0,1fr)_3rem] items-center gap-x-2.5 border-b border-line/60 px-3 py-2 text-left transition last:border-b-0 hover:bg-panel-2 sm:px-4 md:grid-cols-[auto_auto_minmax(0,1fr)_6.75rem_3rem_4rem_3rem]"
+        className="grid w-full grid-cols-[auto_auto_minmax(0,1fr)_3.5rem] items-center gap-x-2.5 border-b border-line/60 px-3 py-2 text-left transition last:border-b-0 hover:bg-panel-2 sm:px-4 md:grid-cols-[auto_auto_minmax(0,1fr)_6.75rem_3rem_4rem_3.5rem]"
       >
         <SlotBadge slot={slot} />
         <PlayerAvatar id={id} pos={pos} size={32} />
@@ -342,6 +344,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
         </span>
         <span className="tabular hidden text-right text-[11.5px] text-muted md:block" title="Points over replacement, rest of season">
           {r ? signed(r.vor, 1) : '–'}
+          {r && <span className="block text-[10.5px] text-faint">value</span>}
         </span>
         {lv && lv.state !== 'pre' ? (
           <span className="tabular text-right leading-tight">
@@ -357,7 +360,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
           // He plays or he doesn't: what he'd score if he does, and the odds, not an average of the two.
           <span className="tabular text-right leading-tight" title={`Expected ${fmt1(pts)}: ${fmt1(pts / odds)} if he plays, ${pctOf(odds)} chance he does`}>
             <span className="block text-[14px] font-semibold text-muted">{fmt1(pts / odds)}</span>
-            <span className="block text-[10.5px] font-semibold text-warn">{pctOf(odds)}</span>
+            <span className="block text-[10.5px] whitespace-nowrap text-warn">if he plays</span>
           </span>
         ) : (
           <span
@@ -724,14 +727,14 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
             tone="text-muted"
           />
         ) : !mine.now.started ? (
-          <Tile label={`Week ${currentWeek} projection`} value={fmt1(mine.lineup.total)} note={`${ordinal(mine.weekRank)} of ${n} this week`} tone={rankTone(mine.weekRank)} />
+          <Tile label={`Week ${currentWeek} projection`} value={fmt1(mine.lineup.total)} unit={swapsLeft.length ? 'with the best lineup' : undefined} note={`${ordinal(mine.weekRank)} of ${n} this week`} tone={rankTone(mine.weekRank)} />
         ) : weekDone ? (
           <Tile label={`Week ${currentWeek} final`} value={fmt1(mine.now.scored)} note={`${ordinal(mine.weekRank)} of ${n} this week`} tone={rankTone(mine.weekRank)} />
         ) : (
           <Tile
             label={`Week ${currentWeek} so far`}
             value={fmt1(mine.now.scored)}
-            unit={`on pace for ${fmt1(mine.lineup.total)}`}
+            unit={`on pace for ${fmt1(mine.lineup.total)}${swapsLeft.length ? ' with the best lineup' : ''}`}
             note={`${leftNote(mine.now)} · ${ordinal(mine.weekRank)} of ${n} on pace`}
             tone={rankTone(mine.weekRank)}
           />
@@ -739,7 +742,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
         <Tile
           label="Rest of season"
           value={fmt1(mine.rosAvg)}
-          unit="a week"
+          unit="projected a week"
           note={`${ordinal(mine.rosRank)} of ${n} · ${weeksLabel}`}
           tone={rankTone(mine.rosRank)}
         />
@@ -758,7 +761,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
             label={chop.over ? 'This week' : 'Est. chance of the lowest score'}
             value={chopLabel(atRisk.chance, chop.over, chop.teams.length)}
             unit={`the lowest of ${chop.teams.length} is out`}
-            note={`${chop.over ? `${fmt1(atRisk.side.total.actual)} final` : `${atRisk.side.total.actual ? `${fmt1(atRisk.side.total.actual)} so far · ` : ''}${fmt1(atRisk.side.total.live)} projected as set`}, ${!chopAt ? 'lowest' : chopAt === chop.teams.length - 1 ? 'highest' : `${ordinal(chopAt + 1)} lowest`} →`}
+            note={`${chop.over ? `${fmt1(atRisk.side.total.actual)} final` : `${atRisk.side.total.actual ? `${fmt1(atRisk.side.total.actual)} so far · on pace for ` : 'projected '}${fmt1(atRisk.side.total.live)} with lineups as set`}, ${!chopAt ? 'lowest' : chopAt === chop.teams.length - 1 ? 'highest' : `${ordinal(chopAt + 1)} lowest`} →`}
             tone={chopTone(atRisk.chance, chop.teams.length)}
             onClick={() => onNavigate('matchup')}
           />
@@ -781,7 +784,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
                     : 'Loading the matchup…'
                 : game?.over
                   ? `${fmt1(us.total.actual)} to ${fmt1(them.total.actual)}`
-                  : `${us.total.actual || them.total.actual ? `${fmt1(us.total.actual)} to ${fmt1(them.total.actual)} now · ` : ''}${fmt1(us.total.live)} to ${fmt1(them.total.live)} ${bestBall ? 'on pace' : 'as set'}${week.roundWeeks.length > 1 ? ', over two weeks' : ''}${best ? ` · ${best}` : ''} →`
+                  : `${us.total.actual || them.total.actual ? `${fmt1(us.total.actual)} to ${fmt1(them.total.actual)} now · on pace for ` : 'projected '}${fmt1(us.total.live)} to ${fmt1(them.total.live)}${bestBall ? '' : ' with lineups as set'}${week.roundWeeks.length > 1 ? ', over two weeks' : ''}${best ? ` · ${best}` : ''} →`
             }
             win={game && !game.over ? game.win : undefined}
             tone={game ? (game.win >= 0.55 ? 'text-up' : game.win <= 0.45 ? 'text-warn' : 'text-ink') : 'text-muted'}
@@ -803,8 +806,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
               !other ? (
                 <span className="tabular text-[15px] font-bold">
                   {mine.now.started && !weekDone && <span className="mr-2 text-[11.5px] font-medium text-muted">{fmt1(mine.now.scored)} so far, on pace for</span>}
-                  {/* On the smallest phones this drops to a line of its own. */}
-                  {!mine.now.started && <span className="mr-2 text-[11.5px] font-medium text-muted min-[350px]:hidden">projected</span>}
+                  {!mine.now.started && <span className="mr-2 text-[11.5px] font-medium text-muted">projected</span>}
                   {fmt1(shownTotal)}
                 </span>
               ) : other.kind === 'future' ? (
@@ -923,6 +925,11 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
                 )}
               </>
             )}
+            {viewWeek >= currentWeek && (
+              <div className="flex justify-end px-3 py-2.5 sm:px-4">
+                <NumberKeyButton lab={board.lab} />
+              </div>
+            )}
           </Card>
 
           <Card
@@ -932,7 +939,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
                 grade
                 <span>position rank</span>
                 <span className="max-md:hidden">value rest of season</span>
-                <span>{viewWeek < currentWeek ? 'scored' : viewWeek > currentWeek ? 'projected' : solid(`Week ${currentWeek}`)}</span>
+                <span>{viewWeek < currentWeek ? 'scored' : viewWeek > currentWeek ? 'projected' : 'points'}</span>
               </Dots>
             }
           >

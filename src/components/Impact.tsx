@@ -100,6 +100,7 @@ export function Impact({ me, partner, week, onWeek, hasTrade, players, dynasty }
         <h3 className="text-[16px]">
           <Dots>{`Projected impact · ${range}`}</Dots>
         </h3>
+        <p className="order-last w-full text-[12px] text-muted">Projected points for each team's best lineup, before → after the trade. Games already played count what was scored.</p>
         {hasTrade && <Verdict me={me.ev.delta} partner={partner.ev.delta} lead={dynasty ? 'This season: ' : ''} />}
       </div>
       <div className="grid gap-3 md:grid-cols-2">
