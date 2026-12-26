@@ -30,8 +30,10 @@ export interface PlayerLive {
   game: LiveGame
   /** Points scored so far. */
   actual: number
-  /** What he was projected for before kickoff. */
+  /** The whole game's projection as it counts now: zero once he's ruled out. */
   proj: number
+  /** What he was projected for before kickoff, whatever has happened to him since. */
+  before: number
   /** Points still expected from the part of the game left to play. */
   ahead: number
   /** Where the week is expected to end: scored so far plus what's still to come. */
@@ -63,7 +65,7 @@ export interface Scorer {
   liveWeek: number | null
 }
 
-const plain = (x: number): BlendResult => ({ points: x, sleeper: x, ifPlays: x, contrib: {} })
+const plain = (x: number): BlendResult => ({ points: x, sleeper: x, ifPlays: x, healthy: x, contrib: {} })
 
 export function makeScorer(
   projections: Map<string, PlayerProjections>,
@@ -117,6 +119,15 @@ export const onPace = (actual: number, proj: number, left: number, pos: string |
   pos === 'DEF' ? actual * (1 - left) + proj * left : actual + proj * left
 
 /**
+ * The two numbers a player's week shows, by where his game stands. Before: his projection.
+ * During: his points, and where he's headed. After: his points, and what he'd been projected for.
+ */
+export function weekNumbers(state: GameState, x: { actual: number; before: number; total: number }): { main: number; note: string } {
+  if (state === 'pre') return { main: x.total, note: 'proj' }
+  return { main: x.actual, note: state === 'live' ? `pace\u00a0${x.total.toFixed(1)}` : `proj\u00a0${x.before.toFixed(1)}` }
+}
+
+/**
  * Lay the week in progress over a scorer. Before kickoff nothing changes. During a game a
  * player has what he's scored plus his projection for the share of the game left; at the
  * final whistle he has what he scored, and a player who never got on the field has zero.
@@ -140,11 +151,12 @@ export function withLive(
       // Someone on the field is playing, whatever his tag said.
       const onField = game.state !== 'pre' && (line?.gp ?? 0) > 0
       const proj = onField ? base.ifPlays(id, live.week) : base.proj(id, live.week)
+      const before = onField ? (base.detail(id, live.week)?.healthy ?? proj) : proj
       const actual = game.state === 'pre' || !line ? 0 : scoreStats(line, scoring)
       const left = game.state === 'pre' ? 1 : game.state === 'final' ? 0 : game.left
       const ahead = r2(proj * left)
       const total = game.state === 'pre' ? proj : r2(onPace(actual, proj, left, p?.pos))
-      hit = { state: game.state, game, actual, proj, ahead, total }
+      hit = { state: game.state, game, actual, proj, before, ahead, total }
     }
     cache.set(id, hit)
     return hit

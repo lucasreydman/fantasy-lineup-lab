@@ -242,6 +242,8 @@ export interface BlendResult {
   sleeper: number
   /** The same without the odds he sits: what counts once he's on the field. Zero for a player who's out. */
   ifPlays: number
+  /** The same with no word on his health at all: a player ruled out mid-game still had a projection going in. */
+  healthy: number
   contrib: Partial<Record<BlendPart, number>>
 }
 
@@ -369,7 +371,7 @@ export function blendPlayer(
   scoring: Record<string, number>,
 ): BlendResult {
   const sleeper = wk ? scoreStats(wk.stats, scoring) : 0
-  if (wk === null) return { points: 0, sleeper: 0, ifPlays: 0, contrib: {} } // bye
+  if (wk === null) return { points: 0, sleeper: 0, ifPlays: 0, healthy: 0, contrib: {} } // bye
   const pos = player?.pos ?? null
   const team = player?.team ?? null
   const priced = week === ctx.week
@@ -510,6 +512,7 @@ export function blendPlayer(
 
   let points = r2(scoreStats(stats, scoring))
   let ifPlays = points
+  const healthy = points
   // 4. health, priced week only (later weeks: Sleeper's own line already reflects long absences)
   if (priced) {
     const f = Math.min(healthFactor(player), doubt)
@@ -519,5 +522,5 @@ export function blendPlayer(
       points = r2(points * f)
     }
   }
-  return { points, sleeper, ifPlays, contrib }
+  return { points, sleeper, ifPlays, healthy, contrib }
 }

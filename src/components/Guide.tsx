@@ -42,7 +42,10 @@ const DYNASTY: Term[] = [
 ]
 
 const NUMBERS: Term[] = [
-  { word: 'Projected points', body: "What a player should score, using your league's scoring. Once his game starts, it's the points he has plus what's projected for the time left." },
+  {
+    word: 'Proj and pace',
+    body: "Before a game, the number is what a player is projected to score in your league's scoring (proj). During it, the big number is the points he has and the small one his pace: those points plus what's projected for the time left. After it, the big number is what he scored and the small one what he'd been projected for.",
+  },
   {
     word: 'Lineup Lab or Sleeper projections',
     body: "Sleeper's are the ones you see in Sleeper. Lineup Lab's combine those with ESPN's, and with sportsbook prices for this week's games. Pick which to use in Settings. In the Trade lab, the small number under a projection is Sleeper's: ▲ means Lineup Lab is higher, ▼ lower.",

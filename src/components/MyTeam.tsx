@@ -13,7 +13,7 @@ import { keepWorth } from '../lib/dynasty'
 import { useLongTerm } from '../lib/useLongTerm'
 import { firstLock, INACTIVES_MS, leagueNumbers, newsLate, sitsOut, teamNow, tooClose } from '../lib/myTeam'
 import type { Plan } from '../lib/plan'
-import type { ProjectionMode } from '../lib/scoring'
+import { weekNumbers, type ProjectionMode } from '../lib/scoring'
 import { isChopped, playoffWeeks, tradesOpen } from '../lib/season'
 import { carryPairs, getMatchupRows, pairRows } from '../lib/sleeper'
 import type { League, MatchupRow, Player, Team } from '../lib/types'
@@ -343,12 +343,14 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
         <span className="tabular hidden text-right text-[11.5px] text-muted md:block" title="Points over replacement, rest of season">
           {r ? signed(r.vor, 1) : '–'}
         </span>
-        {lv?.state === 'live' ? (
-          // Mid-game: what he has, over where he's headed.
+        {lv && lv.state !== 'pre' ? (
           <span className="tabular text-right leading-tight">
-            <span className="block text-[14px] font-semibold">{fmt1(lv.actual)}</span>
-            <span className="block text-[10.5px] text-faint" title="Projected finish: points so far plus the projection for the time left">
-              proj {fmt1(pts)}
+            <span className="block text-[14px] font-semibold">{fmt1(weekNumbers(lv.state, lv).main)}</span>
+            <span
+              className="block text-[10.5px] whitespace-nowrap text-faint"
+              title={lv.state === 'live' ? 'On pace for: points so far plus the projection for the time left' : 'What he was projected for before the game'}
+            >
+              {weekNumbers(lv.state, lv).note}
             </span>
           </span>
         ) : odds !== null ? (
@@ -359,11 +361,11 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
           </span>
         ) : (
           <span
-            className="tabular text-right text-[14px] font-semibold"
-            style={{ color: lv?.state === 'final' || actual !== undefined ? 'var(--color-ink)' : tierColor(pos, pts, opp === 'BYE') }}
-            title={lv?.state === 'final' ? `Final. Projected ${fmt1(lv.proj)}` : undefined}
+            className="tabular text-right text-[14px] leading-tight font-semibold"
+            style={{ color: actual !== undefined ? 'var(--color-ink)' : tierColor(pos, pts, opp === 'BYE') }}
           >
             {fmt1(pts)}
+            {actual === undefined && opp !== 'BYE' && <span className="block text-[10.5px] font-normal text-faint">proj</span>}
           </span>
         )}
       </button>
