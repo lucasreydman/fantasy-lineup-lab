@@ -93,7 +93,9 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
 
   const name = player ? `${player.first} ${player.last}`.trim() : `Player ${id}`
   const pos = player?.pos ?? ''
-  const parts = blend ? (Object.entries(blend.contrib) as [BlendPart, number][]) : []
+  // Once he's played, the chance he'd sit (or his being hurt since) isn't part of what he was projected for.
+  const cleared = !!playing && !!blend && playing.before !== blend.points
+  const parts = blend ? (Object.entries(blend.contrib) as [BlendPart, number][]).filter(([k]) => !cleared || k !== 'health') : []
 
   return (
     <Overlay onClose={onClose} aria-label={name} className="flex h-[86dvh] max-w-lg flex-col sm:h-[min(86dvh,46rem)]">
@@ -153,7 +155,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
                 <span className="text-muted">{playing.state === 'final' ? 'Scored' : 'Scored so far'}</span>
                 <span className="tabular text-right">{fmt(playing.actual)}</span>
                 <span className="text-muted">Projected before kickoff</span>
-                <span className="tabular text-right">{fmt(playing.proj)}</span>
+                <span className="tabular text-right">{fmt(playing.before)}</span>
                 {playing.state === 'live' && (
                   <>
                     <span className="border-t border-line pt-1 font-semibold">On pace for</span>
@@ -173,7 +175,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
                   <Row key={k} label={k === 'health' && v > 0 ? 'Hurt teammate' : BLEND_LABEL[k]} value={signed(v)} tone={v > 0 ? 'text-up' : 'text-down'} />
                 ))}
                 <span className="border-t border-line pt-1 font-semibold">Lineup Lab</span>
-                <span className="tabular border-t border-line pt-1 text-right font-semibold">{fmt(blend.points)}</span>
+                <span className="tabular border-t border-line pt-1 text-right font-semibold">{fmt(cleared ? playing.before : blend.points)}</span>
               </div>
             </Block>
           )}

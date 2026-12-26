@@ -6,7 +6,7 @@ import { buildLive } from './live'
 import { makeScorer, withLive } from './scoring'
 import type { League, MatchupRow, Player, PlayerProjections, Team } from './types'
 
-const t = (live: number, sd = 0): LiveTotal => ({ actual: 0, live, variance: sd * sd, yetToPlay: 0, share: 0 })
+const t = (live: number, sd = 0): LiveTotal => ({ actual: 0, live, before: live, variance: sd * sd, yetToPlay: 0, share: 0 })
 const sum = (list: number[]) => list.reduce((s, x) => s + x, 0)
 
 describe('the chance of being the lowest score', () => {

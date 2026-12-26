@@ -2,9 +2,9 @@ import { FieldBar } from './FieldBar'
 import { useCallback, useMemo, useState } from 'react'
 import { describeStatus, matchName, playoffSeeds, roundOfWeek, seasonStatus, sidesOf, standingOrder, TONE_CLASS, type SeasonStatus } from '../lib/bracket'
 import { chopFor, chopLabel, chopTone, type Chop } from '../lib/chopped'
-import { bestNote, gameFor, lastPlayers, winLabel, type LastPlayers, type LiveLine, type Side } from '../lib/liveMatchup'
+import { allPlayed, bestNote, gameFor, lastPlayers, winLabel, type LastPlayers, type LiveLine, type Side } from '../lib/liveMatchup'
 import { playoffRounds } from '../lib/power'
-import type { ProjectionMode } from '../lib/scoring'
+import { weekNumbers, type ProjectionMode } from '../lib/scoring'
 import { isChopped } from '../lib/season'
 import { pairRows } from '../lib/sleeper'
 import type { League, MatchupRow, Player, Team } from '../lib/types'
@@ -268,9 +268,9 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                   {labelOf(selected!) !== `Week ${currentWeek}` && `, Week\u00a0${currentWeek}`}
                 </div>
                 <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-3 px-4 py-4">
-                  <Score side={sides[0]} me={sides[0].team.rosterId === meRosterId} seed={seeds?.get(sides[0].team.rosterId) ?? null} played={seasonOver} />
+                  <Score side={sides[0]} me={sides[0].team.rosterId === meRosterId} seed={seeds?.get(sides[0].team.rosterId) ?? null} played={seasonOver} bestBall={league.settings.best_ball === 1} />
                   <span className="self-center text-[12px] font-semibold text-faint">vs</span>
-                  <Score side={sides[1]} me={sides[1].team.rosterId === meRosterId} seed={seeds?.get(sides[1].team.rosterId) ?? null} played={seasonOver} right />
+                  <Score side={sides[1]} me={sides[1].team.rosterId === meRosterId} seed={seeds?.get(sides[1].team.rosterId) ?? null} played={seasonOver} bestBall={league.settings.best_ball === 1} right />
                 </div>
                 {!seasonOver && <div className="px-4 pb-4">
                   <FieldBar win={win} />
@@ -288,7 +288,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                 <header className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b border-line px-3 py-2 text-[12px] font-semibold text-muted sm:px-4">
                   <span>Starters</span>
                   <span className="w-9 sm:w-11" />
-                  <span className="text-right">{seasonOver ? 'pts' : 'pts · proj'}</span>
+                  <span className="text-right">Points</span>
                 </header>
                 {sides[0].starters.map((s, i) => (
                   <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2 border-b border-line/60 px-3 py-1.5 last:border-b-0 sm:px-4 sm:py-2">
@@ -322,8 +322,8 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
               </section>
 
               {!seasonOver && <p className="text-[11.5px] leading-relaxed text-faint">
-                Points are Sleeper's live scoring. The projected final is each starter's points so far plus his projection for the part of
-                his game still to play; the win chance comes from how far those projections typically miss.{' '}
+                Before a game you see a player's projection (proj). During it, his points and the finish he's on pace for. After it, his points
+                and what he'd been projected for. Points are Sleeper's live scoring; pace adds his projection for the part of the game still to play. The win chance comes from how far those projections typically miss.{' '}
                 {league.settings.best_ball === 1
                   ? 'Best ball: each lineup is the best one on pace, and the score is the best one so far.'
                   : 'Lineups are the ones set in Sleeper.'}
@@ -413,8 +413,12 @@ function LastWord({ last, sides, me, players }: { last: LastPlayers; sides: [Sid
   )
 }
 
-function Score({ side, me, right, seed, played }: { side: Side; me: boolean; right?: boolean; seed: number | null; played: boolean }) {
+function Score({ side, me, right, seed, played, bestBall }: { side: Side; me: boolean; right?: boolean; seed: number | null; played: boolean; bestBall: boolean }) {
   const { team, total, extra } = side
+  const done = allPlayed([side]) && !extra?.projected
+  const started = side.starters.some((s) => s.line?.game && s.line.game.state !== 'pre')
+  // Best ball's lineup is only known afterwards, so it had no projection going in.
+  const proj = done ? (bestBall ? null : total.before) : total.live
   return (
     <div className={`flex min-w-0 flex-col gap-2 ${right ? 'items-end text-right' : 'items-start'}`}>
       {/* A phone's half is too narrow for a name beside the picture. */}
@@ -431,8 +435,8 @@ function Score({ side, me, right, seed, played }: { side: Side; me: boolean; rig
       </div>
       <div className="tabular display mt-auto text-[clamp(28px,10vw,46px)] leading-none">{fmt1(total.actual)}</div>
       <Dots end={right} className="text-[11.5px] text-muted">
-        {played ? 'Final' : <span>Proj{'\u00a0'}<span className="tabular font-semibold text-ink">{fmt1(total.live)}</span></span>}
-        {!played && <span className="text-faint">{total.yetToPlay ? glue(`${total.yetToPlay} left to play`) : 'all done'}</span>}
+        {played ? 'Final' : proj !== null && <span>{started && !done ? 'On\u00a0pace\u00a0for' : 'Proj'}{'\u00a0'}<span className={`tabular font-semibold ${done ? '' : 'text-ink'}`}>{fmt1(proj)}</span></span>}
+        {!played && <span className="text-faint">{total.yetToPlay ? glue(`${total.yetToPlay} left to play`) : 'Final'}</span>}
       </Dots>
       {extra && (
         <div className="text-[11px] text-faint">
@@ -462,6 +466,9 @@ function PlayerCell({
   const hurt = line.factor < 1 ? (line.factor === 0 ? 'Out of the game' : line.factor <= 0.2 ? 'Doubtful to return' : 'Questionable to return') : null
   const status = hurt ?? (line.bye ? 'Bye' : g ? g.label : p?.team ? '' : 'Free agent')
   const statusTone = hurt ? 'text-down' : line.bye ? 'text-faint' : g?.state === 'in' ? 'text-up' : g?.state === 'post' ? 'text-muted' : 'text-faint'
+  const state = g?.state === 'in' ? 'live' : g?.state === 'post' ? 'final' : 'pre'
+  // The finished season's card is the scores alone.
+  const { main, note } = onOpen ? weekNumbers(state, { ...line, total: line.live }) : { main: line.actual, note: '' }
   return (
     <button
       type="button"
@@ -490,8 +497,11 @@ function PlayerCell({
         <span className="sm:hidden">
           <PlayerAvatar id={line.id} pos={pos} size={28} />
         </span>
-        <span className={`tabular block text-[14px] font-bold max-sm:leading-tight ${g?.state === 'pre' && !line.actual ? 'text-faint' : ''}`}>{fmt1(line.actual)}</span>
-        {onOpen && <span className="tabular block text-[10.5px] text-muted max-sm:leading-tight">{line.bye ? 'bye' : fmt1(line.live)}</span>}
+        {/* The smallest phones: one over the other, clear of the slot in the middle. */}
+        <span className={`max-sm:flex max-sm:items-center max-sm:gap-2 max-[23.4rem]:block ${right ? 'max-sm:flex-row-reverse' : ''}`}>
+          <span className={`tabular block text-[14px] font-bold max-sm:leading-tight ${onOpen && (line.bye || state === 'pre') ? 'text-muted' : ''}`}>{onOpen && line.bye ? '–' : fmt1(main)}</span>
+          {onOpen && <span className="tabular block text-[10.5px] whitespace-nowrap text-muted max-sm:leading-tight">{line.bye ? 'bye' : note}</span>}
+        </span>
       </span>
     </button>
   )

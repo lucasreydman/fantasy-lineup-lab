@@ -95,8 +95,10 @@ export interface LiveLine {
   factor: number
   /** Points scored so far (Sleeper's live number, the league's scoring). */
   actual: number
-  /** Projection for the whole game. */
+  /** Projection for the whole game, as it counts now. */
   proj: number
+  /** What he was projected for before kickoff. */
+  before: number
   /** Where he finishes on pace (`onPace`): scored so far plus the projection for what's left of the game. */
   live: number
   remaining: number
@@ -117,12 +119,13 @@ export function liveLine(
   byeWeek: boolean,
   factor = 1,
   pos?: string,
+  before = proj,
 ): LiveLine {
   const game = team ? (games.get(team) ?? null) : null
   const bye = byeWeek || (!game && games.size > 0)
   const remaining = bye ? 0 : (game?.remaining ?? 1)
   const f = game?.state === 'in' ? factor : 1
-  return { id, actual, proj, live: onPace(actual, proj, remaining * f, pos), remaining: remaining * f, game, bye, factor: f }
+  return { id, actual, proj, before, live: onPace(actual, proj, remaining * f, pos), remaining: remaining * f, game, bye, factor: f }
 }
 
 /** A game that's on kicked off no longer ago than this: how far back to read when the kickoff isn't known. */
@@ -156,12 +159,14 @@ export interface RoundExtra {
 /** A team's live total with the other week of a two-week round folded in. */
 export function withRound(t: LiveTotal, x: RoundExtra | undefined): LiveTotal {
   if (!x) return t
-  return { ...t, actual: t.actual + x.banked, live: t.live + x.banked + x.projected, variance: t.variance + x.variance }
+  return { ...t, actual: t.actual + x.banked, live: t.live + x.banked + x.projected, before: t.before + x.banked + x.projected, variance: t.variance + x.variance }
 }
 
 export interface LiveTotal {
   actual: number
   live: number
+  /** What the lineup was projected for before its games. */
+  before: number
   /** Variance of the projected final: only the part of each game still to play can move. */
   variance: number
   /** Starters still to play or mid-game. */
@@ -183,6 +188,7 @@ export const varianceScale = 1
 export function liveTotal(lines: LiveLine[], posOf: (id: string) => string): LiveTotal {
   let actual = 0
   let live = 0
+  let before = 0
   let variance = 0
   let yetToPlay = 0
   let projected = 0
@@ -190,12 +196,13 @@ export function liveTotal(lines: LiveLine[], posOf: (id: string) => string): Liv
   for (const l of lines) {
     actual += l.actual
     live += l.live
+    before += l.before
     variance += scoreSd(l.proj, posOf(l.id)) ** 2 * l.remaining * varianceScale
     if (l.remaining > 0 && l.proj > 0) yetToPlay += 1
     projected += l.proj
     left += l.proj * l.remaining
   }
-  return { actual, live, variance, yetToPlay, share: projected > 0 ? left / projected : 0 }
+  return { actual, live, before, variance, yetToPlay, share: projected > 0 ? left / projected : 0 }
 }
 
 /** Chance `a` finishes ahead of `b`. Once both are final it's 1, 0 or a coin flip on a tie. */
@@ -306,6 +313,7 @@ export function sideFor(team: Team, ctx: WeekCtx): { side: Side; best: LiveTotal
       board.projections.get(id)?.[week] === null,
       ctx.factorOf(id),
       posOf(id),
+      scorer.live(id)?.before,
     )
   const starters = slots.map((slot, i) => {
     const id = set[i]

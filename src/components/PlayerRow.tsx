@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { BLEND_LABEL, type BlendPart, type BlendResult } from '../lib/blend'
 import { gameLabel } from '../lib/live'
-import type { PlayerLive } from '../lib/scoring'
+import { weekNumbers, type PlayerLive } from '../lib/scoring'
 import type { Player, PlayerProjections } from '../lib/types'
 import { useDraggable } from '../lib/touchDrag'
 import { tagOf, type Flag } from '../lib/flags'
@@ -149,7 +149,7 @@ export function PlayerRow({
   id, player, slot, points, horizonPoints, opponent, tag, dragData, draggable = true, dimmed, blend, note, actions,
   flags = [], week = 0, live,
 }: Props) {
-  // Kicked off: the number is points on the board (plus the rest of his projection mid-game), and he's locked.
+  // Kicked off: the number is his points on the board, and he's locked.
   const playing = live && live.state !== 'pre' ? live : null
   const pos = player?.pos ?? '?'
   const name = player ? `${player.first} ${player.last}`.trim() : `Player ${id}`
@@ -240,11 +240,11 @@ export function PlayerRow({
       <RowActionsInline actions={acts} />
       <PointsCell blend={playing ? null : (blend ?? null)}>
         <div className="tabular text-[14.5px] font-semibold" style={{ color: dimmed ? 'var(--color-faint)' : playing ? 'var(--color-ink)' : tierColor(pos, points, bye) }}>
-          {fmt(points)}
+          {fmt(playing ? weekNumbers(playing.state, playing).main : points)}
         </div>
         {playing ? (
-          <div className="tabular whitespace-nowrap text-[10px] text-faint sm:text-[10.5px]" title="Locked: his game has kicked off">
-            {playing.state === 'final' ? 'final' : `${fmt(playing.actual)} now`}
+          <div className="tabular whitespace-nowrap text-[10px] text-faint sm:text-[10.5px]" title={playing.state === 'live' ? 'Locked. On pace for: points so far plus the projection for the time left' : 'What he was projected for before the game'}>
+            {weekNumbers(playing.state, playing).note}
           </div>
         ) : blend && Math.abs(diff) >= 0.05 ? (
           <div className="tabular whitespace-nowrap text-[10px] text-faint sm:text-[10.5px]">

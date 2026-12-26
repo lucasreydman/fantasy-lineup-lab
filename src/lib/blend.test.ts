@@ -103,7 +103,7 @@ describe('blendPlayer', () => {
     const week = { status: 'Questionable', fromReport: false, practice: 'none' as const, cleared: false, plays: 0.02 }
     const r = blendPlayer(ctx, wr.id, { ...wr, week }, 5, wk, PPR)
     expect(r.points).toBeCloseTo(r.ifPlays * 0.02, 1)
-    expect(blendPlayer(ctx, wr.id, { ...wr, week: { ...week, status: 'Out', plays: 0 } }, 5, wk, PPR).ifPlays).toBe(0)
+    expect(blendPlayer(ctx, wr.id, { ...wr, week: { ...week, status: 'Out', plays: 0 } }, 5, wk, PPR)).toMatchObject({ points: 0, ifPlays: 0, healthy: r.ifPlays })
   })
 
   it('leaves weeks the books are not pricing at Sleeper (no DvP loaded)', () => {
