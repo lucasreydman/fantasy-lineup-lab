@@ -1,3 +1,4 @@
+import type { Held } from './held'
 import type { Practice } from '../../shared/whoPlays'
 
 export interface Player {
@@ -107,6 +108,8 @@ export interface WeekProjection {
   opponent: string | null
   /** Left out when the schedule couldn't be had. */
   away?: boolean
+  /** This week, for a backup whose line hasn't caught up with the starter being out (held.ts). */
+  held?: Held
 }
 
 /** Raw projections per week, index = week number (1..18). */

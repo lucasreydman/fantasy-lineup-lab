@@ -1,3 +1,4 @@
+import { backLater, heldLines, lastDay, LOOK_BACK } from './held'
 import { DEMO_ID } from './demoId'
 import { trimPlayers, type PlayerRow, type PlayersSnapshot } from '../../shared/players'
 import { PLAYERS_KEY, wantsFresh } from './refresh'
@@ -231,6 +232,8 @@ export interface StatRow {
   stats: Record<string, number> | null
   opponent: string | null
   team?: string | null
+  /** The day of his team's game, YYYY-MM-DD. */
+  date?: string | null
   /** A live copy of the player's injury report rides along with every projection row. */
   player?: {
     position?: string
@@ -240,6 +243,7 @@ export interface StatRow {
     injury_notes?: string | null
     injury_start_date?: string | null
     news_updated?: number | null
+    metadata?: { injury_return_date?: string | null } | null
   } | null
 }
 
@@ -330,17 +334,28 @@ function roadTeams(season: string): Promise<Set<string> | null> {
  * is ~200 players, far too many for the per-player endpoint). Bye = null, as there.
  * A player with no game listed while his team plays is hurt, not on bye: that week is
  * left without a line (0 points) instead.
+ * `current`: the first week is the one in progress, so what's known now about who's hurt applies: nobody has a
+ * line before Sleeper expects him back, and a backup can be held at last week's (held.ts).
  */
-export async function getWeekProjections(season: string, weeks: number[], defenders = false): Promise<Map<string, PlayerProjections>> {
-  const [all, road] = await Promise.all([weeksRows('projections', season, weeks, defenders), roadTeams(season)])
+export async function getWeekProjections(season: string, weeks: number[], defenders = false, current = false): Promise<Map<string, PlayerProjections>> {
+  const [all, road, past] = await Promise.all([
+    weeksRows('projections', season, weeks, defenders),
+    roadTeams(season),
+    // Finished weeks don't change, so they're only ever downloaded once.
+    current ? Promise.all(range(Math.max(1, weeks[0] - LOOK_BACK), weeks[0] - 1).reverse().map((w) => weekRows('projections', season, w, { ttl: Infinity, settled: true }).catch(() => []))) : [],
+  ])
+  const held = past.length ? heldLines(past, all[0] ?? []) : null
   const out = new Map<string, PlayerProjections>()
   all.forEach((rows, i) => {
     const playing = new Set<string>()
     for (const r of rows) if (r.opponent && r.team) playing.add(r.team)
+    const day = current ? lastDay(rows) : null
     for (const r of rows) {
       let p = out.get(r.player_id)
       if (!p) out.set(r.player_id, (p = {}))
-      if (r.opponent) p[weeks[i]] = { stats: r.stats ?? {}, opponent: r.opponent, away: road?.has(`${weeks[i]}:${r.team}`) }
+      if (r.opponent && backLater(r, day)) continue
+      const hold = i === 0 ? held?.get(r.player_id) : undefined
+      if (r.opponent) p[weeks[i]] = { stats: r.stats ?? {}, opponent: r.opponent, away: road?.has(`${weeks[i]}:${r.team}`), ...(hold && { held: hold }) }
       else if (!playing.has(r.team ?? r.player?.team ?? '')) p[weeks[i]] = null
     }
   })
@@ -420,7 +435,7 @@ export async function getWeekStats(
 
 /** Every week still to play: what a lineup can't be worked out without. */
 export const preloadProjections = (league: Pick<League, 'season' | 'settings' | 'roster_positions'>, week: number) =>
-  getWeekProjections(league.season, range(week, Math.max(week, playoffWeeks(league.settings).end)), startsDefenders(league))
+  getWeekProjections(league.season, range(week, Math.max(week, playoffWeeks(league.settings).end)), startsDefenders(league), true)
 
 const range = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i)
 

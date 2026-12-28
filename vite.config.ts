@@ -138,8 +138,8 @@ export default defineConfig({
             options: { cacheName: 'lineuplab-api', networkTimeoutSeconds: 8, expiration: { maxEntries: 10, maxAgeSeconds: 86400 } },
           },
           {
-            // Finished weeks' stats (marked by the app, about 0.7 MB each): kept, and looked at again after a week.
-            urlPattern: /^https:\/\/api\.sleeper\.com\/stats\/.*&final=1$/,
+            // Finished weeks' stats and projections (marked by the app, about 1 MB each): kept, and looked at again after a week.
+            urlPattern: /^https:\/\/api\.sleeper\.(app|com)\/(stats|projections)\/.*&final=1$/,
             handler: 'CacheFirst',
             options: { cacheName: 'sleeper-stats', expiration: { maxEntries: 40, maxAgeSeconds: 7 * 86400, purgeOnQuotaError: true } },
           },
