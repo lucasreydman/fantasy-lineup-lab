@@ -207,7 +207,7 @@ export interface AvailabilityCtx {
  * chance of playing (and the points he keeps if he does), and the next man up at his position
  * on his NFL team gets the measured share of what the starter would miss.
  */
-export function withAvailability(base: Scorer, ctx: AvailabilityCtx): Scorer & { availability: (id: string, week: number) => Availability } {
+export function withAvailability(base: Scorer, ctx: AvailabilityCtx): Scorer & { availability: (id: string, week: number) => Availability; covers: (id: string, week: number) => number } {
   const hurt: string[] = []
   const byGroup = new Map<string, string[]>()
   for (const p of ctx.players.values()) {
@@ -295,5 +295,5 @@ export function withAvailability(base: Scorer, ctx: AvailabilityCtx): Scorer & {
     const a = availability(id, week)
     return Math.round((raw * a.plays * a.kept + (bumpsFor(week).get(id) ?? 0)) * 100) / 100
   }
-  return { ...base, points: adjust(base.points), proj: adjust(base.proj), ahead: adjust(base.ahead), availability }
+  return { ...base, points: adjust(base.points), proj: adjust(base.proj), ahead: adjust(base.ahead), availability, covers: (id, week) => (week > ctx.week ? (bumpsFor(week).get(id) ?? 0) : 0) }
 }

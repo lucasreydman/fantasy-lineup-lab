@@ -435,6 +435,12 @@ describe('withAvailability', () => {
       expect(s.points('third', 17)).toBe(7)
     })
 
+    it('says what covering for a starter adds, so the title odds can count it too', () => {
+      const s = run({ star: [0, 0], back: [16, 2] })
+      expect([s.covers('back', 16), s.covers('back', 17), s.covers('star', 17)]).toEqual([0, 14, 0])
+      expect(run({ star: [0, 18], back: [9, 6] }).covers('back', 17)).toBeCloseTo(0.46 * 0.65 * 18, 1)
+    })
+
     it('hands out no more than what is missing when someone else is back', () => {
       const s = run({ star: [0, 0], back: [16, 2], other: [0, 8] })
       expect(s.points('back', 17)).toBeCloseTo(8, 1)

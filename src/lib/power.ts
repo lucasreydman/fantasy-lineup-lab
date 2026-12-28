@@ -167,7 +167,7 @@ export interface PositionStrength {
 export interface TeamPower {
   rosterId: number
   rank: number
-  /** Simulated points per week, rest of season. */
+  /** Simulated points per week, over the weeks in `ahead`. */
   power: number
   /** Power minus the league average. */
   vsAvg: number
@@ -257,6 +257,8 @@ export function projectLiveBracket(games: LiveBracketGame[]): { games: Projected
 export interface PowerResult {
   teams: TeamPower[]
   weeks: number[]
+  /** The weeks strength is judged on: all of them, less the one whose games are under way. */
+  ahead: number[]
   sims: number
   /** Positions that got a strength grade, in display order. */
   positions: string[]
@@ -318,7 +320,7 @@ interface SimPlayer {
   positions: string[]
   /** Calibrated projection per week index: what he can still score, so 0 for a week he's already locked into. */
   mean: number[]
-  /** The same times his odds of playing, with the locked week left in: what he's worth to the team, whoever has already played. */
+  /** The same times his odds of playing: what he's worth to the team each week. */
   shown: number[]
   streamer: boolean
   /** Best ball, the week in progress: his score as it stands, not to be drawn again. */
@@ -342,6 +344,11 @@ export function powerRankings(input: PowerInput): PowerResult {
 
   const liveAt = input.live ? weeks.indexOf(input.live.week) : -1
   const kickedOff = new Set(liveAt >= 0 ? input.live!.started : [])
+  // How strong a team is from here is about the games to come: once this week's are under way, points
+  // already scored count toward the odds and the standings, but not toward that.
+  const begun = liveAt >= 0 && (kickedOff.size > 0 || Object.keys(input.live!.fixed ?? {}).length > 0)
+  const strengthFrom = begun && liveAt < W - 1 ? liveAt + 1 : 0
+  const ahead = weeks.slice(strengthFrom)
   const slotsAt = teams.map((t) => weeks.map((_, wi) => (wi === liveAt ? (input.live!.open[t.rosterId] ?? slots) : slots)))
   const bankedAt = teams.map((t) => (liveAt >= 0 ? (input.live!.banked[t.rosterId] ?? 0) : 0))
   const inPlayAt = teams.map((t) => (liveAt >= 0 ? (input.live!.inPlay?.[t.rosterId] ?? []) : []))
@@ -591,19 +598,19 @@ export function powerRankings(input: PowerInput): PowerResult {
     Object.fromEntries(
       posNames.map((pos) => {
         const group = rosters[t].filter((p) => !p.streamer && p.pos === pos)
-        const perWeek = weeks.map((_, wi) =>
+        const perWeek = ahead.map((_, k) =>
           group
-            .map((p) => p.shown[wi])
+            .map((p) => p.shown[strengthFrom + k])
             .sort((a, b) => b - a)
             .slice(0, depth[pos])
             .reduce((sum, x) => sum + x, 0),
         )
-        return [pos, perWeek.reduce((sum, x) => sum + x, 0) / Math.max(1, W)]
+        return [pos, perWeek.reduce((sum, x) => sum + x, 0) / Math.max(1, ahead.length)]
       }),
     ),
   )
 
-  const power = weeklySum.map((wk) => wk.reduce((sum, x) => sum + x, 0) / sims / Math.max(1, W))
+  const power = weeklySum.map((wk) => wk.slice(strengthFrom).reduce((sum, x) => sum + x, 0) / sims / Math.max(1, ahead.length))
   const avg = power.reduce((sum, x) => sum + x, 0) / Math.max(1, T)
   const sd = Math.sqrt(power.reduce((sum, x) => sum + (x - avg) ** 2, 0) / Math.max(1, T)) || 1
   const aliveCount = liveB ? [...inBracket].filter((t) => !beaten.has(t)).length : 0
@@ -615,11 +622,11 @@ export function powerRankings(input: PowerInput): PowerResult {
     const all = [...new Set([...team.active, ...team.reserve])]
     const core = all
       .map((id, i) => {
-        const played = rosters[t][i].shown.filter((x) => x > 0)
+        const played = rosters[t][i].shown.slice(strengthFrom).filter((x) => x > 0)
         return { id, avg: played.length ? played.reduce((sum, x) => sum + x, 0) / played.length : 0, games: played.length }
       })
       // A star back for one playoff week isn't the core of the team.
-      .filter((p) => p.games >= Math.min(2, W))
+      .filter((p) => p.games >= Math.min(2, ahead.length))
       .sort((a, b) => b.avg - a.avg)
       .slice(0, 5)
       .map(({ id, avg: a }) => ({ id, avg: round1(a) }))
@@ -657,6 +664,7 @@ export function powerRankings(input: PowerInput): PowerResult {
   return {
     teams: out.sort((a, b) => a.rank - b.rank),
     weeks,
+    ahead,
     sims,
     positions: posNames,
     bracket: inSeason ? { field, size, rounds: input.playoffRounds } : null,
