@@ -599,6 +599,13 @@ export default function App() {
   }
 
   const onNavigate = useStable(show)
+  /** The game picked on the Matchup tab, there or from the bracket. */
+  const [game, setGame] = useState<{ leagueId: string; key: string } | null>(null)
+  const pickGame = useStable((key: string) => setGame(loaded && { leagueId: loaded.league.league_id, key }))
+  const openGame = useStable((key: string) => {
+    pickGame(key)
+    show('matchup')
+  })
   const onLab = useStable(syncUrl)
 
   // With this page up, the code for everywhere else you might go next.
@@ -801,6 +808,8 @@ export default function App() {
                   meRosterId={loaded.mine}
                   mode={mode}
                   active={view === 'matchup'}
+                  pick={game && game.leagueId === loaded.league.league_id ? game.key : null}
+                  onPick={pickGame}
                   live={live}
                   refresh={refresh}
                 />
@@ -848,6 +857,8 @@ export default function App() {
                   players={loaded.players}
                   currentWeek={loaded.currentWeek}
                   meRosterId={loaded.mine}
+                  mode={mode}
+                  onOpenGame={openGame}
                   active={view === 'power'}
                   live={live}
                   refresh={refresh}

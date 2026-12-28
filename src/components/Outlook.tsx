@@ -1,20 +1,52 @@
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { roundName, standingOrder } from '../lib/bracket'
 import { finalPlaces, projectedBracket, projectLiveBracket, type BracketGame, type PowerResult, type ProjectedLiveGame, type TeamPower } from '../lib/power'
+import { pairKey } from '../lib/sleeper'
 import type { BracketMatch, Team } from '../lib/types'
+import type { PreviewGame } from './GamePreview'
 import { Dots, fmt1, TeamAvatar } from './ui'
 
 const pct = (x: number) => (x >= 0.995 ? '>99%' : x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
 const ROUND_NAME: Record<number, string> = { 2: 'Championship', 4: 'Semifinals', 8: 'Quarterfinals' }
 const weeksLabel = (weeks: number[]) => (weeks.length > 1 ? `Weeks\u00a0${weeks[0]}–${weeks[weeks.length - 1]}` : `Week\u00a0${weeks[0]}`)
 
+interface OutlookProps {
+  result: PowerResult
+  teams: Map<number, Team>
+  meRosterId: number
+  currentWeek: number
+  /** Shows a game of this week's on the Matchup tab. */
+  onOpenGame: (key: string) => void
+  /** Shows how a game still to come would look. */
+  onPreview: (game: PreviewGame) => void
+}
+
+type Opens = (title: string, weeks: number[], pair: [number, number], win: number | null) => (() => void) | undefined
+
+/** A bracket game's box: a button when there's something to open. */
+function GameBox({ onClick, label, className, children }: { onClick?: () => void; label: string; className: string; children: ReactNode }) {
+  const box = `block w-full overflow-hidden rounded-xl bg-panel-2 text-left ${className}`
+  return onClick ? (
+    <button type="button" onClick={onClick} aria-label={label} className={`${box} transition hover:bg-panel-3 active:scale-[0.98]`}>
+      {children}
+    </button>
+  ) : (
+    <div className={box}>{children}</div>
+  )
+}
+
 /**
  * Where the season is headed: the projected final standings with each team's chance of
  * every finishing place, and the bracket those standings would produce.
  */
-export function Outlook({ result, teams, meRosterId }: { result: PowerResult; teams: Map<number, Team>; meRosterId: number }) {
+export function Outlook({ result, teams, meRosterId, currentWeek, onOpenGame, onPreview }: OutlookProps) {
+  /** What a tap on a game does: this week's is on the Matchup tab, one to come gets a preview, one played nothing. */
+  const opens = (title: string, weeks: number[], pair: [number, number], win: number | null): (() => void) | undefined => {
+    if (weeks.includes(currentWeek)) return () => onOpenGame(pairKey(pair))
+    if (win !== null && weeks.length && weeks[0] > currentWeek) return () => onPreview({ title, weeks, pair, win })
+  }
   const bracket = projectedBracket(result)
-  if (result.live) return <LiveBracket result={result} teams={teams} meRosterId={meRosterId} />
+  if (result.live) return <LiveBracket result={result} teams={teams} meRosterId={meRosterId} opens={opens} />
   if (!bracket || !result.bracket)
     return (
       <div className="rounded-2xl bg-panel px-5 py-10 text-center text-[13px] text-muted ring-1 ring-transparent">
@@ -107,7 +139,7 @@ export function Outlook({ result, teams, meRosterId }: { result: PowerResult; te
       <section className="rounded-2xl bg-panel">
         <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-line px-4 py-3">
           <h3 className="text-[15px] font-bold">Projected playoff bracket</h3>
-          <Dots className="text-[11.5px] text-muted">If the standings finish as projected · the favourite advances · % is the chance to win that matchup</Dots>
+          <Dots className="text-[11.5px] text-muted">If the standings finish as projected · the favourite advances · % is the chance to win that matchup · tap a game to preview it</Dots>
         </header>
         <div className="overflow-x-auto">
           <div className="flex min-w-max items-stretch gap-4 p-4">
@@ -119,7 +151,13 @@ export function Outlook({ result, teams, meRosterId }: { result: PowerResult; te
                 </div>
                 <div className="flex flex-1 flex-col justify-around gap-3">
                   {round.games.map((g, i) => (
-                    <Game key={i} game={g} teams={teams} meRosterId={meRosterId} />
+                    <Game
+                      key={i}
+                      game={g}
+                      teams={teams}
+                      meRosterId={meRosterId}
+                      onClick={g.slots.length === 2 ? opens(ROUND_NAME[size / 2 ** r] ?? `Round ${r + 1}`, round.weeks, [g.slots[0].rosterId, g.slots[1].rosterId], g.slots[0].winPct) : undefined}
+                    />
                   ))}
                 </div>
               </div>
@@ -163,10 +201,10 @@ export function Outlook({ result, teams, meRosterId }: { result: PowerResult; te
   )
 }
 
-function Game({ game, teams, meRosterId }: { game: BracketGame; teams: Map<number, Team>; meRosterId: number }) {
+function Game({ game, teams, meRosterId, onClick }: { game: BracketGame; teams: Map<number, Team>; meRosterId: number; onClick?: () => void }) {
   const bye = game.slots.length === 1
   return (
-    <div className="overflow-hidden rounded-xl bg-panel-2 ring-1 ring-line">
+    <GameBox onClick={onClick} label={`Preview ${game.slots.map((s) => teams.get(s.rosterId)?.name ?? `Team ${s.rosterId}`).join(' vs ')}`} className="ring-1 ring-line">
       {game.slots.map((s) => {
         const team = teams.get(s.rosterId)
         const won = s.rosterId === game.winner
@@ -181,7 +219,7 @@ function Game({ game, teams, meRosterId }: { game: BracketGame; teams: Map<numbe
           </div>
         )
       })}
-    </div>
+    </GameBox>
   )
 }
 
@@ -190,7 +228,7 @@ const ODDS_GRID =
   'grid items-center gap-x-3 gap-y-1 grid-cols-[repeat(var(--rounds),minmax(0,1fr))] sm:grid-cols-[minmax(0,1fr)_repeat(var(--rounds),4rem)]'
 
 /** The real bracket once the playoffs start: results so far, then the most likely run of the rest, and everyone's odds. */
-function LiveBracket({ result, teams, meRosterId }: { result: PowerResult; teams: Map<number, Team>; meRosterId: number }) {
+function LiveBracket({ result, teams, meRosterId, opens }: Pick<OutlookProps, 'result' | 'teams' | 'meRosterId'> & { opens: Opens }) {
   const live = result.live!
   const { games, champion } = projectLiveBracket(live.games)
   const total = Math.max(...games.map((g) => g.r))
@@ -235,7 +273,7 @@ function LiveBracket({ result, teams, meRosterId }: { result: PowerResult; teams
         <header className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-line px-4 py-3">
           <h3 className="text-[15px] font-bold">Playoff bracket</h3>
           <Dots className="text-[11.5px] text-muted">
-            {`Sleeper's bracket, played out ${result.sims.toLocaleString()} times · the favourite advances · % is the chance to win that game`}
+            {`Sleeper's bracket, played out ${result.sims.toLocaleString()} times · the favourite advances · % is the chance to win that game · tap a game to see its lineups`}
           </Dots>
         </header>
         <div className="overflow-x-auto">
@@ -259,13 +297,15 @@ function LiveBracket({ result, teams, meRosterId }: { result: PowerResult; teams
                     {games
                       .filter((g) => g.r === r)
                       .map((g) => (
-                        <div
+                        <GameBox
                           key={g.m}
-                          className={`overflow-hidden rounded-xl bg-panel-2 ${g.projected.some(Boolean) ? 'border border-dashed border-faint/60' : 'ring-1 ring-line'}`}
+                          onClick={g.sides[0] != null && g.sides[1] != null ? opens(roundName(r, total), weeks, [g.sides[0], g.sides[1]], g.firstWinPct) : undefined}
+                          label={`${now ? 'Open' : 'Preview'} ${g.sides.map((t) => (t == null ? 'TBD' : nameOf(t))).join(' vs ')}`}
+                          className={g.projected.some(Boolean) ? 'border border-dashed border-faint/60' : 'ring-1 ring-line'}
                         >
                           {side(g, 0)}
                           {side(g, 1)}
-                        </div>
+                        </GameBox>
                       ))}
                   </div>
                 </div>
