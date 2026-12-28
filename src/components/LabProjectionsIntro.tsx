@@ -29,7 +29,7 @@ export function LabProjectionsIntro({ onClose }: { onClose: () => void }) {
     <Overlay onClose={onClose} aria-labelledby="lab-intro-title" className="flex max-h-[92dvh] max-w-lg flex-col">
         {/* The button sits outside the scroll area: on a phone the explanation scrolls, and the
           live counts loading in must never shift it under a thumb. */}
-        <div tabIndex={0} className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain pb-4 focus-visible:-outline-offset-2">
+        <div tabIndex={0} className="min-h-0 flex-1 touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain pb-4 focus-visible:-outline-offset-2">
         <div className="px-6 pt-6 pb-2">
           <div className="text-[12px] font-semibold text-brand">Projections</div>
           <h2 id="lab-intro-title" className="mt-1 text-[22px] font-bold">

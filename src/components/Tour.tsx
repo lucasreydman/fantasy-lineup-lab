@@ -192,7 +192,7 @@ export function Tour({ league, onView, onAhead, onInstall, onClose }: Props) {
           className="card-in pointer-events-auto flex w-full max-w-md flex-col justify-end overflow-hidden rounded-2xl bg-panel-3 shadow-2xl ring-1 ring-faint/40 transition-[height] duration-[380ms]"
           style={{ height }}
         >
-          <div ref={words} className="max-h-[60dvh] shrink-0 touch-pan-y overflow-y-auto overscroll-contain p-4">
+          <div ref={words} className="max-h-[60dvh] shrink-0 touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain p-4">
             <div className="flex items-center gap-3">
               <span role="img" aria-label={`Step ${at + 1} of ${steps.length}`} className="flex min-w-0 flex-1 gap-1">
                 {steps.map((s, i) => (

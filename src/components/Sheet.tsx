@@ -22,7 +22,7 @@ export function Sheet({ title, onClose, onBack, children }: { title: ReactNode; 
           </svg>
         </button>
       </header>
-      <div className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain">{children}</div>
+      <div className="min-h-0 flex-1 touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain">{children}</div>
     </Overlay>
   )
 }
