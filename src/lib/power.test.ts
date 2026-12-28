@@ -111,6 +111,23 @@ describe('powerRankings', () => {
     expect(r.teams[0].playoffPct).toBeNull()
   })
 
+  it("doesn't take this week's big games for how strong a team is from here", () => {
+    // Perine, Week 16 of 2026: 31.6 points, then projected for 8.9.
+    const points: PowerInput['points'] = (id, w) => (id === 'a2' ? (w === 12 ? 31.6 : 8.9) : (pts[id] ?? 0))
+    const of = (live: PowerInput['live']) => powerRankings({ ...base, weeks: [12, 13], points, live }).teams.find((t) => t.rosterId === 1)!
+    for (const live of [
+      { week: 12, banked: { 1: 31.6 }, open: { 1: ['RB'] }, started: ['a2'] },
+      { week: 12, banked: {}, open: {}, started: [], fixed: { a2: 31.6 } },
+    ] as PowerInput['live'][]) {
+      const t = of(live)
+      expect(t.core.map((c) => c.id)).toEqual(['a1', 'a2'])
+      expect(t.core[1].avg).toBeCloseTo(8.9 * 0.96, 1)
+      expect(t.positions.RB.value).toBeCloseTo((24 + 8.9) * 0.96, 1)
+      expect(t.power).toBeLessThan((24 + 8.9) * 0.96)
+      expect(t.weekly[0]).toBeGreaterThan(t.weekly[1] + 10)
+    }
+  })
+
   it('reads lineup depth and playoff rounds from the league', () => {
     expect(positionDepth(['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX', 'SUPER_FLEX'])).toEqual({ QB: 2, RB: 3, WR: 3, TE: 2 })
     expect(playoffRounds({ playoff_week_start: 15, playoff_teams: 6 })).toEqual([[15], [16], [17]])

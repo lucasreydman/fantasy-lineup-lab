@@ -55,6 +55,8 @@ export interface Scorer {
   ahead: PointsFn
   /** Chance he plays a later week and the share he keeps if he does, when the availability layer is on. */
   availability?: (playerId: string, week: number) => { plays: number; kept: number }
+  /** The points a later week adds for covering a hurt starter, when the availability layer is on; already in its `points`. */
+  covers?: (playerId: string, week: number) => number
   /** Blend breakdown for one player-week; null in Sleeper mode. */
   detail: (playerId: string, week: number) => BlendResult | null
   /** The current week for a player whose team plays in it; null without live data or on a bye. */

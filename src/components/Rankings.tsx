@@ -12,7 +12,7 @@ import {
 import type { PowerJob, PowerNews } from '../lib/power.worker'
 import { makeScorer, weekLock, withLive, type ProjectionMode } from '../lib/scoring'
 import { isChopped, playoffWeeks, roundRobin } from '../lib/season'
-import { getAbsences, missedOf } from '../lib/useProjections'
+import { availabilityOn, getAbsences, missedOf } from '../lib/useProjections'
 import { getBrackets, getMatchupRows, getPairings, getWeekProjections, startsDefenders } from '../lib/sleeper'
 import type { BracketMatch, League, Player, Team } from '../lib/types'
 import { useLongTerm } from '../lib/useLongTerm'
@@ -140,7 +140,8 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
     const round = roundOfWeek(league.settings, currentWeek)
     const load = (brackets: Brackets | null) =>
       Promise.all([
-        getWeekProjections(league.season, weeks, startsDefenders(league)),
+        // This week's too once it's scored: what a backup is projected without the starter is read from it.
+        getWeekProjections(league.season, range(currentWeek, weeks[weeks.length - 1]), startsDefenders(league)),
         // The books only price this week; without them the rankings still run on Sleeper's numbers.
         loadBlendFeeds()
           .then(([market, dvp]) => buildBlendCtx(market, dvp, players))
@@ -210,8 +211,12 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
         const fixed: Record<string, number> = {}
         if (liveWeekNow && bestBall)
           for (const id of teams.flatMap((t) => [...t.active, ...t.reserve])) if (kickedOff(id)) fixed[id] = scorer.points(id, currentWeek)
+        // The same numbers as every other page: the sim plays out a hurt player's own odds of a return itself,
+        // but not the work his backups pick up, so that's added here.
+        const { covers } = availabilityOn(scorer, players, currentWeek, absences, now && now.week === currentWeek ? now : null)
+        const points: typeof scorer.points = (id, w) => scorer.points(id, w) + (covers?.(id, w) ?? 0)
         // A streamer has to have a game left to play.
-        const available: typeof scorer.points = (id, w) => (w === scorer.liveWeek && kickedOff(id) ? 0 : scorer.points(id, w))
+        const available: typeof scorer.points = (id, w) => (w === scorer.liveWeek && kickedOff(id) ? 0 : points(id, w))
         const rostered = new Set(teams.flatMap((t) => [...t.active, ...t.reserve, ...t.taxi]))
         const freeAgents = [...projections.keys()].filter((id) => !rostered.has(id) && players.get(id)?.team)
         const ids = teams.map((t) => t.rosterId)
@@ -234,7 +239,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
           teams,
           slots,
           weeks,
-          points: scorer.points,
+          points,
           posOf,
           positionsOf,
           replacement: replacementLevels(weeks, freeAgents, available, posOf),
@@ -338,11 +343,12 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
         <div>
           <h2 className="text-xl font-bold">Power rankings</h2>
           <p hidden={tab === 'future'} className="mt-0.5 text-[12.5px] text-muted">
-            Rest of season, {weeks.length > 1 ? `Weeks\u00a0${weeks[0]}–${weeks[weeks.length - 1]}` : `Week\u00a0${weeks[0]}`}, from {result.sims.toLocaleString()} simulated seasons on{' '}
+            Rest of season, {result.ahead.length > 1 ? `Weeks\u00a0${result.ahead[0]}–${result.ahead[result.ahead.length - 1]}` : `Week\u00a0${result.ahead[0]}`}, from {result.sims.toLocaleString()} simulated seasons on{' '}
             {data.lab ? 'Lineup Lab projections' : "Sleeper projections (market data didn't load)"}
             {league.settings.best_ball === 1
               ? '. Whoever scores most counts each week, so points run higher than on My team.'
               : '. Injuries are played out too, so points run a little lower than on My team.'}
+            {result.ahead.length < result.weeks.length && !chopped && ` Week\u00a0${currentWeek}'s points count toward the odds, not the rankings.`}
             {inPlayoffs && ' Win chances here are simulated, so they can differ from Matchup’s.'}
           </p>
         </div>
