@@ -143,7 +143,7 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
                 </div>
               )}
               <div className="px-3 pt-2 pb-1 text-right text-[11px] text-faint">{onPicks ? 'Long-term value' : `Proj pts, ${span}`}</div>
-              <div className="max-h-56 overflow-y-auto">
+              <div className="max-h-56 overflow-x-hidden overflow-y-auto">
                 {onPicks &&
                   picks!
                     .filter((id) => !selected.includes(id) && pickLabel(pickOf(id)!, nameOf, owner).toLowerCase().includes(q.trim().toLowerCase()))

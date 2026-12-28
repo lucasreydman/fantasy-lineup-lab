@@ -198,7 +198,7 @@ export function InstallSheet({ onClose }: { onClose: () => void }) {
   const install = useInstall()
   const [tab, setTab] = useState<Platform>(install.platform)
   return (
-    <Overlay onClose={onClose} aria-labelledby="install-title" className="max-h-[92dvh] max-w-md touch-pan-y overflow-y-auto overscroll-contain">
+    <Overlay onClose={onClose} aria-labelledby="install-title" className="max-h-[92dvh] max-w-md touch-pan-y overflow-x-hidden overflow-y-auto overscroll-contain">
         <div className="flex items-center gap-4 px-6 pt-6">
           <LogoMark size={56} />
           <div className="min-w-0">

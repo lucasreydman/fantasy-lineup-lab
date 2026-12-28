@@ -197,7 +197,7 @@ function Menu({ at, onClose, children }: { at: { current: HTMLElement | null }; 
   }, [at])
   // React's events stop here: a click on a choice isn't a click on whatever the button sits in.
   return createPortal(
-    <div ref={box} onClick={(e) => e.stopPropagation()} className="pop-in fixed z-[60] w-max max-w-[min(26rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain rounded-2xl bg-panel-2 p-1.5 shadow-2xl ring-1 ring-line">
+    <div ref={box} onClick={(e) => e.stopPropagation()} className="pop-in fixed z-[60] w-max max-w-[min(26rem,calc(100vw-1rem))] overflow-x-hidden overflow-y-auto overscroll-contain rounded-2xl bg-panel-2 p-1.5 shadow-2xl ring-1 ring-line">
       {children}
     </div>,
     document.body,

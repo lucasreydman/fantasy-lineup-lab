@@ -133,7 +133,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
           </button>
         </div>
 
-        <div tabIndex={0} className="min-h-0 flex-1 touch-pan-y space-y-5 overflow-y-auto overscroll-contain px-5 py-4 focus-visible:-outline-offset-2">
+        <div tabIndex={0} className="min-h-0 flex-1 touch-pan-y space-y-5 overflow-x-hidden overflow-y-auto overscroll-contain px-5 py-4 focus-visible:-outline-offset-2">
           {note && <div className="rounded-2xl bg-panel-2 px-3.5 py-2.5 text-[13px] leading-6">{note}</div>}
           {flags.length > 0 && (
             <Block title="Status">
