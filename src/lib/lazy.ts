@@ -1,12 +1,14 @@
 import { createElement, lazy, useState, type ComponentProps, type ComponentType } from 'react'
+import { outdated } from './update'
 
 const RELOADED = 'chunk:reloaded'
 
 /**
  * A page's code, asked for again once if the connection dropped it. After an update the old version's files are gone:
- * the page reloads into the new version, once, rather than showing an error.
+ * the page reloads into the new version rather than showing an error. Only once a minute when there's no new version
+ * to go to, or it could go round forever; two updates close together each get their reload.
  */
-async function fetchCode<T>(load: () => Promise<T>): Promise<T> {
+export async function fetchCode<T>(load: () => Promise<T>): Promise<T> {
   try {
     return await load()
   } catch {
@@ -15,7 +17,7 @@ async function fetchCode<T>(load: () => Promise<T>): Promise<T> {
       return await load()
     } catch (e) {
       const last = Number(sessionStorage.getItem(RELOADED) ?? 0)
-      if (!navigator.onLine || Date.now() - last < 60_000) throw e
+      if (!navigator.onLine || (!outdated() && Date.now() - last < 60_000)) throw e
       sessionStorage.setItem(RELOADED, String(Date.now()))
       location.reload()
       return new Promise(() => undefined)

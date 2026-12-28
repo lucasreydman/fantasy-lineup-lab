@@ -38,6 +38,8 @@ export function canReload(m: Moment): boolean {
 }
 
 let ready = false
+/** A newer version has taken over since this page was opened: this one's files are gone, and a reload is sure to help. */
+export const outdated = () => ready
 let touchedAt = 0
 let untouched = true
 let checkedAt = 0

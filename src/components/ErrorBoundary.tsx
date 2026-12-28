@@ -1,11 +1,12 @@
 import { Component, type ReactNode } from 'react'
+import { VERSION } from '../lib/update'
 
 /** A render error anywhere shows this instead of a blank page. */
-export class ErrorBoundary extends Component<{ children: ReactNode }, { broken: boolean }> {
-  state = { broken: false }
+export class ErrorBoundary extends Component<{ children: ReactNode }, { broken: boolean; why: string }> {
+  state = { broken: false, why: '' }
 
-  static getDerivedStateFromError() {
-    return { broken: true }
+  static getDerivedStateFromError(e: unknown) {
+    return { broken: true, why: e instanceof Error ? e.message : String(e) }
   }
 
   render() {
@@ -30,6 +31,8 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { broken: 
             Choose a league
           </button>
         </div>
+        {/* So a screenshot of this says what went wrong. */}
+        <p className="mt-8 text-[11px] break-words text-muted">{[VERSION, this.state.why.slice(0, 200)].filter(Boolean).join(' · ')}</p>
       </div>
     )
   }
