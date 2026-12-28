@@ -417,6 +417,41 @@ describe('withAvailability', () => {
     expect(s.points('star', 16)).toBeCloseTo(18 * 0.35 * 0.95, 1)
     expect(s.points('back', 16)).toBeCloseTo(6 + 0.46 * 0.65 * 18, 1)
   })
+
+  describe('a starter who is out with no projection next week', () => {
+    const run = (raw: Record<string, [number, number]>, pos = 'RB') => {
+      const players = new Map(
+        Object.keys(raw).map((id) => [id, { id, pos, team: 'TB', injury: id === 'star' ? 'Out' : id === 'onIr' ? 'IR' : null, status: 'Active', bodyPart: null, injuryNotes: null } as Player]),
+      )
+      const at = (id: string, week: number) => raw[id]?.[week - 16] ?? 0
+      return withAvailability({ ...makeScorer(new Map(), {}), points: at, proj: at, ahead: at }, { players, week: 16, missed: () => 1, playedNow: () => false })
+    }
+
+    it("keeps his backups at this week's work for the chance he sits again", () => {
+      const s = run({ star: [0, 0], back: [16, 2], third: [7, 2] })
+      expect(s.points('back', 16)).toBe(16)
+      expect(s.points('back', 17)).toBeCloseTo(2 + 0.65 * 14, 1)
+      expect(s.points('third', 17)).toBeCloseTo(2 + 0.65 * 5, 1)
+    })
+
+    it('hands out no more than what is missing when someone else is back', () => {
+      const s = run({ star: [0, 0], back: [16, 2], other: [0, 8] })
+      expect(s.points('back', 17)).toBeCloseTo(2 + 0.65 * 6, 1)
+      expect(s.points('other', 17)).toBe(8)
+    })
+
+    it('still does when another hurt back has a line, which he is unlikely to use', () => {
+      // TB, Week 16 of 2026: Irving out with no line, Gainwell on IR with one, Tucker starting.
+      const s = run({ star: [0, 0], onIr: [0, 5], back: [16, 2] })
+      expect(s.points('back', 17)).toBeCloseTo(2 + 0.65 * 13.5, 1)
+    })
+
+    it('leaves a bye, a small dip and receivers alone', () => {
+      expect(run({ star: [0, 0], back: [16, 0] }).points('back', 17)).toBe(0)
+      expect(run({ star: [0, 0], back: [16, 13] }).points('back', 17)).toBe(13)
+      expect(run({ star: [0, 0], back: [16, 2] }, 'WR').points('back', 17)).toBe(2)
+    })
+  })
 })
 
 describe('stepAvailability', () => {

@@ -79,6 +79,12 @@ export function returnKept(missed: number, game: number, group: InjuryGroup): nu
 
 export const BACKUP_SHARE: Record<string, number> = { QB: 0.95, RB: 0.46, TE: 0.26, WR: 0.18 }
 
+/**
+ * A position's projected points have to fall by this share of this week's before a starter with
+ * no projection of his own is taken to be what's missing. Judged on Week 16 of 2026, not fitted.
+ */
+const MISSING_SHARE = 0.25
+
 export interface Availability {
   /** Chance he plays that week. */
   plays: number
@@ -251,6 +257,28 @@ export function withAvailability(base: Scorer, ctx: AvailabilityCtx): Scorer & {
         if (pts > best) [next, best] = [x, pts]
       }
       if (next) out.set(next, (out.get(next) ?? 0) + share * (1 - a.plays) * raw)
+    }
+    // Sleeper sometimes has no line at all for a starter who's out, and his backups back at a backup's
+    // points. What they're projected this week, without him, is then what they're worth if he sits again.
+    for (const ids of new Set(hurt.map((id) => byGroup.get(`${ctx.players.get(id)!.team}-${ctx.players.get(id)!.pos}`)!))) {
+      // Too many receivers share the work for a dip to say one of them is missing.
+      if (ctx.players.get(ids[0])!.pos === 'WR') continue
+      const gone = ids.filter((id) => availability(id, week).plays < 0.9 && base.points(id, week) <= 0 && base.proj(id, ctx.week) <= 0)
+      if (!gone.length) continue
+      const total = (w: number, odds: (id: string) => number) => ids.reduce((s, id) => s + Math.max(0, base.proj(id, w)) * odds(id), 0)
+      const now = total(ctx.week, () => 1)
+      if (now - total(week, () => 1) < MISSING_SHARE * now) continue
+      // Another hurt player's line is only work taken if he's there to do it.
+      const missing = now - total(week, (id) => availability(id, week).plays)
+      // Nobody with a line that week is a bye, or no projections yet.
+      const gains = ids.flatMap((id) => {
+        const gain = base.proj(id, ctx.week) - base.proj(id, week)
+        return base.proj(id, week) > 0 && gain > 0 && availability(id, week).plays >= 0.9 ? [{ id, gain }] : []
+      })
+      const sum = gains.reduce((s, g) => s + g.gain, 0)
+      const sits = 1 - Math.max(...gone.map((id) => availability(id, week).plays))
+      // Between them they can't pick up more than what's missing.
+      for (const { id, gain } of gains) out.set(id, Math.max(out.get(id) ?? 0, sits * gain * Math.min(1, missing / sum)))
     }
     bumps.set(week, out)
     return out

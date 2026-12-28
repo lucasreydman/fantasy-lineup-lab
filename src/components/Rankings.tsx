@@ -10,13 +10,14 @@ import {
   type PowerInput, type PowerResult, type TeamPower,
 } from '../lib/power'
 import type { PowerJob, PowerNews } from '../lib/power.worker'
-import { makeScorer, weekLock, withLive } from '../lib/scoring'
+import { makeScorer, weekLock, withLive, type ProjectionMode } from '../lib/scoring'
 import { isChopped, playoffWeeks, roundRobin } from '../lib/season'
 import { getAbsences, missedOf } from '../lib/useProjections'
 import { getBrackets, getMatchupRows, getPairings, getWeekProjections, startsDefenders } from '../lib/sleeper'
 import type { BracketMatch, League, Player, Team } from '../lib/types'
 import { useLongTerm } from '../lib/useLongTerm'
 import { LongTermTeams } from './LongTerm'
+import { GamePreview, type PreviewGame } from './GamePreview'
 import { FinishedSeason, Outlook } from './Outlook'
 import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
@@ -29,6 +30,10 @@ interface Props {
   players: Map<string, Player>
   currentWeek: number
   meRosterId: number
+  /** Which projections the bracket's previews run on. */
+  mode: ProjectionMode
+  /** Shows a game of this week's on the Matchup tab. */
+  onOpenGame: (key: string) => void
   /** On screen: nothing is fetched or simulated while it isn't. */
   active: boolean
   /** The week in progress: game states and stat lines so far. */
@@ -94,7 +99,7 @@ const TIER_COLOR: Record<TeamPower['tier'], string> = {
   Eliminated: 'var(--color-faint)',
 }
 
-export function Rankings({ league, teams, players, currentWeek, meRosterId, active, live: liveWeek, refresh = 0 }: Props) {
+export function Rankings({ league, teams, players, currentWeek, meRosterId, mode, onOpenGame, active, live: liveWeek, refresh = 0 }: Props) {
   // The seasons are simulated again when a game goes final (and on the slow beat), not on
   // every tick of a game in progress; each run reads the scores as they stand right then.
   const liveRef = useRef(liveWeek)
@@ -115,6 +120,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
   const [attempt, setAttempt] = useState(0)
   const [open, setOpen] = useState<number | null>(meRosterId)
   const { dynasty } = useLongTerm()
+  const [preview, setPreview] = useState<PreviewGame | null>(null)
   const [tab, setTab] = useState<'power' | 'outlook' | 'future'>('power')
 
   const playoffs = useMemo(() => playoffWeeks(league.settings), [league.settings])
@@ -387,7 +393,10 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, acti
       </div>
 
       {tab === 'future' && <LongTermTeams teams={teams} players={players} meRosterId={meRosterId} />}
-      {tab === 'outlook' && <Outlook result={result} teams={byId} meRosterId={meRosterId} />}
+      {tab === 'outlook' && <Outlook result={result} teams={byId} meRosterId={meRosterId} currentWeek={currentWeek} onOpenGame={onOpenGame} onPreview={setPreview} />}
+      {preview && (
+        <GamePreview game={preview} league={league} teams={teams} players={players} currentWeek={currentWeek} meRosterId={meRosterId} mode={mode} live={liveWeek} refresh={refresh} onClose={() => setPreview(null)} />
+      )}
 
       <div data-tour="power" className={`overflow-hidden rounded-2xl bg-panel ${tab === 'power' ? '' : 'hidden'}`}>
         <div className={`${grid} border-b border-line px-3 py-2.5 text-[12px] font-semibold text-muted sm:px-4`}>

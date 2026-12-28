@@ -6,7 +6,7 @@ import { allPlayed, bestNote, gameFor, lastPlayers, winLabel, type LastPlayers, 
 import { playoffRounds } from '../lib/power'
 import { weekNumbers, type ProjectionMode } from '../lib/scoring'
 import { isChopped } from '../lib/season'
-import { pairRows } from '../lib/sleeper'
+import { pairKey, pairRows } from '../lib/sleeper'
 import type { League, MatchupRow, Player, Team } from '../lib/types'
 import { useLeagueBoard } from '../lib/useProjections'
 import { NumberKeyButton } from './NumberKey'
@@ -31,6 +31,9 @@ interface Props {
   over?: boolean
   /** The tab is on screen: only then does it keep refreshing during games. */
   active: boolean
+  /** The game picked to look at (`pairKey`); null for your own. */
+  pick: string | null
+  onPick: (key: string) => void
   /** The app's live week: game clocks, kept current. */
   live?: LiveWeek | null
   /** Changes when projections should be fetched again. */
@@ -38,14 +41,12 @@ interface Props {
 }
 
 const isTitle = (label: string) => label !== 'Consolation' && !label.includes('place')
-const pairKey = (p: [number, number]) => [...p].sort((a, b) => a - b).join('-')
 
 /** You against this week's opponent, live: points so far, what's left, a projected final and a win chance. */
-export function Matchup({ league, teams, players, currentWeek, over: seasonOver = false, meRosterId, mode, active, live: appLive, refresh }: Props) {
+export function Matchup({ league, teams, players, currentWeek, over: seasonOver = false, meRosterId, mode, active, pick, onPick, live: appLive, refresh }: Props) {
   const round = roundOfWeek(league.settings, currentWeek)
   const lastRoundWeek = Math.max(currentWeek, ...(round > 0 ? (playoffRounds(league.settings)[round - 1] ?? []) : []))
   const { board, error, retry } = useLeagueBoard(league, players, currentWeek, lastRoundWeek, mode, appLive, refresh)
-  const [pick, setPick] = useState<string | null>(null)
   const [showBench, setShowBench] = useState(false)
   const [card, setCard] = useState<string | null>(null)
   const closeCard = useCallback(() => setCard(null), [])
@@ -235,7 +236,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                   type="button"
                   role="tab"
                   aria-selected={on}
-                  onClick={() => setPick(pairKey(p))}
+                  onClick={() => onPick(pairKey(p))}
                   className={`w-52 shrink-0 snap-start rounded-xl px-3 py-2 text-left transition ${
                     on ? 'bg-panel-2 ring-2 ring-brand' : 'bg-panel ring-1 ring-transparent hover:bg-panel-2'
                   }`}
