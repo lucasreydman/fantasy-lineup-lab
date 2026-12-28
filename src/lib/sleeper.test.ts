@@ -19,7 +19,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (url: string) => {
     if (url.includes('/schedule/')) return new Response(JSON.stringify(games))
     asked.push(url)
-    const r = reply(url)
+    const r = await reply(url)
     return r instanceof Response ? r : new Response(JSON.stringify(r))
   })
 })
@@ -220,6 +220,16 @@ describe('finished weeks', () => {
     expect(asked).toHaveLength(21)
     await expect(getWeekStats('2026', [15])).rejects.toThrow('500')
   })
+})
+
+describe('past weeks a backup is held by', () => {
+  it("don't keep the page waiting when one stalls", async () => {
+    const { getWeekProjections } = await import('./sleeper')
+    reply = (url) => (/\/2026\/1[2-5]\?/.test(url) ? new Promise(() => {}) : restOfWeek)
+    const started = Date.now()
+    expect((await getWeekProjections('2026', [16], false, true)).size).toBeGreaterThan(0)
+    expect(Date.now() - started).toBeLessThan(4_500)
+  }, 8_000)
 })
 
 describe('defenders', () => {

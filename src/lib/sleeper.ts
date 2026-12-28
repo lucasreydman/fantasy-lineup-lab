@@ -300,6 +300,14 @@ const weeksRows = (kind: 'projections' | 'stats', season: string, weeks: number[
     }),
   )
 
+/** How long the page waits for a finished week's projections (ms). They only fine-tune a few backups, so a stalled one goes without until the next refresh. */
+const PAST_WAIT = 3_000
+const pastRows = (season: string, week: number): Promise<StatRow[]> =>
+  Promise.race([
+    weekRows('projections', season, week, { ttl: Infinity, settled: true }).catch(() => []),
+    new Promise<StatRow[]>((done) => setTimeout(done, PAST_WAIT, [])),
+  ])
+
 /** Every projected player's row for one week. */
 export const getWeekRows = (season: string, week: number, defenders = false): Promise<StatRow[]> =>
   weeksRows('projections', season, [week], defenders).then(([rows]) => rows)
@@ -342,7 +350,7 @@ export async function getWeekProjections(season: string, weeks: number[], defend
     weeksRows('projections', season, weeks, defenders),
     roadTeams(season),
     // Finished weeks don't change, so they're only ever downloaded once.
-    current ? Promise.all(range(Math.max(1, weeks[0] - LOOK_BACK), weeks[0] - 1).reverse().map((w) => weekRows('projections', season, w, { ttl: Infinity, settled: true }).catch(() => []))) : [],
+    current ? Promise.all(range(Math.max(1, weeks[0] - LOOK_BACK), weeks[0] - 1).reverse().map((w) => pastRows(season, w))) : [],
   ])
   const held = past.length ? heldLines(past, all[0] ?? []) : null
   const out = new Map<string, PlayerProjections>()
