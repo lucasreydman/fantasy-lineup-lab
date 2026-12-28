@@ -451,6 +451,22 @@ details[open] > :not(summary) {
   .upright svg {
     color: var(--color-brand);
   }
+  .upright small {
+    max-width: 340px;
+    margin-top: -8px;
+    color: var(--color-muted);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 1.5;
+    text-align: center;
+    text-wrap: balance;
+  }
+  /* Only iPhones call it that, and have it there. */
+  @supports not (-webkit-touch-callout: none) {
+    .upright .ios {
+      display: none;
+    }
+  }
 }
 
 /* Anything the browser still draws itself follows the page. */
