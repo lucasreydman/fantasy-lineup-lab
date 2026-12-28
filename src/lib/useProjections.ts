@@ -106,7 +106,7 @@ export function useLeagueBoard(
 
   useEffect(() => {
     let on = true
-    getWeekProjections(league.season, range(from, to), defenders).then(
+    getWeekProjections(league.season, range(from, to), defenders, true).then(
       (p) => {
         if (!on) return
         loaded.current = true

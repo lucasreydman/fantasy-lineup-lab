@@ -293,7 +293,7 @@ export function leagueChecker(state: NflState, mode: ProjectionMode): LeagueChec
     if (!p) {
       const live = lives.get(defenders) ?? loadLive(season, week, defenders)
       lives.set(defenders, live)
-      p = Promise.all([getWeekProjections(season, range(week, last), defenders), live]).then(([projections, live]) => {
+      p = Promise.all([getWeekProjections(season, range(week, last), defenders, true), live]).then(([projections, live]) => {
         send({ key, weeks: { projections, live } })
         return live
       })

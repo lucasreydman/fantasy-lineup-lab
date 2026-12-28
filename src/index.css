@@ -427,6 +427,32 @@ details[open] > :not(summary) {
   overscroll-behavior: none;
 }
 
+/* Upright only: iOS turns an installed app whatever its manifest says, so a phone on its side gets this over the page.
+   The width keeps out an upright phone made short by its keyboard; tablets are too tall for it. */
+.upright {
+  display: none;
+}
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 560px) and (pointer: coarse) {
+  .upright {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    background: var(--color-bg);
+    color: var(--color-ink);
+    font-size: 17px;
+    font-weight: 700;
+    touch-action: none;
+  }
+  .upright svg {
+    color: var(--color-brand);
+  }
+}
+
 /* Anything the browser still draws itself follows the page. */
 :root {
   color-scheme: dark;

@@ -7,7 +7,7 @@ import { tradesClosed } from '../lib/labWords'
 import type { LiveWeek } from '../lib/live'
 import { makeScorer, weekLock, withLive, type ProjectionMode } from '../lib/scoring'
 import { LAST_NFL_WEEK, playoffWeeks } from '../lib/season'
-import { getProjectionsFor } from '../lib/sleeper'
+import { getProjectionsFor, preloadProjections } from '../lib/sleeper'
 import { emptyPlan, evaluateTeam, type EvalContext, type TeamEnv, type TeamPlan } from '../lib/trade'
 import type { League, Player, PlayerProjections, Team } from '../lib/types'
 import { freeAgentShortlist } from '../lib/waivers'
@@ -76,6 +76,8 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
   const [viewWeek, setViewWeek] = useState(horizon.start)
   const [moves, setMoves] = useState<Record<number, Moves>>({})
   const [fetched, setProjections] = useState<Map<string, PlayerProjections>>(new Map())
+  /** Everyone's weeks still to play, as every other tab has them: a backup's points depend on teammates nobody here has. */
+  const [everyone, setEveryone] = useState<Map<string, PlayerProjections> | null>(null)
   const blend = useBlend(mode, players, refresh)
   const [freeAgents, setFreeAgents] = useState<string[] | null>(null)
 
@@ -120,6 +122,15 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wanted, league.season])
 
+  useEffect(() => {
+    let on = true
+    // Without it the page runs on what it asked for itself.
+    preloadProjections(league, currentWeek).then((all) => on && setEveryone(all), () => undefined)
+    return () => {
+      on = false
+    }
+  }, [league, currentWeek, refresh])
+
   const known = useRef<string[]>([])
   useEffect(() => {
     known.current = [...new Set([...fetched.keys(), ...wanted.ids])]
@@ -145,20 +156,27 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
   // (hurt, usually). This week's slate settles which: if his team has a game, it's no bye.
   const slateKey = liveNow ? [...liveNow.games.entries()].map(([team, g]) => `${team}:${g.home}`).sort().join() : ''
   const projections = useMemo(() => {
-    if (!slateKey) return fetched
+    const all = everyone ? new Map(everyone) : fetched
+    if (everyone) {
+      // A week the shared copy covers is its word alone: no line there means he isn't expected to play.
+      const last = Math.max(currentWeek, playoffWeeks(league.settings).end)
+      for (const [id, byWeek] of fetched)
+        all.set(id, { ...Object.fromEntries(Object.entries(byWeek).filter(([w]) => Number(w) < currentWeek || Number(w) > last)), ...everyone.get(id) })
+    }
+    if (!slateKey) return all
     const homeOf = new Map(slateKey.split(',').map((x) => x.split(':') as [string, string]))
     let out: Map<string, PlayerProjections> | null = null
-    for (const [id, byWeek] of fetched) {
+    for (const [id, byWeek] of all) {
       if (byWeek[currentWeek] !== null) continue
       const team = players.get(id)?.team ?? (players.get(id)?.pos === 'DEF' ? id : null)
       const home = team ? homeOf.get(team) : undefined
       if (!team || !home) continue
       const opponent = home === team ? ([...homeOf].find(([t, h]) => h === home && t !== team)?.[0] ?? null) : home
-      out ??= new Map(fetched)
+      out ??= new Map(all)
       out.set(id, { ...byWeek, [currentWeek]: { stats: {}, opponent, away: home !== team } })
     }
-    return out ?? fetched
-  }, [fetched, slateKey, players, currentWeek])
+    return out ?? all
+  }, [fetched, everyone, slateKey, players, currentWeek, league.settings])
 
   // The projection model is rebuilt only when its inputs change; the live week is a thin layer on top.
   const base = useMemo(

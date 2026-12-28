@@ -213,11 +213,11 @@ describe('finished weeks', () => {
     // A week of stats that can't be had is the tab's to report, not a crash.
     await preloadAdvice({ season: '2026', settings: { playoff_week_start: 15, playoff_teams: 6 }, roster_positions: ['QB'] } as unknown as League, 16)
     expect(asked.map((u) => u.match(/(projections|stats)\/nfl\/2026\/(\d+)/)!.slice(1).join(' '))).toEqual(
-      expect.arrayContaining(['projections 16', 'projections 17', 'stats 1', 'stats 15']),
+      expect.arrayContaining(['projections 12', 'projections 15', 'projections 16', 'projections 17', 'stats 1', 'stats 15']),
     )
-    expect(asked).toHaveLength(17)
+    expect(asked).toHaveLength(21)
     await getWeekProjections('2026', [16, 17])
-    expect(asked).toHaveLength(17)
+    expect(asked).toHaveLength(21)
     await expect(getWeekStats('2026', [15])).rejects.toThrow('500')
   })
 })

@@ -141,7 +141,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
     const load = (brackets: Brackets | null) =>
       Promise.all([
         // This week's too once it's scored: what a backup is projected without the starter is read from it.
-        getWeekProjections(league.season, range(currentWeek, weeks[weeks.length - 1]), startsDefenders(league)),
+        getWeekProjections(league.season, range(currentWeek, weeks[weeks.length - 1]), startsDefenders(league), true),
         // The books only price this week; without them the rankings still run on Sleeper's numbers.
         loadBlendFeeds()
           .then(([market, dvp]) => buildBlendCtx(market, dvp, players))

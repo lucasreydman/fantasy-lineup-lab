@@ -232,9 +232,9 @@ function dvpTable(ctx: BlendCtx, pos: string, scoring: Record<string, number>): 
 
 // ── the model ───────────────────────────────────────────────────────────────
 
-export type BlendPart = 'consensus' | 'vegas' | 'game' | 'matchup' | 'health'
+export type BlendPart = 'covering' | 'consensus' | 'vegas' | 'game' | 'matchup' | 'health'
 const BLEND_LABEL: Record<BlendPart, string> = {
-  consensus: 'Averaged with ESPN', vegas: 'Sportsbook prices', game: 'How his team should score', matchup: 'Opponent', health: 'Might not play',
+  covering: 'Covering for the starter', consensus: 'Averaged with ESPN', vegas: 'Sportsbook prices', game: 'How his team should score', matchup: 'Opponent', health: 'Might not play',
 }
 export const blendLabel = (part: BlendPart, change: number) => (part === 'health' && change > 0 ? 'Hurt teammate' : BLEND_LABEL[part])
 
@@ -345,6 +345,8 @@ export function marketMean(market: PropMarket, line: number, overProb: number | 
 
 const bookWeight = (books: number) => (books >= 2 ? 0.85 : 0.7)
 const ESPN_WEIGHT = 0.5
+/** By this long before kickoff Sleeper's own line is the better one, whatever it says (ms). */
+const HOLD_UNTIL = 24 * 3_600_000
 
 /**
  * Chance he plays the priced week. The injury reports are already folded into `week`
@@ -370,6 +372,7 @@ export function blendPlayer(
   week: number,
   wk: WeekProjection | null | undefined,
   scoring: Record<string, number>,
+  now = Date.now(),
 ): BlendResult {
   const sleeper = wk ? scoreStats(wk.stats, scoring) : 0
   if (wk === null) return { points: 0, sleeper: 0, ifPlays: 0, healthy: 0, contrib: {} } // bye
@@ -396,6 +399,14 @@ export function blendPlayer(
   let doubt = 1
 
   if (priced) {
+    // His line hasn't caught up with the starter being out: last week's, until the day before the game, or until
+    // the books price someone else there and not him.
+    const held = wk?.held
+    const kickoff = team ? ctx.gamesByTeam.get(team)?.kickoff : undefined
+    if (held && (!kickoff || kickoff - now > HOLD_UNTIL) && (ctx.propsById.has(id) || !held.peers.some((x) => ctx.propsById.has(x)))) {
+      stats = { ...held.stats }
+      step('covering')
+    }
     // 0. consensus with ESPN
     const ext = ctx.espnById.get(id)
     // ESPN listing him with no line is a projection of zero, not a missing opinion: that's what a
