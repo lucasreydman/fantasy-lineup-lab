@@ -218,6 +218,13 @@ export function withAvailability(base: Scorer, ctx: AvailabilityCtx): Scorer & {
       hurt.push(p.id)
   }
 
+  /**
+   * Sleeper projects a player it expects back and leaves out one it doesn't, so a hurt player with no line in a
+   * week others at his position on his team have one isn't playing: the usual odds of a return aren't his.
+   */
+  const ruledOut = (p: Player, week: number) =>
+    base.proj(p.id, week) <= 0 && (byGroup.get(`${p.team}-${p.pos}`) ?? []).some((x) => base.proj(x, week) > 0)
+
   const availCache = new Map<string, Availability>()
   const availability = (id: string, week: number): Availability => {
     if (week <= ctx.week) return FULL
@@ -228,7 +235,7 @@ export function withAvailability(base: Scorer, ctx: AvailabilityCtx): Scorer & {
       const started = !!lv && lv.state !== 'pre'
       const p = ctx.players.get(id)
       const start = injuryStart(p, ctx.missed(id), { started, played: started && ctx.playedNow(id) })
-      a = start ? outlook(start, p!.pos, week - ctx.week)[week - ctx.week - 1] : FULL
+      a = !start ? FULL : ruledOut(p!, week) ? { plays: 0, kept: 1 } : outlook(start, p!.pos, week - ctx.week)[week - ctx.week - 1]
       availCache.set(key, a)
     }
     return a
@@ -259,12 +266,11 @@ export function withAvailability(base: Scorer, ctx: AvailabilityCtx): Scorer & {
       if (next) out.set(next, (out.get(next) ?? 0) + share * (1 - a.plays) * raw)
     }
     // Sleeper sometimes has no line at all for a starter who's out, and his backups back at a backup's
-    // points. What they're projected this week, without him, is then what they're worth if he sits again.
+    // points. He isn't expected to play (`ruledOut`), so they're worth what they're projected this week, without him.
     for (const ids of new Set(hurt.map((id) => byGroup.get(`${ctx.players.get(id)!.team}-${ctx.players.get(id)!.pos}`)!))) {
       // Too many receivers share the work for a dip to say one of them is missing.
       if (ctx.players.get(ids[0])!.pos === 'WR') continue
-      const gone = ids.filter((id) => availability(id, week).plays < 0.9 && base.points(id, week) <= 0 && base.proj(id, ctx.week) <= 0)
-      if (!gone.length) continue
+      if (!ids.some((id) => availability(id, week).plays === 0 && base.proj(id, ctx.week) <= 0)) continue
       const total = (w: number, odds: (id: string) => number) => ids.reduce((s, id) => s + Math.max(0, base.proj(id, w)) * odds(id), 0)
       const now = total(ctx.week, () => 1)
       if (now - total(week, () => 1) < MISSING_SHARE * now) continue
@@ -276,9 +282,8 @@ export function withAvailability(base: Scorer, ctx: AvailabilityCtx): Scorer & {
         return base.proj(id, week) > 0 && gain > 0 && availability(id, week).plays >= 0.9 ? [{ id, gain }] : []
       })
       const sum = gains.reduce((s, g) => s + g.gain, 0)
-      const sits = 1 - Math.max(...gone.map((id) => availability(id, week).plays))
       // Between them they can't pick up more than what's missing.
-      for (const { id, gain } of gains) out.set(id, Math.max(out.get(id) ?? 0, sits * gain * Math.min(1, missing / sum)))
+      for (const { id, gain } of gains) out.set(id, Math.max(out.get(id) ?? 0, gain * Math.min(1, missing / sum)))
     }
     bumps.set(week, out)
     return out
