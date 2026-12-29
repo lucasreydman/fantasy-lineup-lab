@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import type { Account } from '../lib/account'
-import { arranged, type Arrangement, type Standings } from '../lib/arrange'
+import { arranged, type Arrangement, type Standings, type Tag } from '../lib/arrange'
 import { leagueAvatar, leagueLabel } from '../lib/sleeper'
 import type { League } from '../lib/types'
 import { ArrangeButton, ArrangeLeagues, Pin } from './ArrangeLeagues'
+import { TONE_CLASS } from '../lib/bracket'
 import { useFlip } from '../lib/useFlip'
 import { Sheet } from './Sheet'
 import { Dots, Spinner, TeamAvatar } from './ui'
@@ -29,6 +30,7 @@ export function LeagueSheet({ account, current, leagues, arrangement, onArrange,
   // A league that isn't yours (a link, or the demo) is still the one you're in.
   const all = leagues?.some((l) => l.league_id === current.league_id) ? arranged(leagues, arrangement, standings) : [current, ...arranged(leagues ?? [], arrangement, standings)]
   const newest = all.reduce((s, l) => (l.season > s ? l.season : s), '')
+  const unofficial = all.some((l) => standings[l.league_id]?.tag?.unofficial)
   const list = useFlip<HTMLUListElement>(all.map((l) => l.league_id).join())
   const [arranging, setArranging] = useState(false)
   if (arranging && leagues)
@@ -46,9 +48,11 @@ export function LeagueSheet({ account, current, leagues, arrangement, onArrange,
           <ArrangeButton smart={!!arrangement.smart} onClick={() => setArranging(true)} />
         </div>
       )}
+      {unofficial && <p className="px-5 pt-1.5 text-[12px] text-muted">* Not official on Sleeper yet</p>}
       <ul ref={list} className="p-2">
         {all.map((l) => {
           const on = l.league_id === current.league_id
+          const tag = standings[l.league_id]?.tag
           return (
             <li key={l.league_id} data-flip={l.league_id}>
               <button
@@ -65,6 +69,16 @@ export function LeagueSheet({ account, current, leagues, arrangement, onArrange,
                     {leagueLabel(l)}
                     {l.season !== newest && l.season}
                   </Dots>
+                  {tag && (
+                    <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px]">
+                      <span className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${TONE_CLASS[tag.tone]}`}>
+                        {tag.icon && <TagIcon icon={tag.icon} />}
+                        {tag.text}
+                        {tag.unofficial && '*'}
+                      </span>
+                      {tag.details && <Dots className={`tabular text-muted ${tag.icon || tag.details.length > 2 ? 'w-full' : ''}`}>{tag.details}</Dots>}
+                    </span>
+                  )}
                 </span>
                 {arrangement.pins.includes(l.league_id) && (
                   <span role="img" aria-label="Pinned" className="text-muted">
@@ -125,3 +139,16 @@ export function LeagueSheet({ account, current, leagues, arrangement, onArrange,
     </Sheet>
   )
 }
+
+const ICONS: Record<NonNullable<Tag['icon']>, string> = {
+  trophy: 'M5 2.5h6v4a3 3 0 01-6 0zM5 3.5H2.5c0 2.2 1 3.5 2.6 3.7M11 3.5h2.5c0 2.2-1 3.5-2.6 3.7M8 9.5v3M5.5 13.5h5',
+  bracket: 'M2.5 3.5h4v4h4M2.5 11.5h4v-4M10.5 7.5h3',
+  medal: 'M5 1.8l2 4M11 1.8l-2 4M12 10a4 4 0 11-8 0 4 4 0 018 0z',
+  pause: 'M5.5 3.5v9M10.5 3.5v9',
+  out: 'M4 4l8 8M12 4l-8 8',
+}
+const TagIcon = ({ icon }: { icon: NonNullable<Tag['icon']> }) => (
+  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0">
+    <path d={ICONS[icon]} />
+  </svg>
+)
