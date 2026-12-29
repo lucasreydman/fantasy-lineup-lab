@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState, type CSSProperties, type FormEvent } from 'react'
 import type { Account } from '../lib/account'
-import { arranged, type Arrangement } from '../lib/arrange'
+import { arranged, type Arrangement, type Standings } from '../lib/arrange'
 import { ArrangeButton, ArrangeLeagues, Pin } from './ArrangeLeagues'
 import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
@@ -8,14 +8,14 @@ import { page } from '../lib/scroller'
 import { LogoMark } from './LogoMark'
 import { Who } from './bits'
 import { chopLabel, chopTone } from '../lib/chopped'
-import { inPlayoffs, myLeagueStatus, TONE_CLASS, type MyLeagueStatus } from '../lib/bracket'
-import { loadBrackets } from '../lib/settle'
-import { getLeague, getLeagueUsers, getRosters, leagueAvatar, NoProjections, leagueLabel } from '../lib/sleeper'
+import { inPlayoffs, TONE_CLASS, type MyLeagueStatus } from '../lib/bracket'
+import { drafted, hasStarted, statusNow } from '../lib/standing'
+import { getLeague, leagueAvatar, NoProjections, leagueLabel } from '../lib/sleeper'
 import { leagueChecker, type LeagueCheck, type LeagueChecker, type LeagueChop, type LeagueLine, type LeagueScore } from '../lib/leagueCheck'
 import { winLabel } from '../lib/liveMatchup'
 import { plainError, readEntry } from '../lib/links'
 import type { ProjectionMode } from '../lib/scoring'
-import { beforeSeason, seasonOver, weekFor } from '../lib/season'
+import { seasonOver, weekFor } from '../lib/season'
 import { useFlip } from '../lib/useFlip'
 import type { League, LeagueUser, NflState, Player, Roster } from '../lib/types'
 import { Dots, fmt1, gainOf, glue, kickLabel, solid, TeamAvatar } from './ui'
@@ -30,6 +30,9 @@ interface Props {
   leagues: League[] | null
   arrangement: Arrangement
   onArrange: (a: Arrangement) => void
+  /** How your teams stood when last looked at, and where the newest goes. */
+  standings: Standings
+  onStandings: (s: Standings) => void
   error: string | null
   onRetry: () => void
   onPick: (leagueId: string) => void
@@ -45,16 +48,12 @@ const ALIVE_KEY = 'setup:aliveOnly'
 const RECHECK = 5 * 60_000
 
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`
-const STARTED = new Set(['in_season', 'post_season', 'complete'])
-/** Leagues with games played: the ones worth a record and a playoff status. A drafted one is 'in_season' weeks before kickoff. */
-const hasStarted = (l: League, state: NflState) => STARTED.has(l.status ?? '') && !beforeSeason(l, state)
-
 /** This season's league with games still to come: the ones worth setting a lineup in. */
 const playing = (l: League, state: NflState) =>
   hasStarted(l, state) && state.season_type === 'regular' && l.season === state.season && !seasonOver(l, state)
 
 /** Your leagues, each with where you stand in it and the first thing to do. */
-export function Setup({ state, account, leagues, arrangement, onArrange, error, onRetry, mode, onPick, onInstall, onRecheck }: Props) {
+export function Setup({ state, account, leagues, arrangement, onArrange, standings, onStandings, error, onRetry, mode, onPick, onInstall, onRecheck }: Props) {
   const { season } = state
   const week = weekFor(state, season)
   const userId = account.id
@@ -103,15 +102,10 @@ export function Setup({ state, account, leagues, arrangement, onArrange, error, 
       for (let l = queue.shift(); l && live; l = queue.shift()) {
         const id = l.league_id
         try {
-          const rosters = getRosters(id)
-          const users = getLeagueUsers(id)
-          const s = await myLeagueStatus(l, userId, week, seasonOver(l, state), { getRosters: () => rosters, getLeagueUsers: () => users, getBrackets: (_, at) => loadBrackets(l, at) })
+          const { status: s, rosters, users } = await statusNow(l, userId, state)
           if (!live) return
           setStatuses((prev) => ({ ...prev, [id]: s }))
-          if (s && s.alive !== false && playing(l, state)) {
-            const [r, u] = await Promise.all([rosters, users])
-            checks.push(() => check(l, r, u))
-          }
+          if (s && s.alive !== false && playing(l, state)) checks.push(() => check(l, rosters, users))
         } catch {
           // The row just goes without a status, and is never filtered out.
           if (live) setStatuses((prev) => ({ ...prev, [id]: 'failed' }))
@@ -158,6 +152,11 @@ export function Setup({ state, account, leagues, arrangement, onArrange, error, 
   const started = all.filter((l) => hasStarted(l, state))
   const canFilter = started.some((l) => inPlayoffs(l.settings, week))
   const checking = started.some((l) => statuses[l.league_id] === undefined)
+  // Once they're all in, so rows don't keep moving.
+  useEffect(() => {
+    if (checking || !leagues) return
+    onStandings(Object.fromEntries(Object.entries(statuses).flatMap(([id, s]) => (s && s !== 'failed' && s.standing ? [[id, s.standing]] : []))))
+  }, [checking, leagues, statuses, onStandings])
   // One whose status couldn't be read stays in: better shown than wrongly hidden.
   const alive = started.filter((l) => {
     const s = statuses[l.league_id]
@@ -169,8 +168,8 @@ export function Setup({ state, account, leagues, arrangement, onArrange, error, 
     const s = statuses[l.league_id]
     return !!s && (s === 'failed' || s.alive !== false) && playing(l, state)
   }
-  // Once every status is in, so rows don't keep moving: the leagues you can still win go first, unless you've arranged them yourself.
-  const shown = arranged(filtering ? alive : checking ? all : [...all.filter(toCheck), ...all.filter((l) => !toCheck(l))], arrangement)
+  // Once every status is in, so rows don't keep moving: the leagues you can still win go first, unless you've arranged them yourself or smart order does it.
+  const shown = arranged(filtering ? alive : checking ? all : [...all.filter(toCheck), ...all.filter((l) => !toCheck(l))], arrangement, standings)
   const isPinned = (l: League) => arrangement.pins.includes(l.league_id)
   // The oldest of the scores below; one whose newest check failed gives its own time.
   const scored = shown.flatMap((l) => {
@@ -213,6 +212,7 @@ export function Setup({ state, account, leagues, arrangement, onArrange, error, 
           <ArrangeLeagues
             leagues={leagues}
             arrangement={arrangement}
+            standings={standings}
             onArrange={onArrange}
             onDone={() => {
               setArranging(false)
@@ -253,7 +253,7 @@ export function Setup({ state, account, leagues, arrangement, onArrange, error, 
               </div>
             )}
           </div>
-          {all.length > 1 && <ArrangeButton onClick={() => setArranging(true)} />}
+          {all.length > 1 && <ArrangeButton smart={!!arrangement.smart} onClick={() => setArranging(true)} />}
           {leagues.length === 0 && (
             <p className="rounded-xl bg-panel px-4 py-4 text-[13px] text-muted ring-1 ring-transparent">
               No {season} NFL leagues on this Sleeper account. If that's wrong, sign out in Settings (the gear at the top) and check the username. If you're new to Sleeper, join a league there first.
@@ -287,7 +287,7 @@ export function Setup({ state, account, leagues, arrangement, onArrange, error, 
                   {leagueLabel(l)}
                   {l.roster_positions.includes('SUPER_FLEX') && 'Superflex'}
                 </Dots>
-                {!hasStarted(l, state) && <div className="mt-1 text-[11.5px] text-muted">{STARTED.has(l.status ?? '') ? "Season hasn't started" : 'Not drafted yet'}</div>}
+                {!hasStarted(l, state) && <div className="mt-1 text-[11.5px] text-muted">{drafted(l) ? "Season hasn't started" : 'Not drafted yet'}</div>}
                 <StatusLine s={statuses[l.league_id]} />
                 {toCheck(l) && <WeekLines line={lines[l.league_id]} last={last[l.league_id]} week={week} players={players} />}
               </div>

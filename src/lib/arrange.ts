@@ -4,11 +4,36 @@ import type { League } from './types'
 export interface Arrangement {
   pins: string[]
   order: string[]
+  /** Smart order: the app sorts everything that isn't pinned, by this first. Your own `order` is kept for when it's turned off. */
+  smart?: SmartBy
 }
+export type SmartBy = 'record' | 'seed'
 export const UNARRANGED: Arrangement = { pins: [], order: [] }
 
-/** Pinned leagues first, then the rest your way, newest season first. A league you haven't placed yet goes last. */
-export function arranged<L extends Pick<League, 'league_id' | 'season'>>(leagues: L[], { pins, order }: Arrangement): L[] {
+/** How your team is doing in a league: what smart order goes by. */
+export interface Standing {
+  /** What you're playing for: lower goes first (`stage` in bracket.ts). */
+  stage: number
+  /** Share of games won. In a chopped league, share of the league outlasted. */
+  record: number
+  /** Playoff seed, or place in the standings before there is one. */
+  seed: number
+  /** Points scored a week. */
+  points: number
+}
+/** By league id. */
+export type Standings = Record<string, Standing>
+
+/** Smart order for two leagues: what you're playing for, then record or seed, then the other one, then points a week. One with no standing goes last. */
+export function bySmart(a: Standing | undefined, b: Standing | undefined, by: SmartBy): number {
+  if (!a || !b) return Number(!a) - Number(!b)
+  const record = b.record - a.record
+  const seed = a.seed - b.seed
+  return a.stage - b.stage || (by === 'record' ? record || seed : seed || record) || b.points - a.points
+}
+
+/** Pinned leagues first, then the rest in smart order or your way, newest season first. A league you haven't placed yet goes last. */
+export function arranged<L extends Pick<League, 'league_id' | 'season'>>(leagues: L[], { pins, order, smart }: Arrangement, standings: Standings = {}): L[] {
   const place = (l: L) => {
     const at = order.indexOf(l.league_id)
     return at < 0 ? order.length : at
@@ -16,7 +41,7 @@ export function arranged<L extends Pick<League, 'league_id' | 'season'>>(leagues
   const rest = leagues.filter((l) => !pins.includes(l.league_id))
   return [
     ...pins.flatMap((id) => leagues.filter((l) => l.league_id === id)),
-    ...rest.sort((a, b) => Number(b.season) - Number(a.season) || place(a) - place(b)),
+    ...rest.sort((a, b) => Number(b.season) - Number(a.season) || (smart ? bySmart(standings[a.league_id], standings[b.league_id], smart) : place(a) - place(b))),
   ]
 }
 

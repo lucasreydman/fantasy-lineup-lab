@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import type { Account } from '../lib/account'
-import { arranged, type Arrangement } from '../lib/arrange'
+import { arranged, type Arrangement, type Standings } from '../lib/arrange'
 import { leagueAvatar, leagueLabel } from '../lib/sleeper'
 import type { League } from '../lib/types'
 import { ArrangeButton, ArrangeLeagues, Pin } from './ArrangeLeagues'
+import { useFlip } from '../lib/useFlip'
 import { Sheet } from './Sheet'
 import { Dots, Spinner, TeamAvatar } from './ui'
 
@@ -13,6 +14,7 @@ interface Props {
   leagues: League[] | null
   arrangement: Arrangement
   onArrange: (a: Arrangement) => void
+  standings: Standings
   error: string | null
   onRetry: () => void
   onPick: (leagueId: string) => void
@@ -23,16 +25,17 @@ interface Props {
 }
 
 /** Behind the league's name: your other leagues. */
-export function LeagueSheet({ account, current, leagues, arrangement, onArrange, error, onRetry, onPick, onHome, onSettings, onClose }: Props) {
+export function LeagueSheet({ account, current, leagues, arrangement, onArrange, standings, error, onRetry, onPick, onHome, onSettings, onClose }: Props) {
   // A league that isn't yours (a link, or the demo) is still the one you're in.
-  const all = leagues?.some((l) => l.league_id === current.league_id) ? arranged(leagues, arrangement) : [current, ...arranged(leagues ?? [], arrangement)]
+  const all = leagues?.some((l) => l.league_id === current.league_id) ? arranged(leagues, arrangement, standings) : [current, ...arranged(leagues ?? [], arrangement, standings)]
   const newest = all.reduce((s, l) => (l.season > s ? l.season : s), '')
+  const list = useFlip<HTMLUListElement>(all.map((l) => l.league_id).join())
   const [arranging, setArranging] = useState(false)
   if (arranging && leagues)
     return (
-      <Sheet title="Pin or reorder" onClose={onClose}>
+      <Sheet title={arrangement.smart ? 'Pin leagues' : 'Pin or reorder'} onClose={onClose}>
         <div className="p-4">
-          <ArrangeLeagues leagues={leagues} arrangement={arrangement} onArrange={onArrange} onDone={() => setArranging(false)} />
+          <ArrangeLeagues leagues={leagues} arrangement={arrangement} standings={standings} onArrange={onArrange} onDone={() => setArranging(false)} />
         </div>
       </Sheet>
     )
@@ -40,14 +43,14 @@ export function LeagueSheet({ account, current, leagues, arrangement, onArrange,
     <Sheet title={account ? 'Your leagues' : 'Leagues'} onClose={onClose}>
       {leagues && leagues.length > 1 && (
         <div className="px-4 pt-3 pb-1">
-          <ArrangeButton onClick={() => setArranging(true)} />
+          <ArrangeButton smart={!!arrangement.smart} onClick={() => setArranging(true)} />
         </div>
       )}
-      <ul className="p-2">
+      <ul ref={list} className="p-2">
         {all.map((l) => {
           const on = l.league_id === current.league_id
           return (
-            <li key={l.league_id}>
+            <li key={l.league_id} data-flip={l.league_id}>
               <button
                 type="button"
                 onClick={() => (on ? onClose() : onPick(l.league_id))}

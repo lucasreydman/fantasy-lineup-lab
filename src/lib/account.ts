@@ -1,4 +1,4 @@
-import { UNARRANGED, type Arrangement } from './arrange'
+import { UNARRANGED, type Arrangement, type Standings } from './arrange'
 import { DEMO_ID } from './demoId'
 import { getLeagues } from './sleeper'
 import type { League, NflState } from './types'
@@ -21,6 +21,8 @@ const KEY = 'account'
 const LAST_KEY = 'lastLeague'
 /** The order you've put your leagues in. */
 const ORDER_KEY = 'leagueOrder'
+/** How your teams stood when last looked at, so smart order is right from the start. */
+const STANDINGS_KEY = 'leagueStandings'
 /** Your answer to "Which team is yours?" in a league. */
 const MINE = 'myTeam:'
 /** Where the username lived before there was signing in. */
@@ -93,7 +95,7 @@ export const forgetAccount = (given?: Stores) =>
   quietly(
     (s) => {
       for (const store of [s.local, s.session]) {
-        for (const k of [KEY, LAST_KEY, ORDER_KEY, NICKNAME, OLD.id, OLD.name]) store.removeItem(k)
+        for (const k of [KEY, LAST_KEY, ORDER_KEY, STANDINGS_KEY, NICKNAME, OLD.id, OLD.name]) store.removeItem(k)
         const mine = Array.from({ length: store.length }, (_, i) => store.key(i)).filter((k) => k?.startsWith(MINE))
         for (const k of mine) store.removeItem(k!)
       }
@@ -110,14 +112,18 @@ export const rememberLeague = (leagueId: string, given?: Stores) =>
 export const readArrangement = (given?: Stores) =>
   quietly<Arrangement>(
     (s) => {
-      const { pins, order } = JSON.parse(s.session.getItem(ORDER_KEY) ?? s.local.getItem(ORDER_KEY) ?? '{}') as Partial<Arrangement>
-      return { pins: pins ?? [], order: order ?? [] }
+      const { pins, order, smart } = JSON.parse(s.session.getItem(ORDER_KEY) ?? s.local.getItem(ORDER_KEY) ?? '{}') as Partial<Arrangement>
+      return { pins: pins ?? [], order: order ?? [], ...(smart && { smart }) }
     },
     UNARRANGED,
     given,
   )
 
 export const saveArrangement = (a: Arrangement, given?: Stores) => quietly((s) => (visiting(s) ? s.session : s.local).setItem(ORDER_KEY, JSON.stringify(a)), undefined, given)
+
+export const readStandings = (given?: Stores) => quietly<Standings>((s) => JSON.parse(s.session.getItem(STANDINGS_KEY) ?? s.local.getItem(STANDINGS_KEY) ?? '{}') as Standings, {}, given)
+
+export const saveStandings = (x: Standings, given?: Stores) => quietly((s) => (visiting(s) ? s.session : s.local).setItem(STANDINGS_KEY, JSON.stringify(x)), undefined, given)
 
 /** Your leagues. Until a new season kicks off, last season's that haven't been renewed yet are listed too. */
 export async function leaguesOf(userId: string, state: NflState): Promise<League[]> {

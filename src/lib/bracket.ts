@@ -2,6 +2,7 @@
 // playoff game, on a bye, playing for a place after being knocked out, in the
 // consolation bracket, or done.
 
+import type { Standing } from './arrange'
 import { finalPlaces, playoffRounds } from './power'
 import { choppedWeek, isChopped, LAST_NFL_WEEK } from './season'
 import { buildTeams } from './sleeper'
@@ -308,7 +309,37 @@ export function inPlayoffs(settings: Record<string, unknown>, week: number): boo
   return round > 0 && round <= playoffRounds(settings).length
 }
 
+/**
+ * What a team is playing for, to put leagues in order: the final, then a semifinal and so on back (a
+ * bye just after a game that far from the title), then a league whose playoffs haven't started, then
+ * games for a place, 3rd first, then consolation games, finished seasons by place, and last the teams
+ * with nothing left.
+ */
+export function stage(status: SeasonStatus, alive: boolean | null, brackets: Brackets | null, settings: Record<string, unknown>): number {
+  const wins = (round: number) => (brackets ? titleRounds(brackets.winners) : round) - round + 1
+  switch (status.kind) {
+    case 'regular':
+      return 20
+    case 'game': {
+      if (status.title) return alive === false ? 50 : 2 * wins(status.round)
+      if (status.bracket === 'losers') return 60
+      // "3rd place game", "5th place semifinal"; one for a lower place has no number.
+      return 30 + Math.min(19, Number.parseInt(status.label) || 19)
+    }
+    case 'bye':
+      return status.nextWeek ? 2 * wins(roundOfWeek(settings, status.nextWeek)) + 1 : 19
+    case 'finished':
+      return status.place ? 60 + Math.min(19, status.place) : 80
+    case 'eliminated':
+      return status.next ? 50 : 80
+    case 'missed':
+      return 90
+  }
+}
+
 export interface MyLeagueStatus {
+  /** Null when the bracket couldn't be read. */
+  standing: Standing | null
   status: SeasonStatus
   /** Still in the hunt for the title. Null when the bracket couldn't be read. */
   alive: boolean | null
@@ -346,7 +377,19 @@ export async function myLeagueStatus(
     const text = choppedStatus(league, teams, mine.roster_id, over)
     const place = choppedPlaces(teams).get(mine.roster_id)!
     const alive = !over && !mine.settings?.eliminated
-    return { status: { kind: 'regular' }, alive, record: null, rank: place, teams: teams.length, text }
+    const me = teams.find((t) => t.rosterId === mine.roster_id)!
+    const left = teams.filter((t) => !t.eliminated)
+    const lasted = teams.filter((t) => t.eliminated && t.eliminated < (me.eliminated || Infinity)).length
+    const weeks = me.eliminated || Number(league.settings.last_scored_leg) || week
+    const standing = {
+      // Two left is the final, four a semifinal.
+      stage: over ? 60 + Math.min(19, place) : !alive ? 80 : left.length <= 2 ? 2 : left.length <= 4 ? 4 : 20,
+      record: lasted / Math.max(1, teams.length - 1),
+      // Everyone still in shares first place, so points tell them apart.
+      seed: alive ? 1 + left.filter((t) => t.record.pf > me.record.pf).length : place,
+      points: me.record.pf / weeks,
+    }
+    return { status: { kind: 'regular' }, alive, record: null, rank: place, teams: teams.length, text, standing }
   }
   const at = over ? LAST_NFL_WEEK + 1 : week
   const round = roundOfWeek(league.settings, at)
@@ -361,9 +404,21 @@ export async function myLeagueStatus(
   const winPts = (r: Roster) => (r.settings?.wins ?? 0) + (r.settings?.ties ?? 0) / 2
   const pf = (r: Roster) => (r.settings?.fpts ?? 0) + (r.settings?.fpts_decimal ?? 0) / 100
   const rank = 1 + rosters.filter((r) => winPts(r) > winPts(mine) || (winPts(r) === winPts(mine) && pf(r) > pf(mine))).length
+  const alive = over ? false : brackets ? stillAlive(mine.roster_id, status, brackets) : round > 0 ? null : true
+  const { wins = 0, losses = 0, ties = 0 } = mine.settings ?? {}
+  const games = wins + losses + ties
+  const seeds = brackets && playoffSeeds(brackets.winners, standingOrder(buildTeams(rosters, users)))
+  const standing = round > 0 && !brackets ? null : {
+    stage: stage(status, alive, brackets, league.settings),
+    record: games ? (wins + ties / 2) / games : 0,
+    seed: seeds?.get(mine.roster_id) ?? rank,
+    // A league that also plays the median counts two games a week.
+    points: games ? pf(mine) / (Number(league.settings.league_average_match) === 1 ? games / 2 : games) : 0,
+  }
   return {
     status,
-    alive: over ? false : brackets ? stillAlive(mine.roster_id, status, brackets) : round > 0 ? null : true,
+    standing,
+    alive,
     record: { wins: mine.settings?.wins ?? 0, losses: mine.settings?.losses ?? 0, ties: mine.settings?.ties ?? 0 },
     rank,
     teams: rosters.length,

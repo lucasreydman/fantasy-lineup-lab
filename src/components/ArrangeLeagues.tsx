@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { arranged, moved, reordered, togglePin, UNARRANGED, type Arrangement } from '../lib/arrange'
+import { arranged, moved, reordered, togglePin, UNARRANGED, type Arrangement, type Standings } from '../lib/arrange'
 import { leagueAvatar } from '../lib/sleeper'
 import type { League } from '../lib/types'
 import { page } from '../lib/scroller'
@@ -9,16 +9,24 @@ import { TeamAvatar } from './ui'
 const EDGE = 80
 
 /** Your leagues as a list to pin and drag. Every change is kept at once. */
-export function ArrangeLeagues({ leagues, arrangement, onArrange, onDone }: { leagues: League[]; arrangement: Arrangement; onArrange: (a: Arrangement) => void; onDone: () => void }) {
-  const all = arranged(leagues, arrangement)
+export function ArrangeLeagues({ leagues, arrangement, standings, onArrange, onDone }: { leagues: League[]; arrangement: Arrangement; standings: Standings; onArrange: (a: Arrangement) => void; onDone: () => void }) {
+  const { smart } = arrangement
+  const all = arranged(leagues, arrangement, standings)
   const pinned = all.filter((l) => arrangement.pins.includes(l.league_id))
   const rest = all.filter((l) => !arrangement.pins.includes(l.league_id))
   const group = (name: 'pins' | 'order', list: League[]) => (
-    <Group list={list} pinned={name === 'pins'} onOrder={(ids) => onArrange(reordered(arrangement, name, ids))} onPin={(id) => onArrange(togglePin(arrangement, id))} />
+    <Group list={list} fixed={!!smart && name === 'order'} pinned={name === 'pins'} onOrder={(ids) => onArrange(reordered(arrangement, name, ids))} onPin={(id) => onArrange(togglePin(arrangement, id))} />
   )
   return (
     <div>
-      <p className="text-[13.5px] leading-relaxed text-muted">Tap the pin to keep a league at the top. Drag the lines to move one.</p>
+      <p className="text-[13.5px] leading-relaxed text-muted">
+        {smart ? 'Tap the pin to keep a league at the top. Smart order sorts the rest.' : 'Tap the pin to keep a league at the top. Drag the lines to move one.'}
+      </p>
+      {smart && (
+        <button type="button" onClick={() => onArrange({ ...arrangement, smart: undefined })} className="mt-1 min-h-11 text-[13px] font-semibold text-brand hover:underline">
+          Turn off smart order to move them yourself
+        </button>
+      )}
       {pinned.length > 0 && (
         <>
           <h3 className="mt-4 mb-2 text-[18px]">Pinned</h3>
@@ -35,9 +43,9 @@ export function ArrangeLeagues({ leagues, arrangement, onArrange, onDone }: { le
         <button type="button" onClick={onDone} className="min-h-12 w-full rounded-xl bg-brand px-4 py-3 text-[15px] font-semibold text-bg transition hover:brightness-110">
           Done
         </button>
-        {(arrangement.pins.length > 0 || arrangement.order.length > 0) && (
-          <button type="button" onClick={() => onArrange(UNARRANGED)} className="min-h-11 w-full rounded-xl px-4 py-2.5 text-[13.5px] font-semibold text-muted transition hover:text-ink">
-            Undo all pins and moves
+        {(arrangement.pins.length > 0 || (!smart && arrangement.order.length > 0)) && (
+          <button type="button" onClick={() => onArrange(smart ? { ...arrangement, pins: [] } : UNARRANGED)} className="min-h-11 w-full rounded-xl px-4 py-2.5 text-[13.5px] font-semibold text-muted transition hover:text-ink">
+            {smart ? 'Undo all pins' : 'Undo all pins and moves'}
           </button>
         )}
       </div>
@@ -53,7 +61,7 @@ interface Drag {
   step: number
 }
 
-function Group({ list, pinned, onOrder, onPin }: { list: League[]; pinned: boolean; onOrder: (ids: string[]) => void; onPin: (id: string) => void }) {
+function Group({ list, pinned, fixed, onOrder, onPin }: { list: League[]; pinned: boolean; /** Sorted by the app: nothing to drag. */ fixed: boolean; onOrder: (ids: string[]) => void; onPin: (id: string) => void }) {
   const box = useRef<HTMLUListElement>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
   const stop = useRef<(() => void) | null>(null)
@@ -142,7 +150,7 @@ function Group({ list, pinned, onOrder, onPin }: { list: League[]; pinned: boole
             </button>
             <TeamAvatar url={leagueAvatar(l.avatar)} name={l.name} size={34} />
             <span className="min-w-0 flex-1 break-words pl-2 text-[14.5px] leading-snug font-semibold">{l.name}</span>
-            {list.length > 1 && (
+            {list.length > 1 && !fixed && (
               <button
                 type="button"
                 aria-label={`Move ${l.name}: drag, or use the up and down arrow keys`}
@@ -168,9 +176,9 @@ export const Pin = ({ on = true, size = 14 }: { on?: boolean; size?: number }) =
   </svg>
 )
 
-export const ArrangeButton = ({ onClick }: { onClick: () => void }) => (
+export const ArrangeButton = ({ smart, onClick }: { smart: boolean; onClick: () => void }) => (
   <button type="button" onClick={onClick} className="flex min-h-10 items-center gap-1.5 rounded-full bg-panel-3 px-4 py-2 text-[13px] font-semibold transition hover:bg-line">
     <Pin on={false} size={15} />
-    Pin or reorder
+    {smart ? 'Pin leagues' : 'Pin or reorder'}
   </button>
 )
