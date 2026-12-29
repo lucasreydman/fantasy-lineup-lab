@@ -21,7 +21,8 @@ export type SeasonStatus =
   | { kind: 'bye'; label: string; nextWeek: number | null; opponent: number | null; feeder: number | null }
   /** Knocked out of the playoffs, no game this week. */
   /** `next`: a later game that's already his, e.g. for 5th place after a week off, and `nextWeek` when it starts. */
-  | { kind: 'eliminated'; label: string; next?: string; nextWeek?: number }
+  /** `open`: the game that put him out isn't official yet. */
+  | { kind: 'eliminated'; label: string; next?: string; nextWeek?: number; open?: boolean }
   /** Not in the playoff field (and no consolation game this week). */
   | { kind: 'missed'; next?: string; nextWeek?: number }
   /** The bracket is done. `place` when the winners bracket settled it. */
@@ -167,10 +168,17 @@ export function seasonStatus(rosterId: number, brackets: Brackets, settings: Rec
   const next = at ? { next: `${w2 ? matchName(w2, winners) : 'Consolation game'} in Week ${at}`, nextWeek: at } : {}
   if (inWinners) {
     const lost = title.find((m) => m.l === rosterId)
-    return { kind: 'eliminated', label: lost ? `Out in the ${roundName(lost.r, total).toLowerCase()}` : 'Out of the playoffs', ...next }
+    return { kind: 'eliminated', label: lost ? `Out in the ${roundName(lost.r, total).toLowerCase()}` : 'Out of the playoffs', ...next, ...(lost?.unofficial && { open: true }) }
   }
   return { kind: 'missed', ...next }
 }
+
+/** The last week whose playoff results are read off the scores because Sleeper hasn't posted them; null when it has. */
+export const unofficialWeek = (b: Partial<Brackets> | null | undefined): number | null =>
+  Math.max(0, ...[...(b?.winners ?? []), ...(b?.losers ?? [])].map((m) => m.unofficial ?? 0)) || null
+
+/** What the asterisk stands for. */
+export const unofficialNote = (week: number) => `* Based on Week ${week}'s final scores. Sleeper hasn't made the results official yet.`
 
 export type StatusTone = 'up' | 'brand' | 'warn' | 'down' | 'muted'
 
@@ -179,7 +187,15 @@ export function describeStatus(
   s: SeasonStatus,
   nameOf: (rosterId: number) => string,
   brackets?: Brackets,
-): { pill: string; tone: StatusTone; detail: string } {
+): { pill: string; tone: StatusTone; detail: string; unofficial?: number } {
+  const text = describe(s, nameOf, brackets)
+  // Until Sleeper posts the results it rests on. A team that missed the playoffs, or went out earlier, is out either way.
+  const rests = s.kind === 'game' ? s.bracket === 'winners' : s.kind === 'eliminated' ? !!s.open : s.kind === 'bye' || s.kind === 'finished'
+  const week = rests && unofficialWeek(brackets)
+  return week ? { ...text, pill: `${text.pill}*`, unofficial: week } : text
+}
+
+function describe(s: SeasonStatus, nameOf: (rosterId: number) => string, brackets?: Brackets): { pill: string; tone: StatusTone; detail: string } {
   switch (s.kind) {
     case 'regular':
       return { pill: 'Regular season', tone: 'muted', detail: '' }
@@ -301,7 +317,7 @@ export interface MyLeagueStatus {
   /** Place in the standings by record, then points for. */
   rank: number
   teams: number
-  text: { pill: string; tone: StatusTone; detail: string }
+  text: { pill: string; tone: StatusTone; detail: string; unofficial?: number }
 }
 
 /**
@@ -318,7 +334,8 @@ export async function myLeagueStatus(
   api: {
     getRosters: (id: string) => Promise<Roster[]>
     getLeagueUsers: (id: string) => Promise<LeagueUser[]>
-    getBrackets: (id: string) => Promise<Brackets>
+    /** The brackets going into a week, played rounds settled (`loadBrackets`). */
+    getBrackets: (id: string, week: number) => Promise<Brackets>
   },
 ): Promise<MyLeagueStatus | null> {
   const [rosters, users] = await Promise.all([api.getRosters(league.league_id), api.getLeagueUsers(league.league_id)])
@@ -333,7 +350,7 @@ export async function myLeagueStatus(
   }
   const at = over ? LAST_NFL_WEEK + 1 : week
   const round = roundOfWeek(league.settings, at)
-  const brackets = round > 0 ? await api.getBrackets(league.league_id).catch(() => null) : null
+  const brackets = round > 0 ? await api.getBrackets(league.league_id, at).catch(() => null) : null
   const status: SeasonStatus = brackets ? seasonStatus(mine.roster_id, brackets, league.settings, at) : { kind: 'regular' }
   const userOf = new Map(users.map((u) => [u.user_id, u]))
   const nameOf = (rosterId: number) => {

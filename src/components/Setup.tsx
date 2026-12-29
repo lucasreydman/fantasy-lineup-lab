@@ -9,7 +9,8 @@ import { LogoMark } from './LogoMark'
 import { Who } from './bits'
 import { chopLabel, chopTone } from '../lib/chopped'
 import { inPlayoffs, myLeagueStatus, TONE_CLASS, type MyLeagueStatus } from '../lib/bracket'
-import { getBrackets, getLeague, getLeagueUsers, getRosters, leagueAvatar, NoProjections, leagueLabel } from '../lib/sleeper'
+import { loadBrackets } from '../lib/settle'
+import { getLeague, getLeagueUsers, getRosters, leagueAvatar, NoProjections, leagueLabel } from '../lib/sleeper'
 import { leagueChecker, type LeagueCheck, type LeagueChecker, type LeagueChop, type LeagueLine, type LeagueScore } from '../lib/leagueCheck'
 import { winLabel } from '../lib/liveMatchup'
 import { plainError, readEntry } from '../lib/links'
@@ -104,7 +105,7 @@ export function Setup({ state, account, leagues, arrangement, onArrange, error, 
         try {
           const rosters = getRosters(id)
           const users = getLeagueUsers(id)
-          const s = await myLeagueStatus(l, userId, week, seasonOver(l, state), { getRosters: () => rosters, getLeagueUsers: () => users, getBrackets })
+          const s = await myLeagueStatus(l, userId, week, seasonOver(l, state), { getRosters: () => rosters, getLeagueUsers: () => users, getBrackets: (_, at) => loadBrackets(l, at) })
           if (!live) return
           setStatuses((prev) => ({ ...prev, [id]: s }))
           if (s && s.alive !== false && playing(l, state)) {
@@ -393,6 +394,7 @@ function StatusLine({ s }: { s: MyLeagueStatus | 'failed' | null | undefined }) 
       <Dots className="tabular text-muted">
         {record}
         {regular ? `${ordinal(s.rank)} of ${s.teams}` : s.text.detail}
+        {!regular && s.text.unofficial && '* not official on Sleeper yet'}
       </Dots>
     </div>
   )

@@ -3,7 +3,7 @@ import { teamChoice } from './teamChoice'
 import { FieldBar } from './FieldBar'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { lineupAt, SLOT_LABEL, starterSlots } from '../lib/lineup'
-import { describeStatus, playoffSeeds, seasonStatus, standingOrder, TONE_CLASS } from '../lib/bracket'
+import { describeStatus, playoffSeeds, seasonStatus, standingOrder, TONE_CLASS, unofficialNote } from '../lib/bracket'
 import { playerFlags, unsaid } from '../lib/flags'
 import { gameLabel, type LiveWeek } from '../lib/live'
 import { chopFor, chopLabel, chopTone } from '../lib/chopped'
@@ -659,6 +659,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
             ) : (
               <div className="break-words text-[12px] text-muted">@{team.ownerName}</div>
             )}
+            {statusText?.unofficial && <p className="mt-1 text-[11px] leading-snug text-muted">{unofficialNote(statusText.unofficial)}</p>}
           </div>
           <Arrow className="ml-1 text-muted" />
           <Picker

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { injuryStart, outlook } from '../lib/availability'
 import { buildBlendCtx } from '../lib/blend'
-import { playoffSeeds, roundOfWeek, standingOrder, type Brackets } from '../lib/bracket'
+import { playoffSeeds, roundOfWeek, standingOrder, unofficialNote, unofficialWeek, type Brackets } from '../lib/bracket'
 import { lineupAt, starterSlots } from '../lib/lineup'
 import type { LiveWeek } from '../lib/live'
 import { loadBlendFeeds } from '../lib/market'
@@ -13,7 +13,8 @@ import type { PowerJob, PowerNews } from '../lib/power.worker'
 import { makeScorer, weekLock, withLive, type ProjectionMode } from '../lib/scoring'
 import { isChopped, playoffWeeks, roundRobin } from '../lib/season'
 import { availabilityOn, getAbsences, missedOf } from '../lib/useProjections'
-import { getBrackets, getMatchupRows, getPairings, getWeekProjections, startsDefenders } from '../lib/sleeper'
+import { loadBrackets } from '../lib/settle'
+import { getMatchupRows, getPairings, getWeekProjections, startsDefenders } from '../lib/sleeper'
 import type { BracketMatch, League, Player, Team } from '../lib/types'
 import { useLongTerm } from '../lib/useLongTerm'
 import { LongTermTeams } from './LongTerm'
@@ -85,6 +86,8 @@ interface Loaded {
   result: PowerResult
   /** Sportsbook lines, ESPN and matchup data made it into this week's numbers. */
   lab: boolean
+  /** The week whose results Sleeper has yet to post, if any. */
+  unofficial: number | null
 }
 
 const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
@@ -159,7 +162,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
       ])
     // Once the playoffs start, the real bracket (optional).
     const started = round > 0 || league.status === 'complete'
-    ;(started ? getBrackets(league.league_id).catch(() => null) : Promise.resolve(null))
+    ;(started ? loadBrackets(league, firstWeek > playoffs.end ? firstWeek : currentWeek).catch(() => null) : Promise.resolve(null))
       .then((brackets) => {
         const winners = brackets?.winners ?? []
         // Decided, or played and waiting on Sleeper to post it: there's no season left to play.
@@ -269,7 +272,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
         if (!live) return
         ranOn.current = key
         shown.current = true
-        setData({ result, lab: !!ctx })
+        setData({ result, lab: !!ctx, unofficial: unofficialWeek(brackets) })
       })
       // A re-run that fails leaves the rankings on screen alone.
       .catch((e: Error) => live && !shown.current && setError(e.message || 'Could not load projections'))
@@ -351,6 +354,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
               : '. Injuries are played out too, so points run a little lower than on My team.'}
             {result.ahead.length < result.weeks.length && !chopped && ` Week\u00a0${currentWeek}'s points count toward the odds, not the rankings.`}
             {inPlayoffs && ' Win chances here are simulated, so they can differ from Matchup’s.'}
+            {data.unofficial && ` ${unofficialNote(data.unofficial)}`}
           </p>
         </div>
         {mine && tab !== 'future' && (
