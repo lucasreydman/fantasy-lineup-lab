@@ -229,7 +229,7 @@ export function PlayerRow({
           {live && gameLabel(live.game) && (
             <span className={live.state === 'live' ? 'font-semibold text-up' : 'text-faint'}>{gameLabel(live.game)}</span>
           )}
-          {live && !playing && <PracticeNote player={player} />}
+          {live && !playing && <PracticeNote player={player} plays={live.plays} />}
           {note && <span className="text-faint max-sm:hidden">{noteText}</span>}
         </Dots>
         {/* Phones: its own line, so it doesn't crowd the name it's about. */}

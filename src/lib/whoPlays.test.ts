@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mergeFeeds } from '../../api/_lib/injuries'
-import { gameStatus, mergeReports, parseEspnInjuries, parseNflReport, playChance, readNote, sleeperPractice, type InjuryReport } from '../../shared/whoPlays'
+import { gameStatus, mergeReports, parseEspnInjuries, parseNflReport, outIsOld, playChance, readNote, readRuling, sleeperPractice, type InjuryReport } from '../../shared/whoPlays'
 import type { MarketSnapshot } from '../../shared/market'
 import { playerFlags } from './flags'
 import { withReports } from './reports'
@@ -139,6 +139,40 @@ describe('the odds', () => {
   })
 })
 
+describe("an Out tag left over from the last game", () => {
+  const kickoff = NOW + 5 * 24 * HOUR
+  const old = (r: Partial<InjuryReport>, k = kickoff) => outIsOld('Out', report({ at: NOW - 12 * HOUR, ...r }), k, NOW)
+  it('reads who is really out of the next one', () => {
+    expect([
+      "Head coach Kellen Moore said Monday that Shough (shoulder) won't play in Sunday's game in Atlanta.",
+      'Patriots head coach Mike Vrabel said Monday that Maye (fibula) will not practice this week.',
+      'Willis will undergo core muscle surgery and miss the final two games of the regular season.',
+      'Monangai is expected to miss 2-to-4 weeks due to the left knee injury.',
+      'out', 'inactive',
+      "Coach Kevin Stefanski said Monday that London (concussion) is considered day-to-day as this coming Sunday's game approaches.",
+      'Macdonald said Monday that he is "optimistic" Charbonnet (concussion) can play Sunday against the Panthers.',
+      "Head coach Kyle Shanahan said Monday that he won't rule out Evans (Achilles) for the 49ers' Week 17 game.",
+      'Tate could miss multiple weeks.',
+    ].map(readRuling)).toEqual(['game', 'game', 'weeks', 'weeks', ...Array(6).fill(undefined)])
+  })
+  it('waits for word on this week, unless there already is some', () => {
+    expect(old({})).toBe('waiting')
+    expect(old({ ruled: 'game' })).toBeNull()
+    // Said before his last game, that was the one it was about.
+    expect(old({ ruled: 'game', at: NOW - 3 * 24 * HOUR })).toBe('waiting')
+    expect(old({ ruled: 'weeks', at: NOW - 3 * 24 * HOUR })).toBeNull()
+    expect(outIsOld('IR', undefined, kickoff, NOW)).toBeNull()
+    expect(outIsOld('Out', undefined, null, NOW)).toBeNull()
+  })
+  it("goes by this week's practice once it's in, and by the tag once game statuses are due", () => {
+    // Still last week's practice this far out.
+    expect(old({ practice: 'limited' })).toBe('waiting')
+    expect(old({ practice: 'limited' }, NOW + 90 * HOUR)).toBe('practiced')
+    expect(old({ practice: 'none' }, NOW + 90 * HOUR)).toBe('waiting')
+    expect(old({}, NOW + 48 * HOUR)).toBeNull()
+  })
+})
+
 describe('withReports', () => {
   const p: Player = {
     id: '1', first: 'Zach', last: 'Charbonnet', pos: 'RB', positions: ['RB'], team: 'SEA', injury: 'Questionable', status: 'Active', practice: null,
@@ -157,6 +191,25 @@ describe('withReports', () => {
     expect(withReports(out, rows, market, NOW)).toBe(out)
     // Off the report and untagged: nothing left to say.
     expect(withReports(new Map([['1', { ...out.get('1')!, injury: null }]]), [], market, NOW).get('1')!.week).toBeUndefined()
+  })
+  it("leaves out last week's practice and clearance until this week's are due", () => {
+    const at = (hours: number) => withReports(new Map([['1', { ...p, practice: 'Limited' }]]), [{ ...rows[0], practice: 'full', cleared: true }], { ...market, games: [{ ...market.games[0], kickoff: NOW + hours * HOUR }] }, NOW).get('1')!.week
+    expect(at(120)).toMatchObject({ practice: null, cleared: false, plays: 0.73 })
+    expect(at(90)).toMatchObject({ practice: 'full', cleared: false, plays: 0.93 })
+    expect(at(40)).toMatchObject({ practice: 'full', cleared: true, plays: 0.98 })
+  })
+  it('marks an Out tag from his last game, and shows it as one', () => {
+    const early = { ...market, games: [{ ...market.games[0], kickoff: NOW + 5 * 24 * HOUR }] }
+    const tagged = new Map([['1', { ...p, injury: 'Out' }], ['2', { ...p, id: '2', injury: 'Out', status: 'Injured Reserve', espnId: 8, last: 'Other' }]])
+    const out = withReports(tagged, [{ ...rows[0], status: 'Out', at: NOW }], early, NOW)
+    expect(out.get('1')!.week).toMatchObject({ status: 'Out', carried: true })
+    expect(out.get('2')!.week?.carried).toBeUndefined()
+    expect(playerFlags(out.get('1'), { currentWeek: 16, rosWeeks: [16], points: () => 5, proj: undefined })[0]).toMatchObject({
+      level: 'warn', label: 'Out last game', detail: 'Concussion · not ruled out this week',
+    })
+    const soon = withReports(tagged, [{ ...rows[0], status: 'Out', at: NOW }], market, NOW).get('1')!
+    expect(soon.week).toMatchObject({ status: 'Out', plays: 0 })
+    expect(soon.week?.carried).toBeUndefined()
   })
   it("shows the reports' worse status without touching Sleeper's tag", () => {
     const out = withReports(players, [{ ...rows[0], status: 'Out' }], market, NOW).get('1')!

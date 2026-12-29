@@ -1,6 +1,6 @@
 import type { InjurySnapshot } from '../../shared/injuries'
 import type { MarketSnapshot } from '../../shared/market'
-import { gameStatus, mergeReports, playChance, sleeperPractice, type InjuryReport } from '../../shared/whoPlays'
+import { gameStatus, mergeReports, outIsOld, playChance, practiceDue, sleeperPractice, thisWeeks, type InjuryReport } from '../../shared/whoPlays'
 import { buildBlendCtx, matchRows } from './blend'
 import { getJson, loadMarket } from './market'
 import { withLiveInjuries } from './sleeper'
@@ -26,13 +26,19 @@ export function withReports(
 
   let out: Map<string, Player> | null = null
   for (const p of players.values()) {
-    const r = byId.get(p.id)
+    const kickoff = p.team ? ctx?.gamesByTeam.get(p.team)?.kickoff : undefined
+    const listed = byId.get(p.id)
+    const r = listed && thisWeeks(listed, kickoff, now)
     const espn = ctx?.espnById.get(p.id)?.status
     let week: ThisWeek | undefined
     if (p.team && p.pos !== 'DEF' && (r || p.injury || (espn && espn !== 'ACTIVE'))) {
-      const { status, fromReport } = gameStatus(p.injury, r ? r.status : undefined, espn, !!ctx?.propsById.has(p.id))
-      const practice = r?.practice ?? sleeperPractice(p.practice)
-      const kickoff = ctx?.gamesByTeam.get(p.team)?.kickoff
+      const said = gameStatus(p.injury, r ? r.status : undefined, espn, !!ctx?.propsById.has(p.id))
+      const practice = r?.practice ?? (practiceDue(kickoff, now) ? sleeperPractice(p.practice) : null)
+      const onIr = p.status === 'Injured Reserve' || p.status === 'PUP' || p.injury === 'IR' || p.injury === 'PUP'
+      const old = onIr || !['QB', 'RB', 'WR', 'TE'].includes(p.pos) ? null : outIsOld(said.status, r, kickoff, now)
+      // Practicing this week with last week's tag still on: questionable is what he is.
+      const status = old === 'practiced' ? 'Questionable' : said.status
+      const fromReport = old ? false : said.fromReport
       const plays = playChance(
         status, p.pos,
         {
@@ -41,7 +47,7 @@ export function withReports(
         },
         kickoff ? kickoff - now : null,
       )
-      if (status || practice || r?.cleared) week = { status, fromReport, practice, cleared: !!r?.cleared, plays }
+      if (status || practice || r?.cleared) week = { status, fromReport, practice, cleared: !!r?.cleared, plays, ...(old === 'waiting' && { carried: true }) }
     }
     if (JSON.stringify(week) === JSON.stringify(p.week)) continue
     out ??= new Map(players)

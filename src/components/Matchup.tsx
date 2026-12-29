@@ -503,7 +503,7 @@ function PlayerCell({
             <PosText pos={pos} /> {onOpen && p?.team}
           </span>
           {onOpen && status && <span className={statusTone}>{status}</span>}
-          {onOpen && !line.bye && (!g || g.state === 'pre') && <PracticeNote player={p} />}
+          {onOpen && !line.bye && (!g || g.state === 'pre') && <PracticeNote player={p} plays={line.plays} />}
         </Dots>
       </span>
       {/* Phones: his picture and points over the name, which gets the whole half. */}

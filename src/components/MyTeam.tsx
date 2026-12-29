@@ -327,7 +327,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
             {opp && <span className="text-faint">{opp === 'BYE' ? 'bye' : opp}</span>}
             {when && <span className={lv?.state === 'live' ? 'font-semibold text-up' : 'text-faint'}>{when}</span>}
             {odds !== null && <span className="font-semibold text-warn">{pctOf(odds)} to play</span>}
-            {w === currentWeek && actual === undefined && (!lv || lv.state === 'pre') && <PracticeNote player={p} />}
+            {w === currentWeek && actual === undefined && (!lv || lv.state === 'pre') && <PracticeNote player={p} plays={lv?.plays} />}
             {flags.map((f) => (
               <span key={f.label} className={`font-semibold ${f.level === 'danger' ? 'text-down' : 'text-warn'}`}>{f.label}</span>
             ))}

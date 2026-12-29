@@ -88,6 +88,8 @@ export const liveReliability = (currentWeek: number, left: NonNullable<RankInput
 /** Chance a player plays: this week his odds in the projection, later weeks how likely he is to be back. */
 export const chanceToPlay = (scorer: Pick<Scorer, 'proj' | 'ifPlays' | 'availability'>, currentWeek: number) => (id: string, week: number) => {
   if (week > currentWeek) return scorer.availability?.(id, week).plays ?? 1
+  const back = scorer.availability?.(id, week).plays ?? 1
+  if (back < 1) return back
   const full = scorer.ifPlays(id, week)
   return full > 0 ? scorer.proj(id, week) / full : 1
 }

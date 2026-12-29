@@ -198,8 +198,9 @@ export async function getAbsences(season: string, week: number): Promise<Absence
 export function missedOf(absences: Absences | null, players: Map<string, Player>, week: number) {
   return (id: string) => {
     if (!absences) return undefined
-    const team = players.get(id)?.team
-    return missedGames(absences.last.get(id) ?? null, team ? absences.teamWeeks.get(team) : undefined, week)
+    const p = players.get(id)
+    // A tag left over from his last game: this week's hasn't been missed yet.
+    return missedGames(absences.last.get(id) ?? null, p?.team ? absences.teamWeeks.get(p.team) : undefined, p?.week?.carried ? week - 1 : week)
   }
 }
 

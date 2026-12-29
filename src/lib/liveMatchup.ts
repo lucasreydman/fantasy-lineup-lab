@@ -104,6 +104,8 @@ export interface LiveLine {
   remaining: number
   game: GameClock | null
   bye: boolean
+  /** See `PlayerLive.plays`. */
+  plays?: number
 }
 
 /**
@@ -302,8 +304,8 @@ export function sideFor(team: Team, ctx: WeekCtx): { side: Side; best: LiveTotal
   })
   const bestIds = best.slots.map((s) => s.playerId)
   const set = bestBall ? bestIds : (asSet.starters ?? [])
-  const lineOf = (id: string) =>
-    liveLine(
+  const lineOf = (id: string): LiveLine => ({
+    ...liveLine(
       id,
       row?.players_points?.[id] ?? 0,
       // The whole game's projection; on the field, he's playing, whatever his tag said.
@@ -314,7 +316,9 @@ export function sideFor(team: Team, ctx: WeekCtx): { side: Side; best: LiveTotal
       ctx.factorOf(id),
       posOf(id),
       scorer.live(id)?.before,
-    )
+    ),
+    plays: scorer.live(id)?.plays,
+  })
   const starters = slots.map((slot, i) => {
     const id = set[i]
     return { slot, line: id && id !== '0' ? lineOf(id) : null }

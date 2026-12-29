@@ -232,8 +232,9 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
             played: kickedOff(id) && (liveStats?.get(id)?.gp ?? 0) > 0,
           })
           if (!start) continue
-          const ahead = outlook(start, posOf(id), weeks[weeks.length - 1] - currentWeek)
-          injured[id] = { first: start.first, missed: start.missed, ir: start.ir, ahead }
+          const carried = !!players.get(id)?.week?.carried
+          const ahead = outlook(start, posOf(id), weeks[weeks.length - 1] - currentWeek + (carried ? 1 : 0))
+          injured[id] = { first: start.first, missed: start.missed, ir: start.ir, ahead, carried }
         }
         const input: PowerInput = {
           teams,

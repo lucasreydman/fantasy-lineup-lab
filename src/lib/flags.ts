@@ -23,8 +23,10 @@ const INJURY: Record<string, { level: FlagLevel; label: string }> = {
   COV: { level: 'danger', label: 'COVID list' },
 }
 
-/** His designation for this week's game, from whichever source says worst. */
-export const tagOf = (p: Player | undefined): string | null => (p?.week ? p.week.status : p?.injury) ?? null
+/** His designation for this week's game, from whichever source says worst. An Out left over from his last game leaves this one in question. */
+export const tagOf = (p: Player | undefined): string | null => (p?.week ? (p.week.carried ? 'Questionable' : p.week.status) : p?.injury) ?? null
+
+const OLD_TAG = { level: 'warn' as const, label: 'Out last game' }
 
 const RANK: Record<FlagLevel, number> = { danger: 0, warn: 1, info: 2 }
 const NEWS_WINDOW_MS = 3 * 24 * 3600 * 1000
@@ -51,17 +53,18 @@ export function playerFlags(
   if (!p.team && p.pos !== 'DEF') flags.push({ level: 'danger', label: 'Not on an NFL team', detail: 'Released or unsigned' })
 
   const tag = tagOf(p)
-  const inj = tag ? INJURY[tag] ?? { level: 'warn' as const, label: tag } : null
+  const old = p.week?.carried ? OLD_TAG : null
+  const inj = old ?? (tag ? INJURY[tag] ?? { level: 'warn' as const, label: tag } : null)
   if (inj) {
     const lag = p.week?.fromReport ? (p.injury ? `Sleeper still says ${p.injury}` : 'not tagged on Sleeper yet') : null
-    const detail = [p.bodyPart, p.injuryNotes, since(p.injuryStart), lag].filter(Boolean).join(' · ')
+    const detail = [p.bodyPart, p.injuryNotes, since(p.injuryStart), old ? 'not ruled out this week' : lag].filter(Boolean).join(' · ')
     flags.push({ ...inj, detail: detail || undefined })
   } else if (p.status && p.status !== 'Active' && p.team && p.pos !== 'DEF') {
     // Roster status without an injury tag: practice squad, inactive, etc.
     flags.push({ level: 'warn', label: p.status })
   }
 
-  const prac = p.week?.practice ?? sleeperPractice(p.practice)
+  const prac = old ? null : (p.week ? p.week.practice : sleeperPractice(p.practice))
   // The odds go with the practice that moved them.
   const odds = p.week?.status === 'Questionable' ? `${Math.round(p.week.plays * 100)}% to play` : null
   const detail = [odds, p.practiceNote].filter(Boolean).join(' · ') || undefined
@@ -91,7 +94,7 @@ export function playerFlags(
 /** The serious ones a lineup row doesn't already show with his injury tag, practice note or opponent. */
 export function unsaid(flags: Flag[], p: Player | undefined): Flag[] {
   const tag = tagOf(p)
-  const said = tag ? [INJURY[tag]?.label ?? tag, 'Did not practice'] : []
+  const said = tag ? [OLD_TAG.label, INJURY[tag]?.label ?? tag, 'Did not practice'] : []
   return flags.filter((f) => f.level !== 'info' && !said.includes(f.label) && !f.label.startsWith('On bye'))
 }
 

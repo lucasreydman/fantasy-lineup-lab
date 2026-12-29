@@ -147,7 +147,7 @@ export interface PowerInput {
    * played it), whether he's on IR, and his outlook for each week after this one. Anyone left
    * out is healthy.
    */
-  injured?: Record<string, { first: number; missed: number; ir: boolean; ahead: Availability[] }>
+  injured?: Record<string, { first: number; missed: number; ir: boolean; ahead: Availability[]; carried?: boolean }>
   /** Sleeper has scored this week already, so `weeks` starts with the next one. */
   scored?: boolean
   sims?: number
@@ -326,7 +326,7 @@ interface SimPlayer {
   /** Best ball, the week in progress: his score as it stands, not to be drawn again. */
   fixed?: number
   /** Hurt now (see PowerInput.injured), or null. */
-  hurt: { first: number; missed: number; ir: boolean } | null
+  hurt: { first: number; missed: number; ir: boolean; carried?: boolean } | null
 }
 
 const MIN_SIMS = 1000
@@ -357,9 +357,11 @@ export function powerRankings(input: PowerInput): PowerResult {
     const own: SimPlayer[] = [...new Set([...t.active, ...t.reserve])].map((id) => {
       const pos = input.posOf(id)
       const hurt = input.injured?.[id] ?? null
+      // Out of his last game and not known about this one: his odds start this week, not next.
+      const since = from - (hurt?.carried ? 1 : 0)
       // Back from an injury, he scores less for a game or few (what share, by week, is worked out with the odds).
-      const full = weeks.map((w, wi) => calibrated(input.points(id, w), pos) * (hurt?.ahead[wi - from]?.kept ?? 1))
-      const plays = (wi: number) => (wi < from ? (hurt?.missed ? 0 : 1) : (hurt?.ahead[wi - from]?.plays ?? 1))
+      const full = weeks.map((w, wi) => calibrated(input.points(id, w), pos) * (hurt?.ahead[wi - since]?.kept ?? 1))
+      const plays = (wi: number) => (wi < since ? (hurt?.missed ? 0 : 1) : (hurt?.ahead[wi - since]?.plays ?? 1))
       return {
         pos, positions: input.positionsOf(id), mean: full.map((x, wi) => (wi === liveAt && kickedOff.has(id) ? 0 : x)),
         shown: full.map((x, wi) => x * plays(wi)), streamer: false,
@@ -450,14 +452,15 @@ export function powerRankings(input: PowerInput): PowerResult {
         for (let i = 0; i < roster.length; i++) {
           const p = roster[i]
           if (p.streamer) continue
-          if (wi < from) {
+          const since = from - (p.hurt?.carried ? 1 : 0)
+          if (wi < since) {
             // This week is known: out means out (Doubtful players sit 98% of the time), a player
             // hurt during it has played it, and a Questionable tag is already in the projection,
             // so drawing for it again would count it twice. The chain starts from there.
             avail[i] = state[i] === 0
             continue
           }
-          const chance = injured[i] && p.hurt ? (wi === from ? p.hurt.first : p.hurt.ir ? IR_WEEKLY : undefined) : undefined
+          const chance = injured[i] && p.hurt ? (wi === since ? p.hurt.first : p.hurt.ir ? IR_WEEKLY : undefined) : undefined
           const next = stepAvailability(state[i], p.pos, rng(), MISS[p.pos] ?? 0.07, chance)
           avail[i] = next.plays
           state[i] = next.state

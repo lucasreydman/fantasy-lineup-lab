@@ -172,6 +172,12 @@ describe('injuries in the simulation', () => {
     expect(Math.abs(t.weekly[1] - 19.2 * 0.35 * 0.95)).toBeLessThan(0.3)
   })
 
+  it("starts with this week's game for a player only out of the last one", () => {
+    const h = hurt('Out', 1)
+    const carried = Object.fromEntries(Object.entries(h).map(([id, x]) => [id, { ...x, carried: true }]))
+    expect(Math.abs(run({ injured: carried }).weekly[0] - 19.2 * 0.35 * 0.95)).toBeLessThan(0.3)
+  })
+
   it('starts with the next game once Sleeper has scored the week', () => {
     const scored = { weeks: [16, 17], playoffStart: 16, playoffRounds: [[16], [17]], scored: true }
     // Out this week: the 35% is for Week 16, the first week left.
