@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { arranged, moved, reordered, togglePin, UNARRANGED, type SmartBy, type Standing, type Standings } from './arrange'
-import { stage, type SeasonStatus } from './bracket'
+import { stage, tagDetails, tagOf, type SeasonStatus } from './bracket'
 import type { BracketMatch } from './types'
 
 const league = (league_id: string, season = '2026') => ({ league_id, season })
@@ -67,5 +67,20 @@ describe('smart order', () => {
     ]
     const got = ways.map(([s, alive]) => stage(s, alive, b, settings))
     expect(got).toEqual([...new Set(got)].sort((x, y) => x - y))
+  })
+  it('tags each league with your seed, then what you are playing for', () => {
+    expect(tagOf({ kind: 'regular' }, true, 3, 6)).toMatchObject({ text: '#3 seed', tone: 'brand' })
+    expect(tagOf({ kind: 'regular' }, true, 9, 6)).toMatchObject({ text: '#9 seed', tone: 'muted' })
+    const final: SeasonStatus = { kind: 'game', bracket: 'winners', title: true, label: 'Championship', round: 3, opponent: 2, match: 4 }
+    expect(tagOf(final, true, 3, 6)).toMatchObject({ icon: 'trophy', text: 'Championship', tone: 'up' })
+    expect(tagOf(final, false, 3, 6)).toMatchObject({ icon: 'out' })
+    expect(tagOf({ ...final, title: false, label: '3rd place game' }, false, 3, 6)).toMatchObject({ icon: 'medal', text: '3rd place game' })
+  })
+  it('says the rest beside it', () => {
+    const say = (s: SeasonStatus) => tagDetails(s, '9-5', 3, 12, 154.44, (id) => `T${id}`).join(' · ')
+    expect(say({ kind: 'regular' })).toBe('9-5 · 154.4 pts a week')
+    expect(say({ kind: 'game', bracket: 'winners', title: true, label: 'Championship', round: 3, opponent: 2, match: 4 })).toBe('9-5 · #3 seed · vs T2')
+    expect(say({ kind: 'eliminated', label: 'Out in the semifinal' })).toBe('9-5 · #3 seed · Out in the semifinal')
+    expect(say({ kind: 'missed' })).toBe('9-5 · 3rd of 12')
   })
 })

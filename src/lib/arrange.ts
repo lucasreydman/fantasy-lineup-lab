@@ -20,6 +20,18 @@ export interface Standing {
   seed: number
   /** Points scored a week. */
   points: number
+  /** The league list's word on it; none before the first game. */
+  tag?: Tag
+}
+/** Where you stand, small enough for a list. */
+export interface Tag {
+  icon?: 'trophy' | 'bracket' | 'medal' | 'pause' | 'out'
+  text: string
+  tone: 'up' | 'brand' | 'warn' | 'down' | 'muted'
+  /** The rest of the picture: record, seed, who you play, or how it ended. */
+  details?: string[]
+  /** Rests on results Sleeper hasn't posted. */
+  unofficial?: boolean
 }
 /** By league id. */
 export type Standings = Record<string, Standing>

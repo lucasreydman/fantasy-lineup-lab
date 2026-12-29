@@ -264,6 +264,8 @@ export default function App() {
   }
   const [standings, setStandings] = useState(readStandings)
   const standingsAt = useRef(0)
+  /** Whose standings are being read right now. */
+  const readingFor = useRef<string | null>(null)
   const keepStandings = useCallback((now: Standings) => {
     standingsAt.current = Date.now()
     // One that couldn't be read this time keeps its last.
@@ -273,24 +275,27 @@ export default function App() {
       return next
     })
   }, [])
-  // Smart order inside a league: looked at once it's open, and again when the list is. The picker sends its own.
+  // Inside a league: read when the list is opened, or ahead of that for smart order. The picker sends its own.
   const smart = !!arrangement.smart
   const listing = sheet === 'leagues' || sheet === 'arrange'
   const inLeague = !!loaded
   useEffect(() => {
-    if (!smart || !inLeague || !leagues || !state || !accountId || Date.now() - standingsAt.current < 5 * 60_000) return
-    let on = true
-    const t = window.setTimeout(
-      () =>
-        void import('./lib/standing')
-          .then((m) => m.loadStandings(leagues, accountId, state))
-          .then((s) => on && keepStandings(s), () => undefined),
-      listing ? 0 : 4000,
-    )
-    return () => {
-      on = false
-      window.clearTimeout(t)
+    if (!(smart || listing) || !inLeague || !leagues || !state || !accountId || Date.now() - standingsAt.current < 5 * 60_000) return
+    const read = async () => {
+      if (readingFor.current === accountId) return
+      readingFor.current = accountId
+      try {
+        const now = await (await import('./lib/standing')).loadStandings(leagues, accountId, state)
+        // Not if you've signed out since.
+        if (readingFor.current === accountId) keepStandings(now)
+      } catch {
+        // The list keeps what it had.
+      } finally {
+        if (readingFor.current === accountId) readingFor.current = null
+      }
     }
+    const t = window.setTimeout(() => void read(), listing ? 0 : 4000)
+    return () => window.clearTimeout(t)
   }, [smart, inLeague, listing, leagues, state, accountId, keepStandings])
   useEffect(() => {
     if (!state || !accountId) return
@@ -592,6 +597,7 @@ export default function App() {
     setArrangement(UNARRANGED)
     setStandings({})
     standingsAt.current = 0
+    readingFor.current = null
     setAccount(null)
     setMine(null)
     setSheet(null)

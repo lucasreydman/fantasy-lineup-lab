@@ -2,7 +2,7 @@
 // playoff game, on a bye, playing for a place after being knocked out, in the
 // consolation bracket, or done.
 
-import type { Standing } from './arrange'
+import type { Standing, Tag } from './arrange'
 import { finalPlaces, playoffRounds } from './power'
 import { choppedWeek, isChopped, LAST_NFL_WEEK } from './season'
 import { buildTeams } from './sleeper'
@@ -337,6 +337,48 @@ export function stage(status: SeasonStatus, alive: boolean | null, brackets: Bra
   }
 }
 
+/** A status as a small tag: an icon and what you're playing for in the playoffs, your seed before them. `cut`: how many teams make it. */
+export function tagOf(status: SeasonStatus, alive: boolean | null, seed: number, cut: number): Tag {
+  switch (status.kind) {
+    case 'regular':
+      return { text: `#${seed} seed`, tone: seed <= cut ? 'brand' : 'muted' }
+    case 'game':
+      if (status.title) return alive === false ? { icon: 'out', text: 'Eliminated', tone: 'down' } : { icon: status.label === 'Championship' ? 'trophy' : 'bracket', text: status.label, tone: 'up' }
+      if (status.bracket === 'losers') return { text: 'Consolation game', tone: 'muted' }
+      return { icon: 'medal', text: status.label, tone: 'brand' }
+    case 'bye':
+      return { icon: 'pause', text: `Bye to the ${status.label.toLowerCase()}`, tone: 'up' }
+    case 'finished':
+      return status.place === 1
+        ? { icon: 'trophy', text: 'Champion', tone: 'warn' }
+        : { icon: status.place && status.place <= 3 ? 'medal' : undefined, text: status.place === 2 ? 'Runner-up' : status.place ? `${ordinal(status.place)} place` : 'Season over', tone: status.place === 2 ? 'brand' : 'muted' }
+    case 'eliminated':
+      return { icon: 'out', text: 'Eliminated', tone: 'down' }
+    case 'missed':
+      return { icon: 'out', text: 'Missed playoffs', tone: 'muted' }
+  }
+}
+
+/** What goes beside the tag: your record, then your seed and opponent in the playoffs, how it ended when it has, or points a week before them. */
+export function tagDetails(status: SeasonStatus, record: string, seed: number, teams: number, points: number, nameOf: (rosterId: number) => string): string[] {
+  const vs = (id: number | null) => (id != null ? [`vs ${nameOf(id)}`] : [])
+  const finish = `${ordinal(seed)} of ${teams}`
+  switch (status.kind) {
+    case 'regular':
+      return [record, `${points.toFixed(1)} pts a week`]
+    case 'game':
+      return [record, status.bracket === 'losers' ? finish : `#${seed} seed`, ...vs(status.opponent)]
+    case 'bye':
+      return [record, `#${seed} seed`, ...(status.nextWeek ? [`plays Week ${status.nextWeek}`] : []), ...vs(status.opponent)]
+    case 'eliminated':
+      return [record, `#${seed} seed`, status.next ? `Next: ${status.next}` : status.label]
+    case 'finished':
+      return [record, `#${seed} seed`]
+    case 'missed':
+      return [record, finish, ...(status.next ? [`Next: ${status.next}`] : [])]
+  }
+}
+
 export interface MyLeagueStatus {
   /** Null when the bracket couldn't be read. */
   standing: Standing | null
@@ -381,7 +423,9 @@ export async function myLeagueStatus(
     const left = teams.filter((t) => !t.eliminated)
     const lasted = teams.filter((t) => t.eliminated && t.eliminated < (me.eliminated || Infinity)).length
     const weeks = me.eliminated || Number(league.settings.last_scored_leg) || week
+    const tag: Tag = { icon: over && place === 1 ? 'trophy' : alive || over ? undefined : 'out', text: over && place !== 1 ? `${ordinal(place)} place` : alive ? `${left.length} teams left` : text.pill, tone: text.tone, details: [alive || over ? `${ordinal(1 + left.filter((t) => t.record.pf > me.record.pf).length)} in points` : text.detail, `${(me.record.pf / weeks).toFixed(1)} pts a week`] }
     const standing = {
+      tag,
       // Two left is the final, four a semifinal.
       stage: over ? 60 + Math.min(19, place) : !alive ? 80 : left.length <= 2 ? 2 : left.length <= 4 ? 4 : 20,
       record: lasted / Math.max(1, teams.length - 1),
@@ -408,12 +452,18 @@ export async function myLeagueStatus(
   const { wins = 0, losses = 0, ties = 0 } = mine.settings ?? {}
   const games = wins + losses + ties
   const seeds = brackets && playoffSeeds(brackets.winners, standingOrder(buildTeams(rosters, users)))
+  const seed = seeds?.get(mine.roster_id) ?? rank
+  const text = describeStatus(status, nameOf, brackets ?? undefined)
+  // A league that also plays the median counts two games a week.
+  const points = games ? pf(mine) / (Number(league.settings.league_average_match) === 1 ? games / 2 : games) : 0
   const standing = round > 0 && !brackets ? null : {
+    tag: games
+      ? { ...tagOf(status, alive, seed, Number(league.settings.playoff_teams) || 6), details: tagDetails(status, `${wins}-${losses}${ties ? `-${ties}` : ''}`, seed, rosters.length, points, nameOf), unofficial: !!text.unofficial }
+      : undefined,
     stage: stage(status, alive, brackets, league.settings),
     record: games ? (wins + ties / 2) / games : 0,
-    seed: seeds?.get(mine.roster_id) ?? rank,
-    // A league that also plays the median counts two games a week.
-    points: games ? pf(mine) / (Number(league.settings.league_average_match) === 1 ? games / 2 : games) : 0,
+    seed,
+    points,
   }
   return {
     status,
@@ -422,7 +472,7 @@ export async function myLeagueStatus(
     record: { wins: mine.settings?.wins ?? 0, losses: mine.settings?.losses ?? 0, ties: mine.settings?.ties ?? 0 },
     rank,
     teams: rosters.length,
-    text: describeStatus(status, nameOf, brackets ?? undefined),
+    text,
   }
 }
 
