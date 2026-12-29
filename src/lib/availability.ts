@@ -95,7 +95,7 @@ export interface Availability {
 const FULL: Availability = { plays: 1, kept: 1 }
 
 /** Tags, short of IR, that say more than this week is in doubt. */
-const SITTING = new Set(['Out', 'Doubtful', 'Sus', 'NA', 'DNR'])
+export const SITTING = new Set(['Out', 'Doubtful', 'Sus', 'NA', 'DNR'])
 
 /** Where a hurt player stands at the end of the current week. */
 export interface InjuryStart {
@@ -263,7 +263,8 @@ export function withAvailability(base: Scorer, ctx: AvailabilityCtx): Scorer & {
         const pts = base.points(x, week)
         if (pts > best) [next, best] = [x, pts]
       }
-      if (next) out.set(next, (out.get(next) ?? 0) + share * (1 - a.plays) * raw)
+      // A book's line on the backup already counts the starter's chances.
+      if (next && !base.priced?.(next, week)) out.set(next, (out.get(next) ?? 0) + share * (1 - a.plays) * raw)
     }
     // Sleeper sometimes has no line at all for a starter who's out, and his backups back at a backup's
     // points. He isn't expected to play (`ruledOut`), so they're worth what they're projected this week, without him.
@@ -279,7 +280,7 @@ export function withAvailability(base: Scorer, ctx: AvailabilityCtx): Scorer & {
       // Nobody with a line that week is a bye, or no projections yet.
       const gains = ids.flatMap((id) => {
         const gain = base.proj(id, ctx.week) - base.proj(id, week)
-        return base.proj(id, week) > 0 && gain > 0 && availability(id, week).plays >= 0.9 ? [{ id, gain }] : []
+        return base.proj(id, week) > 0 && gain > 0 && availability(id, week).plays >= 0.9 && !base.priced?.(id, week) ? [{ id, gain }] : []
       })
       const sum = gains.reduce((s, g) => s + g.gain, 0)
       // Between them they can't pick up more than what's missing.

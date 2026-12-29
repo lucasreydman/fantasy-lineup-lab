@@ -106,6 +106,17 @@ describe('blendPlayer', () => {
     expect(blendPlayer(ctx, wr.id, { ...wr, week: { ...week, status: 'Out', plays: 0 } }, 5, wk, PPR)).toMatchObject({ points: 0, ifPlays: 0, healthy: r.ifPlays })
   })
 
+  it("doesn't take a player out of next week for being out of this one, once the books have moved on", () => {
+    const tagged = (injury: string, plays: number) => ({ ...wr, injury, week: { status: injury, fromReport: false, practice: null, cleared: false, plays } }) as Player
+    const full = blendPlayer(ctx, wr.id, wr, 5, wk, PPR).points
+    for (const p of [tagged('Out', 0), tagged('Doubtful', 0.02)]) {
+      expect(blendPlayer(ctx, wr.id, p, 5, wk, PPR, undefined, 4).points).toBe(full)
+      expect(blendPlayer(ctx, wr.id, p, 5, wk, PPR, undefined, 5).points).toBeLessThan(full)
+    }
+    expect(blendPlayer(ctx, wr.id, tagged('Questionable', 0.73), 5, wk, PPR, undefined, 4).points).toBeCloseTo(full * 0.73, 1)
+    expect(blendPlayer(ctx, wr.id, { ...wr, team: null }, 5, wk, PPR, undefined, 4).points).toBe(0)
+  })
+
   it('leaves weeks the books are not pricing at Sleeper (no DvP loaded)', () => {
     expect(blendPlayer(ctx, wr.id, wr, 6, wk, PPR).points).toBe(16)
   })

@@ -63,6 +63,8 @@ export interface Scorer {
   live: (playerId: string) => PlayerLive | null
   /** Share of a player's game still to be played in a week: 1 unless it's the live week and he's kicked off. */
   left: (playerId: string, week: number) => number
+  /** The books have his lines up for that week, beyond a touchdown price, which nearly everyone gets. */
+  priced?: (playerId: string, week: number) => boolean
   /** The week `live` describes, if there is one. */
   liveWeek: number | null
 }
@@ -72,7 +74,8 @@ const plain = (x: number): BlendResult => ({ points: x, sleeper: x, ifPlays: x, 
 export function makeScorer(
   projections: Map<string, PlayerProjections>,
   scoring: Record<string, number>,
-  blend?: { ctx: BlendCtx; players: Map<string, Player> } | null,
+  /** `current`: the week in progress, which injury tags are about. */
+  blend?: { ctx: BlendCtx; players: Map<string, Player>; current: number } | null,
 ): Scorer {
   const cache = new Map<string, BlendResult>()
   const detail = (id: string, week: number): BlendResult => {
@@ -81,7 +84,7 @@ export function makeScorer(
     if (!r) {
       const wk = projections.get(id)?.[week]
       r = blend
-        ? blendPlayer(blend.ctx, id, blend.players.get(id), week, wk, scoring)
+        ? blendPlayer(blend.ctx, id, blend.players.get(id), week, wk, scoring, undefined, blend.current)
         : plain(wk ? scoreStats(wk.stats, scoring) : 0)
       cache.set(key, r)
     }
@@ -94,6 +97,7 @@ export function makeScorer(
     ifPlays: (id, week) => detail(id, week).ifPlays,
     ahead: points,
     detail: (id, week) => (blend ? detail(id, week) : null),
+    priced: (id, week) => !!blend && week === blend.ctx.week && Object.keys(blend.ctx.propsById.get(id) ?? {}).some((m) => m !== 'atd'),
     live: () => null,
     left: () => 1,
     liveWeek: null,

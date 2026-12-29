@@ -165,7 +165,7 @@ export function checkLeague({ season, week, players, absences }: Shared, blend: 
   // A chopped league's advice is about the teams still in it.
   const everyone = withLineups(data.teams, data.rows)
   const teams = chopped ? everyone.filter((t) => !t.eliminated) : everyone
-  const base = makeScorer(projections, league.scoring_settings, blend ? { ctx: blend, players } : null)
+  const base = makeScorer(projections, league.scoring_settings, blend ? { ctx: blend, players, current: week } : null)
   const now = live.week === week && live.season === season ? live : null
   const board = { projections, scorer: availabilityOn(withLive(base, now, players, league.scoring_settings), players, week, absences, now) }
   const team = teams.find((t) => t.rosterId === rosterId)

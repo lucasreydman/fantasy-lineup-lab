@@ -11,6 +11,7 @@
 //
 // The method follows the War Room app's model; the code is this app's own.
 
+import { SITTING } from './availability'
 import type { DvpAgg, DvpSnapshot, ExtProj, GameLine, MarketSnapshot, PropLine, PropMarket, SourceState } from '../../shared/market'
 import { playChance, sleeperPractice } from '../../shared/whoPlays'
 import { scoreStats } from './scoring'
@@ -373,6 +374,8 @@ export function blendPlayer(
   wk: WeekProjection | null | undefined,
   scoring: Record<string, number>,
   now = Date.now(),
+  /** The week injury tags are about. The books move on to the next one before Sleeper does. */
+  current = ctx.week,
 ): BlendResult {
   const sleeper = wk ? scoreStats(wk.stats, scoring) : 0
   if (wk === null) return { points: 0, sleeper: 0, ifPlays: 0, healthy: 0, contrib: {} } // bye
@@ -527,7 +530,10 @@ export function blendPlayer(
   const healthy = points
   // 4. health, priced week only (later weeks: Sleeper's own line already reflects long absences)
   if (priced) {
-    const f = Math.min(healthFactor(player), doubt)
+    let f = Math.min(healthFactor(player), doubt)
+    // Being out of this week's game says only so much about the next: availability.ts has the odds he's back,
+    // and ESPN's zero is that same doubt.
+    if (current < week && player?.team && (SITTING.has(player.injury ?? '') || healthFactor(player) === 0)) f = 1
     if (f === 0) ifPlays = 0
     if (f < 1) {
       contrib.health = r2(points * f - points)

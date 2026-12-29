@@ -416,6 +416,9 @@ describe('withAvailability', () => {
     // 0.35 to play, and a first game back after one missed counts 0.95.
     expect(s.points('star', 16)).toBeCloseTo(18 * 0.35 * 0.95, 1)
     expect(s.points('back', 16)).toBeCloseTo(6 + 0.46 * 0.65 * 18, 1)
+    // A book's line on the backup already has it in.
+    const priced = withAvailability({ ...base, priced: (id) => id === 'back' }, { players, week: 15, missed: () => 1, playedNow: () => false })
+    expect(priced.points('back', 16)).toBe(6)
   })
 
   describe('a starter who is out with no projection next week', () => {
