@@ -188,6 +188,8 @@ In other leagues, draft picks are listed but not valued. Sleeper keeps each past
 
 ## Projections: Sleeper or Lineup Lab
 
+**Compare to Sleeper** (`src/components/Compare.tsx`) is a switch above the players on My team, Matchup, Players, the trade lab and the matchup preview, off by default and shared by all of them. It puts Sleeper's projection under Lineup Lab's, with ▲ and the gap for someone Sleeper has too low and ▼ for someone it has too high. Once a game is over the gap is between the two pre-game numbers; during one, only Sleeper's shows. On Players' longer windows both are per game.
+
 Lineup Lab's own projections are the default (`src/lib/blend.ts`); Settings has the switch to Sleeper's, which asks first. A link never changes it. The choice applies to My team, the trade lab and the player rankings:
 
 1. **Sportsbooks lead**: Pinnacle + Underdog player props set the stats they price, at 70–85% weight. A line is where the over and under are even, which is a player's median game, not his average one, and points are scored on the average. So the line is moved by the de-vigged juice and then from median to mean: nothing for passing yards, attempts and completions (measured 0.99–1.01 on every player-season of 8+ games, 2025 and 2026), 6% for rushing yards, 9% for receiving yards (20% for a back's), 4.5% for receptions and targets. Touchdown passes and interceptions are a handful of events, so their lines are inverted exactly as Poisson counts (0.5 at 62% over is 0.96 expected, not 0.65), as is anytime-TD.

@@ -9,6 +9,7 @@ import { useLeagueBoard, type LeagueBoard } from '../lib/useProjections'
 import { opponentOf } from './BoardSheet'
 import { FieldBar } from './FieldBar'
 import { Named, shortName } from './PlayerRow'
+import { CompareSwitch, VsSleeper } from './Compare'
 import { ProjectionNote } from './ProjectionNote'
 import { Sheet } from './Sheet'
 import { Dots, fmt1, InjuryTag, PlayerAvatar, plainError, PosText, SlotBadge, TeamAvatar } from './ui'
@@ -87,6 +88,7 @@ export function GamePreview({
         <p className="border-t border-line px-5 py-8 text-center text-[13px] text-muted">Projecting both lineups…</p>
       ) : (
         <>
+          <CompareSwitch lab={board.lab} className="border-t border-line px-4" />
           {game.weeks.map((week, k) => (
             <section key={week} className="border-t border-line">
               {game.weeks.length > 1 && (
@@ -149,6 +151,7 @@ function Starter({ id, points, week, board, players, right }: { id: string | nul
       <span className={`flex items-center gap-2 ${right ? 'flex-row-reverse' : ''}`}>
         <PlayerAvatar id={id} pos={pos} size={28} />
         <span className="tabular text-[14px] font-bold">{fmt1(points)}</span>
+        {opp !== 'BYE' && <VsSleeper ours={points} sleeper={board.scorer.detail(id, week)?.sleeper} right={right} />}
       </span>
       <span className="max-w-full break-words text-[12.5px] font-semibold">
         {shortName(p, id)}
