@@ -10,9 +10,9 @@ import { wait } from './lib/arrive'
 import { ArrangeLeagues } from './components/ArrangeLeagues'
 import { Sheet } from './components/Sheet'
 import { Dots, solid, TeamAvatar } from './components/ui'
-import { forgetAccount, lastLeague, leaguesOf, readAccount, readArrangement, rememberLeague, saveAccount, saveArrangement, updateAccount, type Account } from './lib/account'
+import { forgetAccount, lastLeague, leaguesOf, readAccount, readArrangement, readStandings, rememberLeague, saveAccount, saveArrangement, saveStandings, updateAccount, type Account } from './lib/account'
 import { DEMO_ID } from './lib/demoId'
-import { UNARRANGED, type Arrangement } from './lib/arrange'
+import { UNARRANGED, type Arrangement, type Standings } from './lib/arrange'
 import { firstState, firstUser, leagueBundle, openingLeague } from './lib/early'
 import { lazily, whenIdle } from './lib/lazy'
 import { labFromLink, plainError } from './lib/links'
@@ -262,6 +262,36 @@ export default function App() {
     setArrangement(a)
     saveArrangement(a)
   }
+  const [standings, setStandings] = useState(readStandings)
+  const standingsAt = useRef(0)
+  const keepStandings = useCallback((now: Standings) => {
+    standingsAt.current = Date.now()
+    // One that couldn't be read this time keeps its last.
+    setStandings((cur) => {
+      const next = { ...cur, ...now }
+      saveStandings(next)
+      return next
+    })
+  }, [])
+  // Smart order inside a league: looked at once it's open, and again when the list is. The picker sends its own.
+  const smart = !!arrangement.smart
+  const listing = sheet === 'leagues' || sheet === 'arrange'
+  const inLeague = !!loaded
+  useEffect(() => {
+    if (!smart || !inLeague || !leagues || !state || !accountId || Date.now() - standingsAt.current < 5 * 60_000) return
+    let on = true
+    const t = window.setTimeout(
+      () =>
+        void import('./lib/standing')
+          .then((m) => m.loadStandings(leagues, accountId, state))
+          .then((s) => on && keepStandings(s), () => undefined),
+      listing ? 0 : 4000,
+    )
+    return () => {
+      on = false
+      window.clearTimeout(t)
+    }
+  }, [smart, inLeague, listing, leagues, state, accountId, keepStandings])
   useEffect(() => {
     if (!state || !accountId) return
     let on = true
@@ -560,6 +590,8 @@ export default function App() {
   const signOut = () => {
     forgetAccount()
     setArrangement(UNARRANGED)
+    setStandings({})
+    standingsAt.current = 0
     setAccount(null)
     setMine(null)
     setSheet(null)
@@ -892,6 +924,8 @@ export default function App() {
               leagues={leagues}
               arrangement={arrangement}
               onArrange={arrange}
+              standings={standings}
+              onStandings={keepStandings}
               error={mineError}
               onRetry={refreshLeagues}
               onRecheck={recheckLeagues}
@@ -943,6 +977,8 @@ export default function App() {
           onMode={chooseMode}
           onColors={() => setSheet('colors')}
           onLeagues={account && leagues && leagues.length > 1 ? () => setSheet('arrange') : undefined}
+          smart={arrangement.smart}
+          onSmart={(by) => arrange({ ...arrangement, smart: by })}
           onTeam={() => {
             closeSheet()
             page().scrollTo(0, 0)
@@ -961,9 +997,9 @@ export default function App() {
         />
       )}
       {sheet === 'arrange' && leagues && (
-        <Sheet title="Pin or reorder leagues" onClose={closeSheet} onBack={() => setSheet('settings')}>
+        <Sheet title={arrangement.smart ? 'Pin leagues' : 'Pin or reorder leagues'} onClose={closeSheet} onBack={() => setSheet('settings')}>
           <div className="p-4">
-            <ArrangeLeagues leagues={leagues} arrangement={arrangement} onArrange={arrange} onDone={() => setSheet('settings')} />
+            <ArrangeLeagues leagues={leagues} arrangement={arrangement} standings={standings} onArrange={arrange} onDone={() => setSheet('settings')} />
           </div>
         </Sheet>
       )}
@@ -975,6 +1011,7 @@ export default function App() {
           leagues={leagues}
           arrangement={arrangement}
           onArrange={arrange}
+          standings={standings}
           error={mineError}
           onRetry={refreshLeagues}
           onPick={(id) => {

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import type { SmartBy } from '../lib/arrange'
 import { introOn, setIntro } from '../intro/when'
 import { still } from '../lib/arrive'
 import { refreshAll, refreshedAt } from '../lib/refresh'
@@ -23,6 +24,9 @@ interface Props {
   onMode: (m: ProjectionMode) => void
   onColors: () => void
   onLeagues?: () => void
+  /** What smart order sorts by first; undefined when it's off. */
+  smart?: SmartBy
+  onSmart: (by: SmartBy | undefined) => void
   onTeam: () => void
   onGuide: () => void
   onTour?: () => void
@@ -34,7 +38,7 @@ interface Props {
 }
 
 /** Behind the gear: your account, how the app looks and works, and help. */
-export function Settings({ account, league, team, mode, onMode, onColors, onLeagues, onTeam, onGuide, onTour, onInstall, onSignIn, onSignOut, version, onClose }: Props) {
+export function Settings({ account, league, team, mode, onMode, onColors, onLeagues, smart, onSmart, onTeam, onGuide, onTour, onInstall, onSignIn, onSignOut, version, onClose }: Props) {
   const [animated, setAnimated] = useState(introOn)
   const [over, setOver] = useState<'sure' | 'how' | null>(null)
   const [offline, setOffline] = useState(false)
@@ -78,25 +82,16 @@ export function Settings({ account, league, team, mode, onMode, onColors, onLeag
             onClick={onColors}
             aside={<SchemePreview theme={theme} small />}
           />
-          <button
-            type="button"
-            role="switch"
-            aria-checked={animated && !still()}
+          <Switch
+            label="Opening animation"
+            note={still() ? 'Off while Reduce Motion is on in your device settings.' : undefined}
+            on={animated && !still()}
             disabled={still()}
-            onClick={() => {
-              setIntro(!animated)
-              setAnimated(!animated)
+            onChange={(on) => {
+              setIntro(on)
+              setAnimated(on)
             }}
-            className="flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left transition enabled:hover:bg-panel-3"
-          >
-            <span className="min-w-0 flex-1">
-              <span className="block text-[14px] font-semibold">Opening animation</span>
-              {still() && <span className="block text-[12px] text-muted">Off while Reduce Motion is on in your device settings.</span>}
-            </span>
-            <span aria-hidden className={`flex h-7 w-12 shrink-0 items-center rounded-full p-0.5 transition ${animated && !still() ? 'bg-brand' : 'bg-line'}`}>
-              <span className={`size-6 rounded-full bg-white shadow transition ${animated && !still() ? 'translate-x-5' : ''}`} />
-            </span>
-          </button>
+          />
         </Group>
 
         <Group title="Projections">
@@ -126,7 +121,32 @@ export function Settings({ account, league, team, mode, onMode, onColors, onLeag
         {(onLeagues || (league && team)) && (
           <Group title="Leagues">
             {league && team && <Row label={`Your team in ${league.name}`} value={team.name} onClick={onTeam} />}
-            {onLeagues && <Row label="Pin or reorder leagues" onClick={onLeagues} />}
+            {onLeagues && (
+              <div>
+                <Switch label="Smart order" note="Sorts your leagues by what you're still playing for" on={!!smart} onChange={(on) => onSmart(on ? 'record' : undefined)} />
+                {smart && (
+                  <div className="px-4 pb-3">
+                    <div className="flex rounded-full bg-panel-3 p-1" role="group" aria-label="Sort by">
+                      {(['record', 'seed'] as const).map((by) => (
+                        <button
+                          key={by}
+                          type="button"
+                          aria-pressed={smart === by}
+                          onClick={() => onSmart(by)}
+                          className={`min-h-9 flex-1 rounded-full px-4 text-[13px] font-semibold transition ${smart === by ? 'bg-brand text-bg' : 'text-muted hover:text-ink'}`}
+                        >
+                          {by === 'record' ? 'Best record' : 'Best seed'}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="mt-2 text-[12px] text-muted">
+                      Ties go to the better {smart === 'record' ? 'seed' : 'record'}, then to the team scoring more points a week. In the playoffs, finals go first, then semifinals, other teams still alive, 3rd place games, and teams that are out. Pinned leagues always stay on top.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+            {onLeagues && <Row label={smart ? 'Pin leagues' : 'Pin or reorder leagues'} onClick={onLeagues} />}
           </Group>
         )}
 
@@ -236,6 +256,18 @@ const Group = ({ title, children }: { title: string; children: ReactNode }) => (
     <h3 className="mb-1.5 px-1 font-sans text-[12px] font-semibold text-muted">{title}</h3>
     <div className="divide-y divide-line/60 overflow-hidden rounded-2xl bg-panel-2">{children}</div>
   </section>
+)
+
+const Switch = ({ label, note, on, disabled, onChange }: { label: string; note?: string; on: boolean; disabled?: boolean; onChange: (on: boolean) => void }) => (
+  <button type="button" role="switch" aria-checked={on} disabled={disabled} onClick={() => onChange(!on)} className="flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left transition enabled:hover:bg-panel-3">
+    <span className="min-w-0 flex-1">
+      <span className="block text-[14px] font-semibold">{label}</span>
+      {note && <span className="block text-[12px] text-muted">{note}</span>}
+    </span>
+    <span aria-hidden className={`flex h-7 w-12 shrink-0 items-center rounded-full p-0.5 transition ${on ? 'bg-brand' : 'bg-line'}`}>
+      <span className={`size-6 rounded-full bg-white shadow transition ${on ? 'translate-x-5' : ''}`} />
+    </span>
+  </button>
 )
 
 const Row = ({ label, value, aside, onClick }: { label: string; value?: string; aside?: ReactNode; onClick: () => void }) => (

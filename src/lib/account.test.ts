@@ -29,8 +29,8 @@ describe('signing in', () => {
   it("keeps your leagues' order until you sign out", () => {
     const p = phone()
     saveAccount(sam, true, p)
-    saveArrangement({ pins: ['2'], order: ['3', '1'] }, p)
-    expect(readArrangement({ ...p, session: box() })).toEqual({ pins: ['2'], order: ['3', '1'] })
+    saveArrangement({ pins: ['2'], order: ['3', '1'], smart: 'seed' }, p)
+    expect(readArrangement({ ...p, session: box() })).toEqual({ pins: ['2'], order: ['3', '1'], smart: 'seed' })
     forgetAccount(p)
     expect(readArrangement(p)).toEqual({ pins: [], order: [] })
   })
