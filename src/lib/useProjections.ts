@@ -129,8 +129,8 @@ export function useLeagueBoard(
   const lab = mode === 'lab' && !!blend.ctx
   // The projection model is rebuilt only when its inputs change; the live week is a thin layer on top.
   const base = useMemo(
-    () => (projections ? makeScorer(projections, league.scoring_settings, lab ? { ctx: blend.ctx!, players } : null) : null),
-    [projections, league.scoring_settings, lab, blend.ctx, players],
+    () => (projections ? makeScorer(projections, league.scoring_settings, lab ? { ctx: blend.ctx!, players, current: from } : null) : null),
+    [projections, league.scoring_settings, lab, blend.ctx, players, from],
   )
   const liveNow = live && live.week === from && live.season === league.season ? live : null
   // How long anyone hurt has been out (games, not weeks: byes don't count).

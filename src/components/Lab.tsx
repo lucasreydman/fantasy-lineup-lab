@@ -180,8 +180,8 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
 
   // The projection model is rebuilt only when its inputs change; the live week is a thin layer on top.
   const base = useMemo(
-    () => makeScorer(projections, league.scoring_settings, mode === 'lab' && blend.ctx ? { ctx: blend.ctx, players } : null),
-    [projections, league.scoring_settings, mode, blend.ctx, players],
+    () => makeScorer(projections, league.scoring_settings, mode === 'lab' && blend.ctx ? { ctx: blend.ctx, players, current: currentWeek } : null),
+    [projections, league.scoring_settings, mode, blend.ctx, players, currentWeek],
   )
   const absences = useAbsences(league.season, currentWeek, refresh)
   const scorer = useMemo(

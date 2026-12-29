@@ -176,7 +176,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
         if (!live) return
         const now = liveRef.current
         const scorer = withLive(
-          makeScorer(projections, league.scoring_settings, ctx ? { ctx, players } : null),
+          makeScorer(projections, league.scoring_settings, ctx ? { ctx, players, current: currentWeek } : null),
           now && now.week === currentWeek && now.season === league.season ? now : null,
           players,
           league.scoring_settings,
