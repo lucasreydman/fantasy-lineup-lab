@@ -421,6 +421,20 @@ describe('withAvailability', () => {
     expect(priced.points('back', 16)).toBe(6)
   })
 
+  it('gives this week the same odds when the tag is about the last one', () => {
+    const at = (carried: boolean, week: number) => {
+      const star = { id: 'star', pos: 'RB', team: 'TB', injury: 'Out', status: 'Active', bodyPart: null, injuryNotes: null, week: { status: 'Out', fromReport: false, practice: null, cleared: false, plays: 0, ...(carried && { carried }) } } as Player
+      const players = new Map<string, Player>([['star', star], ['back', { id: 'back', pos: 'RB', team: 'TB', injury: null, status: 'Active' } as Player]])
+      const pts = (id: string) => (id === 'star' ? 18 : 6)
+      return withAvailability({ ...makeScorer(new Map(), {}), points: pts, proj: pts, ahead: pts }, { players, week, missed: () => 1, playedNow: () => false })
+    }
+    const [before, after] = [at(false, 15), at(true, 16)]
+    for (const w of [16, 17]) for (const id of ['star', 'back']) expect(after.points(id, w)).toBe(before.points(id, w))
+    expect(after.points('star', 16)).toBeCloseTo(18 * 0.35 * 0.95, 1)
+    expect(after.points('star', 15)).toBe(18)
+    expect(at(false, 16).points('star', 16)).toBe(18)
+  })
+
   describe('a starter who is out with no projection next week', () => {
     const run = (raw: Record<string, [number, number]>, pos = 'RB') => {
       const players = new Map(

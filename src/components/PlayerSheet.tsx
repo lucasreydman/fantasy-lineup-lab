@@ -140,6 +140,15 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
               <div className="space-y-2">
                 <FlagChips flags={flags} />
                 <TagNote signal={newsVsTag(player, news?.[0])} />
+                {player?.week?.carried && live?.state !== 'live' && live?.state !== 'final' && (
+                  <p className="rounded-lg bg-warn/10 px-2.5 py-1.5 text-[12px] text-warn">
+                    His {player.week.status} tag is from his last game, and he hasn't been ruled out of this one.
+                    {live?.plays === 0
+                      ? " Sleeper doesn't project him to play, so he counts for nothing."
+                      : live?.plays !== undefined && ` He counts at ${Math.round(live.plays * 100)}% to play, how often players in his spot come back.`}{' '}
+                    That updates as this week's reports come in.
+                  </p>
+                )}
               </div>
             </Block>
           )}

@@ -630,7 +630,7 @@ function RankList({
                         {gameLabel(lv.game)}, {solid(`${fmt1(lv.actual)} pts`)}{lv.state === 'live' && solid(' so far')}
                       </span>
                     )}
-                    {(!lv || lv.state === 'pre') && <PracticeNote player={p} />}
+                    {(!lv || lv.state === 'pre') && <PracticeNote player={p} plays={lv?.plays} />}
                     {back && (
                       <span className={`font-semibold ${back.likely ? 'text-warn' : 'text-down'}`}>
                         out, {back.likely ? `projected back Wk\u00a0${back.week}` : `${pct(back.plays)} to be back by Wk\u00a0${back.week}`}

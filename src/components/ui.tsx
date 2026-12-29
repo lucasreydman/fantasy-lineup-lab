@@ -183,6 +183,12 @@ export function TeamAvatar({ url, name, size = 40 }: { url: string | null; name:
 export function InjuryTag({ player }: { player: Player | undefined }) {
   const status = tagOf(player)
   if (!status) return null
+  if (player?.week?.carried)
+    return (
+      <span className="ml-1.5 align-middle text-[10px] font-bold text-warn" title="Out last game, not ruled out this week">
+        O?
+      </span>
+    )
   const short: Record<string, string> = {
     Questionable: 'Q', Doubtful: 'D', Out: 'O', IR: 'IR', PUP: 'PUP', Sus: 'SUS', NA: 'NA', DNR: 'DNR',
   }
@@ -199,8 +205,14 @@ export function InjuryTag({ player }: { player: Player | undefined }) {
  * "didn't practice, 2% to play": the practice report on a Questionable player and what it says
  * about this week. Leave it out once his game has kicked off.
  */
-export function PracticeNote({ player }: { player: Player | undefined }) {
+export function PracticeNote({ player, plays }: { player: Player | undefined; /** His odds of being back, for one who was out last game (`PlayerLive.plays`). */ plays?: number }) {
   const w = player?.week
+  if (w?.carried)
+    return (
+      <span className="font-semibold text-warn">
+        out last game, {plays === undefined ? 'no word yet' : solid(`${Math.round(plays * 100)}% to play`)}
+      </span>
+    )
   if (!w || w.status !== 'Questionable') return null
   const said = w.cleared && w.practice !== 'none' ? 'no game status' : w.practice ? { none: 'didn’t practice', limited: 'limited practice', full: 'full practice' }[w.practice] : null
   const tone = w.plays >= 0.85 ? 'text-up' : w.plays > 0.5 ? 'text-warn' : 'text-down'

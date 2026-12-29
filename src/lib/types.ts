@@ -40,6 +40,8 @@ export interface ThisWeek {
   cleared: boolean
   /** Chance he plays. */
   plays: number
+  /** Out or Doubtful, but for his last game: nobody has said about this one, so his odds of a return decide (availability.ts). */
+  carried?: boolean
 }
 
 export interface NewsItem {

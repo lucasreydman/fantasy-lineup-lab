@@ -38,6 +38,8 @@ export interface PlayerLive {
   ahead: number
   /** Where the week is expected to end: scored so far plus what's still to come. */
   total: number
+  /** Before kickoff, a player last known to be out: his chance of being back for it. */
+  plays?: number
 }
 
 export interface Scorer {

@@ -533,7 +533,8 @@ export function blendPlayer(
     let f = Math.min(healthFactor(player), doubt)
     // Being out of this week's game says only so much about the next: availability.ts has the odds he's back,
     // and ESPN's zero is that same doubt.
-    if (current < week && player?.team && (SITTING.has(player.injury ?? '') || healthFactor(player) === 0)) f = 1
+    // The same goes for a tag left over from his last game once this week is the current one.
+    if (player?.team && (player.week?.carried || (current < week && (SITTING.has(player.injury ?? '') || healthFactor(player) === 0)))) f = 1
     if (f === 0) ifPlays = 0
     if (f < 1) {
       contrib.health = r2(points * f - points)

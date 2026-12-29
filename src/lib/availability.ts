@@ -97,6 +97,9 @@ const FULL: Availability = { plays: 1, kept: 1 }
 /** Tags, short of IR, that say more than this week is in doubt. */
 export const SITTING = new Set(['Out', 'Doubtful', 'Sus', 'NA', 'DNR'])
 
+/** The tag that says where he stands; one left over from his last game may only be in the reports. */
+const tagNow = (p: Player) => (p.week?.carried ? p.week.status : p.injury) ?? ''
+
 /** Where a hurt player stands at the end of the current week. */
 export interface InjuryStart {
   /** Chance he plays the next game. */
@@ -121,7 +124,7 @@ export function injuryStart(
 ): InjuryStart | null {
   if (!p || !SKILL.has(p.pos)) return null
   const ir = p.status === 'Injured Reserve' || p.status === 'PUP' || p.injury === 'IR' || p.injury === 'PUP'
-  const tag = p.injury ?? ''
+  const tag = tagNow(p)
   // Suspended or off the roster count as Out: how long isn't known, but he isn't sure to be back next week.
   if (!ir && !SITTING.has(tag)) return null
   const qb = p.pos === 'QB'
@@ -194,7 +197,7 @@ export function missedGames(last: number | null | undefined, teamWeeks: Set<numb
 
 export interface AvailabilityCtx {
   players: Map<string, Player>
-  /** The current week: it and earlier weeks are left alone. */
+  /** The current week: it and earlier weeks are left alone, except for a player whose tag is about his last game (`carried`). */
   week: number
   /** Straight games his team has played without him through this week (see `missedGames`). */
   missed: (id: string) => number | undefined
@@ -209,12 +212,16 @@ export interface AvailabilityCtx {
  */
 export function withAvailability(base: Scorer, ctx: AvailabilityCtx): Scorer & { availability: (id: string, week: number) => Availability; covers: (id: string, week: number) => number } {
   const hurt: string[] = []
+  /** The last week his tag is about. */
+  const known = (id: string) => (ctx.players.get(id)?.week?.carried ? ctx.week - 1 : ctx.week)
+  let anyCarried = false
   const byGroup = new Map<string, string[]>()
   for (const p of ctx.players.values()) {
     if (!p.team || !SKILL.has(p.pos)) continue
     const key = `${p.team}-${p.pos}`
     byGroup.set(key, [...(byGroup.get(key) ?? []), p.id])
-    if (SITTING.has(p.injury ?? '') || p.injury === 'IR' || p.injury === 'PUP' || p.status === 'Injured Reserve' || p.status === 'PUP')
+    if (p.week?.carried) anyCarried = true
+    if (SITTING.has(tagNow(p)) || p.injury === 'IR' || p.injury === 'PUP' || p.status === 'Injured Reserve' || p.status === 'PUP')
       hurt.push(p.id)
   }
 
@@ -227,7 +234,7 @@ export function withAvailability(base: Scorer, ctx: AvailabilityCtx): Scorer & {
 
   const availCache = new Map<string, Availability>()
   const availability = (id: string, week: number): Availability => {
-    if (week <= ctx.week) return FULL
+    if (week <= known(id)) return FULL
     const key = `${id}:${week}`
     let a = availCache.get(key)
     if (!a) {
@@ -235,7 +242,7 @@ export function withAvailability(base: Scorer, ctx: AvailabilityCtx): Scorer & {
       const started = !!lv && lv.state !== 'pre'
       const p = ctx.players.get(id)
       const start = injuryStart(p, ctx.missed(id), { started, played: started && ctx.playedNow(id) })
-      a = !start ? FULL : ruledOut(p!, week) ? { plays: 0, kept: 1 } : outlook(start, p!.pos, week - ctx.week)[week - ctx.week - 1]
+      a = !start ? FULL : ruledOut(p!, week) ? { plays: 0, kept: 1 } : outlook(start, p!.pos, week - known(id))[week - known(id) - 1]
       availCache.set(key, a)
     }
     return a
@@ -290,11 +297,36 @@ export function withAvailability(base: Scorer, ctx: AvailabilityCtx): Scorer & {
     return out
   }
 
+  const alone = (week: number) => week < ctx.week || (week === ctx.week && !anyCarried)
   const adjust = (fn: (id: string, week: number) => number) => (id: string, week: number) => {
     const raw = fn(id, week)
-    if (week <= ctx.week) return raw
+    if (alone(week)) return raw
     const a = availability(id, week)
     return Math.round((raw * a.plays * a.kept + (bumpsFor(week).get(id) ?? 0)) * 100) / 100
   }
-  return { ...base, points: adjust(base.points), proj: adjust(base.proj), ahead: adjust(base.ahead), availability, covers: (id, week) => (week > ctx.week ? (bumpsFor(week).get(id) ?? 0) : 0) }
+  const points = adjust(base.points)
+  const covers = (id: string, week: number) => (alone(week) ? 0 : (bumpsFor(week).get(id) ?? 0))
+  // The rest of what's shown for this week has to agree with those points.
+  const moved = (id: string) => anyCarried && (availability(id, ctx.week) !== FULL || covers(id, ctx.week) > 0)
+  const live: Scorer['live'] = (id) => {
+    const lv = base.live(id)
+    if (!lv || lv.state !== 'pre' || !moved(id)) return lv
+    const x = points(id, ctx.week)
+    return { ...lv, proj: x, before: x, ahead: x, total: x, plays: availability(id, ctx.week).plays }
+  }
+  const detail: Scorer['detail'] = (id, week) => {
+    const d = base.detail(id, week)
+    if (!d || week !== ctx.week || !moved(id)) return d
+    const cover = covers(id, week)
+    const x = points(id, week)
+    const health = Math.round((x - cover - d.points) * 100) / 100
+    return {
+      ...d, points: x, ifPlays: d.ifPlays + cover,
+      contrib: { ...d.contrib, ...(health && { health: (d.contrib.health ?? 0) + health }), ...(cover && { covering: (d.contrib.covering ?? 0) + cover }) },
+    }
+  }
+  return {
+    ...base, points, proj: adjust(base.proj), ahead: adjust(base.ahead), availability, covers, live, detail,
+    ifPlays: (id, week) => base.ifPlays(id, week) + (week === ctx.week ? covers(id, week) : 0),
+  }
 }

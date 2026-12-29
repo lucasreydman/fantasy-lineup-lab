@@ -29,6 +29,8 @@ export interface InjuryReport {
   concussion: boolean
   /** when it was reported; 0 = undated */
   at: number
+  /** the note itself says he won't play: the next `game`, or for `weeks` (see `outIsOld`) */
+  ruled?: 'game' | 'weeks'
 }
 
 export interface PracticeInfo {
@@ -93,6 +95,16 @@ const NEGATED = /\b(not|\w+n['’]t|never)( yet| been| officially| fully){0,3} (
 // "it's unclear whether he will play" decides nothing.
 const UNDECIDED = /\b(if|whether|unless|until|unclear|uncertain|hopes?|hoping|hopeful)\b/i
 
+const MISSES_WEEKS = /\bmiss (?:the )?(?:(?:final|rest|remainder|remaining|multiple|several|at least)\b|(?:next )?\w+[- ](?:to[- ]\w+[- ])?(?:weeks|games))|\bout for the (?:season|year)|\b(?:will|set to|expected to) (?:undergo|have|require) [^.;]*surgery/i
+const NO_PRACTICE_WEEK = /(?:won['’]t|will not|not expected to) practice (?:at all )?this week/i
+
+/** Does an ESPN note say he's out of the next game, or out for weeks? A bare "out" is only last week's status. */
+export function readRuling(text: string): 'game' | 'weeks' | undefined {
+  const t = text.replace(/&#0?39;|&#x27;|&rsquo;/g, '’').replace(/\b[Ww]ith (?!Week\b|\w+day\b)(?=[A-Z])[^,.;]*/g, ' ')
+  const says = (re: RegExp) => t.split(/[.;]\s+/).some((s) => re.test(s) && !NEGATED.test(s) && !UNDECIDED.test(s) && !/\b(?:could|may|might)\b/i.test(s))
+  return says(MISSES_WEEKS) ? 'weeks' : says(WONT_PLAY) || says(NO_PRACTICE_WEEK) ? 'game' : undefined
+}
+
 /** what one ESPN note says about practice and Sunday */
 export function readNote(text: string): { practice: Practice | null; status: string | null; official: boolean } {
   const t = text
@@ -141,13 +153,14 @@ export function parseEspnInjuries(data: EspnInjuries, now: number): InjuryReport
     const text = i.shortComment ?? ''
     const note = now - at <= NOTE_FRESH_MS ? readNote(text) : { practice: null, status: null, official: false }
     const listed = ESPN_FEED_STATUS[i.status] ?? null
+    const ruled = readRuling(text)
     out.push({
       espnId: Number(/\/id\/(\d+)/.exec(i.athlete.links?.[0]?.href ?? '')?.[1] ?? 0),
       name: i.athlete.displayName, team: teamAbbr(t.displayName), pos: pos === 'PK' ? 'K' : pos,
       // A player ESPN has down as active isn't the one a "won't play" in his note is about.
       status: listed ? worse(listed, note.status) : null,
       practice: note.practice, official: note.official, cleared: false,
-      concussion: /concussion/i.test(text), at,
+      concussion: /concussion/i.test(text), at, ...(ruled && { ruled }),
     })
   }
   return out
@@ -242,6 +255,36 @@ export function playChance(status: string | null, pos: string | null, r: Practic
   if (r.concussion) return r.practice === 'full' ? 0.93 : 0.35
   return r.practice === 'full' ? (qb ? 0.95 : 0.98) : qb ? 0.5 : 0.8
 }
+
+/** a note this close to kickoff was written after his team's last game */
+const SINCE_LAST_MS = 6.9 * 24 * 3_600_000
+/** "out 2-4 weeks" is believed this long */
+const WEEKS_MS = 21 * 24 * 3_600_000
+/** the week's first practice reports are in by about here (Wednesday, for a Sunday game) */
+const FIRST_REPORT_MS = 4 * 24 * 3_600_000
+
+/**
+ * Is an Out or Doubtful tag still about the last game? Every source leaves it up, and ESPN dates it
+ * again, until the new week's reports: NFL.com's page for the new week starts as a copy of the old one.
+ * Until this week's game statuses are due it only counts if a note since says he's out of this one too.
+ * `practiced`: he's still tagged, but has practiced this week, which is what the odds should go by.
+ */
+export function outIsOld(status: string | null, r: Pick<InjuryReport, 'ruled' | 'at' | 'practice'> | undefined, kickoff: number | null | undefined, now: number): 'waiting' | 'practiced' | null {
+  if ((status !== 'Out' && status !== 'Doubtful') || !kickoff || kickoff - now <= EARLY_MS) return null
+  if (r?.ruled === 'weeks' && now - r.at < WEEKS_MS) return null
+  if (r?.ruled === 'game' && kickoff - r.at < SINCE_LAST_MS) return null
+  return kickoff - now < FIRST_REPORT_MS && (r?.practice === 'limited' || r?.practice === 'full') ? 'practiced' : 'waiting'
+}
+
+/** What of a report can be about this week's game: until practices and game statuses are due, the ones listed are last week's. */
+export function thisWeeks(r: InjuryReport, kickoff: number | null | undefined, now: number): InjuryReport {
+  const left = kickoff ? kickoff - now : 0
+  if (left <= EARLY_MS) return r
+  return { ...r, cleared: false, official: false, practice: practiceDue(kickoff, now) ? r.practice : null }
+}
+
+/** Can a practice listed now be this week's? */
+export const practiceDue = (kickoff: number | null | undefined, now: number) => !kickoff || kickoff - now <= FIRST_REPORT_MS
 
 /** Sleeper's own practice field, for when neither report lists him */
 export function sleeperPractice(prac: string | null | undefined): Practice | null {
