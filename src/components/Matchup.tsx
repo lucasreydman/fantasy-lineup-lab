@@ -12,7 +12,7 @@ import { useLeagueBoard } from '../lib/useProjections'
 import { NumberKeyButton } from './NumberKey'
 import { useLiveWeek } from '../lib/useLiveWeek'
 import type { LiveWeek } from '../lib/live'
-import { BoardSheet } from './BoardSheet'
+import { BoardSheet, opponentOf } from './BoardSheet'
 import { BEST_BALL_LOW } from './bits'
 import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
@@ -172,6 +172,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
   const last = game && lastPlayers(game, league.settings.best_ball === 1)
 
   const sleeperOf = (id: string) => board.scorer.detail(id, currentWeek)?.sleeper
+  const opponent = (id: string) => opponentOf(board.projections.get(id), currentWeek)
 
   return (
     <div className="space-y-4">
@@ -309,9 +310,9 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                 {!seasonOver && <CompareSwitch lab={board.lab} className="border-b border-line/60 px-3 sm:px-4" />}
                 {sides[0].starters.map((s, i) => (
                   <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2 border-b border-line/60 px-3 py-1.5 last:border-b-0 sm:px-4 sm:py-2">
-                    <PlayerCell line={s.line} players={players} sleeper={sleeperOf} onOpen={seasonOver ? undefined : setCard} />
+                    <PlayerCell line={s.line} players={players} sleeper={sleeperOf} opponent={opponent} onOpen={seasonOver ? undefined : setCard} />
                     <span className="flex self-center"><SlotBadge slot={s.slot} /></span>
-                    <PlayerCell line={sides[1].starters[i]?.line ?? null} players={players} sleeper={sleeperOf} onOpen={seasonOver ? undefined : setCard} right />
+                    <PlayerCell line={sides[1].starters[i]?.line ?? null} players={players} sleeper={sleeperOf} opponent={opponent} onOpen={seasonOver ? undefined : setCard} right />
                   </div>
                 ))}
               </section>
@@ -331,9 +332,9 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                 {showBench &&
                   Array.from({ length: Math.max(sides[0].bench.length, sides[1].bench.length) }, (_, i) => (
                     <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2 border-t border-line/60 px-3 py-1.5 sm:px-4 sm:py-2">
-                      <PlayerCell line={sides[0].bench[i] ?? null} players={players} sleeper={sleeperOf} onOpen={seasonOver ? undefined : setCard} empty="" />
+                      <PlayerCell line={sides[0].bench[i] ?? null} players={players} sleeper={sleeperOf} opponent={opponent} onOpen={seasonOver ? undefined : setCard} empty="" />
                       <span className="flex self-center"><SlotBadge slot="BN" /></span>
-                      <PlayerCell line={sides[1].bench[i] ?? null} players={players} sleeper={sleeperOf} onOpen={seasonOver ? undefined : setCard} right empty="" />
+                      <PlayerCell line={sides[1].bench[i] ?? null} players={players} sleeper={sleeperOf} opponent={opponent} onOpen={seasonOver ? undefined : setCard} right empty="" />
                     </div>
                   ))}
               </section>
@@ -469,7 +470,7 @@ function Score({ side, me, right, seed, played, bestBall }: { side: Side; me: bo
 }
 
 function PlayerCell({
-  line, players, sleeper, onOpen, right, empty = 'Empty slot',
+  line, players, sleeper, opponent, onOpen, right, empty = 'Empty slot',
 }: {
   line: LiveLine | null
   players: Map<string, Player>
@@ -477,6 +478,8 @@ function PlayerCell({
   onOpen?: (id: string) => void
   /** Sleeper's own projection for him. */
   sleeper: (id: string) => number | undefined
+  /** Who his team plays, e.g. "@ ARI". */
+  opponent: (id: string) => string
   right?: boolean
   empty?: string
 }) {
@@ -490,6 +493,14 @@ function PlayerCell({
   const state = g?.state === 'in' ? 'live' : g?.state === 'post' ? 'final' : 'pre'
   // The finished season's card is the scores alone.
   const { main, note } = onOpen ? weekNumbers(state, { ...line, total: line.live }) : { main: line.actual, note: '' }
+  const who = (
+    <span>
+      <PosText pos={pos} /> {onOpen && p?.team}
+    </span>
+  )
+  const vs = onOpen && !line.bye && opponent(line.id) ? <span>{solid(opponent(line.id))}</span> : null
+  const when = onOpen && status ? <span className={statusTone}>{status}</span> : null
+  const practice = onOpen && !line.bye && (!g || g.state === 'pre') && (p?.week?.carried || p?.week?.status === 'Questionable') ? <PracticeNote player={p} plays={line.plays} /> : null
   return (
     <button
       type="button"
@@ -506,12 +517,20 @@ function PlayerCell({
           {onOpen && <InjuryTag player={p} />}
         </span>
         <Dots end={right} className="text-[10.5px] text-muted sm:text-[11px]">
-          <span>
-            <PosText pos={pos} /> {onOpen && p?.team}
-          </span>
-          {onOpen && status && <span className={statusTone}>{status}</span>}
-          {onOpen && !line.bye && (!g || g.state === 'pre') && <PracticeNote player={p} plays={line.plays} />}
+          {who}
+          {vs}
+          {when && <span className="max-sm:hidden">{when}</span>}
+          {practice && <span className="max-sm:hidden">{practice}</span>}
         </Dots>
+        {/* Phones: always its own line, where a half is too narrow for both. */}
+        {(when || practice) && (
+          <span className="block sm:hidden">
+            <Dots end={right} className="text-[10.5px] text-muted">
+              {when}
+              {practice}
+            </Dots>
+          </span>
+        )}
       </span>
       {/* Phones: his picture and points over the name, which gets the whole half. */}
       <span className={`shrink-0 max-sm:flex max-sm:items-center max-sm:gap-2 ${right ? 'max-sm:flex-row-reverse sm:text-left' : 'sm:text-right'}`}>
