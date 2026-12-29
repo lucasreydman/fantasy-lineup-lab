@@ -3,7 +3,8 @@ import { roundOfWeek, type Brackets } from './bracket'
 import type { LiveWeek } from './live'
 import { clocksFrom, getGameClocks, inGameFactor, type GameClock } from './liveMatchup'
 import { playoffRounds } from './power'
-import { carryPairs, getBrackets, getMatchupRows, getPlayerNews } from './sleeper'
+import { carryPairs, getMatchupRows, getPlayerNews } from './sleeper'
+import { loadBrackets, pairFromBracket } from './settle'
 import type { League, MatchupRow } from './types'
 
 const MINUTE = 60_000
@@ -111,12 +112,12 @@ export function useLiveWeek(
       getMatchupRows(league.league_id, week),
       // A replayed week hasn't kicked off, whatever the scoreboard says.
       shared || league.replay ? Promise.resolve(null) : getGameClocks(league.season, week).catch(() => new Map<string, GameClock>()),
-      round > 0 ? getBrackets(league.league_id).catch(() => null) : Promise.resolve(null),
+      round > 0 ? loadBrackets(league, week).catch(() => null) : Promise.resolve(null),
       Promise.all(before.map((w) => getMatchupRows(league.league_id, w))),
     ]).then(
       ([r, g, b, prev]) => {
         if (!live) return
-        setGot({ week, rows: carryPairs(r, prev[prev.length - 1]) })
+        setGot({ week, rows: pairFromBracket(carryPairs(r, prev[prev.length - 1]), b, league.settings, week) })
         if (g) setGames(g)
         if (b) setBrackets(b)
         setEarlier(pointsSoFar(prev))

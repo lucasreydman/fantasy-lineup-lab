@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { choppedPlaces, roundOfWeek, seasonResult } from '../lib/bracket'
+import { choppedPlaces, roundOfWeek, seasonResult, unofficialNote, unofficialWeek } from '../lib/bracket'
 import { lineupAt, starterSlots } from '../lib/lineup'
 import { playoffRounds } from '../lib/power'
 import { choppedWeek, finalWeek } from '../lib/season'
-import { carryPairs, getBrackets, getMatchupRows, getRenewal, pairRows } from '../lib/sleeper'
+import { loadBrackets } from '../lib/settle'
+import { carryPairs, getMatchupRows, getRenewal, pairRows } from '../lib/sleeper'
 import type { BracketMatch, League, MatchupRow, Player, Team } from '../lib/types'
 import { Card, Empty, WeekNav } from './bits'
 import { LongTermTeams } from './LongTerm'
@@ -70,7 +71,7 @@ function Ending({ league, teams, players, meRosterId, over, view, refresh }: Pro
   useEffect(() => {
     if (!over) return
     let live = true
-    getBrackets(league.league_id).then(
+    loadBrackets(league, finalWeek(league) + 1).then(
       (b) => {
         if (!live) return
         setWinners(b.winners)
@@ -81,7 +82,7 @@ function Ending({ league, teams, players, meRosterId, over, view, refresh }: Pro
     return () => {
       live = false
     }
-  }, [league.league_id, over, refresh, attempt])
+  }, [league, over, refresh, attempt])
 
   const arrived = useArrived(!!winners)
   const me = teams.find((t) => t.rosterId === meRosterId)!
@@ -126,6 +127,7 @@ function Ending({ league, teams, players, meRosterId, over, view, refresh }: Pro
       </div>
     )
   const { wins, losses, ties, pf } = me.record
+  const unofficial = unofficialWeek({ winners })
   const winner = champion !== null && champion !== meRosterId ? teams.find((t) => t.rosterId === champion) : undefined
   return (
     <div className="mb-4 space-y-4">
@@ -139,6 +141,7 @@ function Ending({ league, teams, players, meRosterId, over, view, refresh }: Pro
             Champion: <TeamAvatar url={winner.avatarUrl} name={winner.name} size={18} /> <span className="min-w-0 break-words font-semibold text-ink">{winner.name}</span>
           </span>
         )}
+        {unofficial && <span className="mt-1 block">{unofficialNote(unofficial)}</span>}
         {winners.length > 0 && !places && <span className="block">Sleeper hasn't posted the final yet.</span>}
       </Banner>
       {lineups}

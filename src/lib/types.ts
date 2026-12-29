@@ -168,6 +168,8 @@ export interface BracketMatch {
   p?: number | null
   t1_from?: { w?: number; l?: number } | null
   t2_from?: { w?: number; l?: number } | null
+  /** Settled here on the final scores, not posted by Sleeper yet: the week it was played (see settle.ts). */
+  unofficial?: number
 }
 
 /** A roster's line in Sleeper's weekly matchups feed: live points and the lineup set. */

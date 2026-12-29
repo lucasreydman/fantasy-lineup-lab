@@ -18,9 +18,10 @@ import { firstLock, leagueNumbers, sitsOut, teamNow, tooClose, type Todo } from 
 import { withCurrentInjuries } from './reports'
 import { makeScorer, withLive, type ProjectionMode } from './scoring'
 import { isChopped, playoffWeeks, weekFor } from './season'
-import { buildTeams, carryPairs, getBrackets, getMatchupRows, getPlayers, getState, getWeekProjections, pairRows, startsDefenders } from './sleeper'
+import { buildTeams, carryPairs, getMatchupRows, getPlayers, getState, getWeekProjections, pairRows, startsDefenders } from './sleeper'
 import type { League, LeagueUser, MatchupRow, NflState, Player, PlayerProjections, Roster, Team } from './types'
 import { hurtInGame, pointsSoFar, roundWeeksOf } from './useLiveWeek'
+import { loadBrackets, pairFromBracket } from './settle'
 import { availabilityOn, getAbsences, type Absences } from './useProjections'
 
 /** A move in words, with a player where one is named. */
@@ -319,11 +320,11 @@ export function leagueChecker(state: NflState, mode: ProjectionMode): LeagueChec
         shared,
         weeksFor(league),
         getMatchupRows(id, week).then((rows) => ({ rows, at: Date.now() })),
-        roundOfWeek(league.settings, week) > 0 ? getBrackets(id) : null,
+        roundOfWeek(league.settings, week) > 0 ? loadBrackets(league, week) : null,
         Promise.all(roundWeeks.filter((w) => w < week).map((w) => getMatchupRows(id, w))),
         isDynasty(league) ? getValues().catch(() => null) : null,
       ])
-      const rows = carryPairs(got.rows, before[before.length - 1])
+      const rows = pairFromBracket(carryPairs(got.rows, before[before.length - 1]), brackets, league.settings, week)
       const factors = live.anyLive
         ? await hurtInGame(rows, pairRows(rows).find((p) => p.includes(me.rosterId)) ?? [me.rosterId], clocksFrom(live), (x) => players.get(x)?.team)
         : new Map<string, number>()

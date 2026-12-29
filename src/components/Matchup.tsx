@@ -1,6 +1,6 @@
 import { FieldBar } from './FieldBar'
 import { useCallback, useMemo, useState } from 'react'
-import { describeStatus, matchName, playoffSeeds, roundOfWeek, seasonStatus, sidesOf, standingOrder, TONE_CLASS, type SeasonStatus } from '../lib/bracket'
+import { describeStatus, matchName, playoffSeeds, roundOfWeek, seasonStatus, sidesOf, standingOrder, TONE_CLASS, unofficialNote, type SeasonStatus } from '../lib/bracket'
 import { chopFor, chopLabel, chopTone, type Chop } from '../lib/chopped'
 import { allPlayed, bestNote, gameFor, lastPlayers, winLabel, type LastPlayers, type LiveLine, type Side } from '../lib/liveMatchup'
 import { playoffRounds } from '../lib/power'
@@ -188,6 +188,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
               Refresh
             </button>
           </Dots>}
+          {!seasonOver && myStatus?.unofficial && <p className="mt-0.5 text-[12px] text-muted">{unofficialNote(myStatus.unofficial)}</p>}
         </div>
         {!seasonOver && <ProjectionNote mode={mode} blend={board.blend} />}
       </div>
