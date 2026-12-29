@@ -26,6 +26,7 @@ import { BoardSheet, opponentOf } from './BoardSheet'
 import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
 import { shortName } from './PlayerRow'
+import { CompareSwitch, VsSleeper } from './Compare'
 import { ProjectionNote } from './ProjectionNote'
 import { Dots, fmt1, gainOf, glue, GradeChip, InjuryTag, kickLabel, PlayerAvatar, PosText, plainError, PracticeNote, signed, SlotBadge, solid, TeamAvatar, tierColor } from './ui'
 
@@ -300,6 +301,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
     const at = w === currentWeek ? board.scorer.live(id) : null
     const lv = at && withNews(at, week.factorOf(id))
     const odds = actual === undefined ? playOdds(id, w) : null
+    const sleeper = actual === undefined && opp !== 'BYE' ? board.scorer.detail(id, w)?.sleeper : undefined
     const when = lv ? gameLabel(lv.game) : ''
     const flags = actual === undefined ? unsaid(playerFlags(p, { currentWeek, rosWeeks, points: board.scorer.proj, proj: board.projections.get(id) }), p) : []
     return (
@@ -355,12 +357,14 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
             >
               {weekNumbers(lv.state, lv).note}
             </span>
+            <VsSleeper ours={lv.state === 'final' ? lv.before : null} sleeper={sleeper} />
           </span>
         ) : odds !== null ? (
           // He plays or he doesn't: what he'd score if he does, and the odds, not an average of the two.
           <span className="tabular text-right leading-tight" title={`Expected ${fmt1(pts)}: ${fmt1(pts / odds)} if he plays, ${pctOf(odds)} chance he does`}>
             <span className="block text-[14px] font-semibold text-muted">{fmt1(pts / odds)}</span>
             <span className="block text-[10.5px] whitespace-nowrap text-warn">if he plays</span>
+            <VsSleeper ours={pts / odds} sleeper={sleeper} />
           </span>
         ) : (
           <span
@@ -369,6 +373,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
           >
             {fmt1(pts)}
             {actual === undefined && opp !== 'BYE' && <span className="block text-[10.5px] font-normal text-faint">proj</span>}
+            <VsSleeper ours={pts} sleeper={sleeper} />
           </span>
         )}
       </button>
@@ -820,6 +825,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
               ) : null
             }
           >
+            {viewWeek >= currentWeek && <CompareSwitch lab={board.lab} className="border-b border-line/60 px-4" />}
             {bestBall && (viewWeek > currentWeek || (viewWeek === currentWeek && !weekDone)) && (
               <p className="border-b border-line/60 px-4 py-2 text-[11.5px] text-muted">{BEST_BALL_LOW}</p>
             )}

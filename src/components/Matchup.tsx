@@ -17,6 +17,7 @@ import { BEST_BALL_LOW } from './bits'
 import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
 import { nameWrap, shortName } from './PlayerRow'
+import { CompareSwitch, VsSleeper } from './Compare'
 import { ProjectionNote } from './ProjectionNote'
 import { Dots, fmt1, glue, InjuryTag, PlayerAvatar, PosText, plainError, PracticeNote, SlotBadge, solid, TeamAvatar } from './ui'
 
@@ -170,6 +171,8 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
   const best = game && bestNote(game)
   const last = game && lastPlayers(game, league.settings.best_ball === 1)
 
+  const sleeperOf = (id: string) => board.scorer.detail(id, currentWeek)?.sleeper
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -303,11 +306,12 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                   <span className="w-9 sm:w-11" />
                   <span className="text-right">{seasonOver ? 'Points' : <NumberKeyButton lab={board.lab} />}</span>
                 </header>
+                {!seasonOver && <CompareSwitch lab={board.lab} className="border-b border-line/60 px-3 sm:px-4" />}
                 {sides[0].starters.map((s, i) => (
                   <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2 border-b border-line/60 px-3 py-1.5 last:border-b-0 sm:px-4 sm:py-2">
-                    <PlayerCell line={s.line} players={players} onOpen={seasonOver ? undefined : setCard} />
+                    <PlayerCell line={s.line} players={players} sleeper={sleeperOf} onOpen={seasonOver ? undefined : setCard} />
                     <span className="flex self-center"><SlotBadge slot={s.slot} /></span>
-                    <PlayerCell line={sides[1].starters[i]?.line ?? null} players={players} onOpen={seasonOver ? undefined : setCard} right />
+                    <PlayerCell line={sides[1].starters[i]?.line ?? null} players={players} sleeper={sleeperOf} onOpen={seasonOver ? undefined : setCard} right />
                   </div>
                 ))}
               </section>
@@ -327,9 +331,9 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                 {showBench &&
                   Array.from({ length: Math.max(sides[0].bench.length, sides[1].bench.length) }, (_, i) => (
                     <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2 border-t border-line/60 px-3 py-1.5 sm:px-4 sm:py-2">
-                      <PlayerCell line={sides[0].bench[i] ?? null} players={players} onOpen={seasonOver ? undefined : setCard} empty="" />
+                      <PlayerCell line={sides[0].bench[i] ?? null} players={players} sleeper={sleeperOf} onOpen={seasonOver ? undefined : setCard} empty="" />
                       <span className="flex self-center"><SlotBadge slot="BN" /></span>
-                      <PlayerCell line={sides[1].bench[i] ?? null} players={players} onOpen={seasonOver ? undefined : setCard} right empty="" />
+                      <PlayerCell line={sides[1].bench[i] ?? null} players={players} sleeper={sleeperOf} onOpen={seasonOver ? undefined : setCard} right empty="" />
                     </div>
                   ))}
               </section>
@@ -465,12 +469,14 @@ function Score({ side, me, right, seed, played, bestBall }: { side: Side; me: bo
 }
 
 function PlayerCell({
-  line, players, onOpen, right, empty = 'Empty slot',
+  line, players, sleeper, onOpen, right, empty = 'Empty slot',
 }: {
   line: LiveLine | null
   players: Map<string, Player>
   /** Left out once the season is over: the card is about games to come. */
   onOpen?: (id: string) => void
+  /** Sleeper's own projection for him. */
+  sleeper: (id: string) => number | undefined
   right?: boolean
   empty?: string
 }) {
@@ -517,6 +523,7 @@ function PlayerCell({
           <span className={`tabular block text-[14px] font-bold max-sm:leading-tight ${onOpen && (line.bye || state === 'pre') ? 'text-muted' : ''}`}>{onOpen && line.bye ? '–' : fmt1(main)}</span>
           {onOpen && <span className="tabular block text-[10.5px] whitespace-nowrap text-muted max-sm:leading-tight">{line.bye ? 'bye' : note}</span>}
         </span>
+        {onOpen && !line.bye && <VsSleeper ours={state === 'pre' ? main : state === 'final' ? line.before : null} sleeper={sleeper(line.id)} right={!right} />}
       </span>
     </button>
   )

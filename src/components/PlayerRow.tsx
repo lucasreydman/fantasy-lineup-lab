@@ -5,6 +5,7 @@ import { weekNumbers, type PlayerLive } from '../lib/scoring'
 import type { Player, PlayerProjections } from '../lib/types'
 import { useDraggable } from '../lib/touchDrag'
 import { tagOf, type Flag } from '../lib/flags'
+import { VsSleeper } from './Compare'
 import { PlayerSheet } from './PlayerSheet'
 import { PhoneAction, RowActionsInline, type RowAction } from './RowActions'
 import { Dots, fmt, InjuryTag, PlayerAvatar, PosText, PracticeNote, signed, SlotBadge, solid, tierColor, TIER_HINT } from './ui'
@@ -252,6 +253,7 @@ export function PlayerRow({
             </div>
           )
         )}
+        {!bye && <VsSleeper ours={!playing ? points : playing.state === 'final' ? playing.before : null} sleeper={blend?.sleeper} />}
       </PointsCell>
       {sheet && (
         <PlayerSheet

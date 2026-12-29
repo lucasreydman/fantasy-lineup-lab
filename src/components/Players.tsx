@@ -16,6 +16,8 @@ import { Loader } from './Loader'
 import { shortName } from './PlayerRow'
 import { useLongTerm } from '../lib/useLongTerm'
 import { LongTermPlayers } from './LongTerm'
+import { useCompare } from '../lib/compare'
+import { CompareSwitch, VsSleeper } from './Compare'
 import { ProjectionNote } from './ProjectionNote'
 import { LostForGood, Who } from './bits'
 import { Dots, fmt1, gainOf, GradeChip, InjuryTag, PlayerAvatar, plainError, posColor, PosText, PracticeNote, signed, solid, TeamAvatar } from './ui'
@@ -436,6 +438,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, li
           players={players}
           ownerOf={ownerOf}
           meRosterId={meRosterId}
+          weeks={win === 'week' ? [currentWeek] : rankWeeks}
           currentWeek={currentWeek}
           backOf={backOf}
           onOpen={setCard}
@@ -533,7 +536,7 @@ const GRID =
   'grid items-center gap-x-3 grid-cols-[1.75rem_minmax(0,1fr)_3.5rem] lg:grid-cols-[2rem_minmax(0,1.5fr)_6.75rem_4.5rem_minmax(0,1fr)_3.5rem_3.5rem_3.5rem_8.5rem]'
 
 function RankList({
-  rows, all, top, win, math, board, players, ownerOf, meRosterId, currentWeek, backOf, onOpen,
+  rows, all, top, win, math, board, players, ownerOf, meRosterId, currentWeek, weeks, backOf, onOpen,
 }: {
   rows: PlayerRank[]
   all: boolean
@@ -545,6 +548,8 @@ function RankList({
   ownerOf: Map<string, Team>
   meRosterId: number
   currentWeek: number
+  /** The weeks the numbers cover. */
+  weeks: number[]
   backOf: (id: string) => ReturnOdds | null
   onOpen: (id: string) => void
 }) {
@@ -553,11 +558,19 @@ function RankList({
   const tierOf = (r: PlayerRank) => (all ? r.tier : r.posTier)
   const counts = new Map<number | null, number>()
   for (const r of rows) counts.set(tierOf(r), (counts.get(tierOf(r)) ?? 0) + 1)
+  const comparing = useCompare()
+  /** Sleeper's projection, per game over the weeks shown. */
+  const sleeperOf = (id: string) => {
+    if (!comparing || !board.lab) return undefined
+    const games = weeks.map((w) => board.scorer.detail(id, w)?.sleeper ?? 0).filter((x) => x > 0)
+    return games.length ? games.reduce((a, b) => a + b, 0) / games.length : win === 'week' && opponentOf(board.projections.get(id), currentWeek) === 'BYE' ? undefined : 0
+  }
   // In a position view, the first row past the league's starter count gets the starter line above it.
   const lineAt = all ? -1 : rows.findIndex((r) => r.posRank > (math.get(r.pos)?.starters ?? Infinity))
 
   return (
     <div className="overflow-hidden rounded-2xl bg-panel">
+      <CompareSwitch lab={board.lab} className="border-b border-line px-3 sm:px-4" />
       <div className={`${GRID} border-b border-line px-3 py-2.5 text-[12px] font-semibold whitespace-nowrap text-muted sm:px-4`}>
         <span>#</span>
         <span>Player</span>
@@ -664,6 +677,7 @@ function RankList({
                   <span className="block text-[10.5px] font-normal whitespace-nowrap text-muted lg:hidden">
                     {win === 'week' ? (lv?.state === 'final' ? `proj ${fmt1(lv.before)}` : `${lv?.state === 'live' ? 'pace' : 'proj'} ${fmt1(r.total)}`) : `${fmt1(r.ppg)}/g`}
                   </span>
+                  <VsSleeper ours={win !== 'week' ? r.ppg : lv?.state === 'live' ? null : lv?.state === 'final' ? lv.before : r.total} sleeper={sleeperOf(r.id)} />
                 </span>
               </span>
             </button>

@@ -17,6 +17,7 @@ import { playerFlags, type Flag } from '../lib/flags'
 import { DropDock } from './DropDock'
 import { opponentLabel } from './PlayerRow'
 import { PlayerSheet } from './PlayerSheet'
+import { CompareSwitch } from './Compare'
 import { ProjectionNote } from './ProjectionNote'
 import { TradeAlerts } from './TradeAlerts'
 import { useArrived } from '../lib/arrive'
@@ -506,6 +507,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
             )}
           </div>
 
+          <CompareSwitch lab={mode === 'lab' && !!blend.ctx} className="rounded-xl bg-panel px-4" />
           <div className="grid items-start gap-4 xl:grid-cols-2">
             <TeamPanel {...panelFor(me, 'me')} label="You" team={me} otherTeamName={partner.name} ev={meEval} />
             <TeamPanel {...panelFor(partner, 'partner')} label="Trade partner" team={partner} otherTeamName={me.name} ev={partnerEval} />
