@@ -89,7 +89,7 @@ describe('reading the feeds', () => {
         'sport_id', 'over_under_lines', 'stat_value', 'status', 'options', 'choice', 'american_price', 'over_under', 'appearance_stat', 'appearance_id', 'stat'],
       good: [
         { name: 'Nico Collins', home: 'PHI', away: 'HOU', market: 'rec_yds', line: 52.5, overProb: 0.5, books: 1, sources: ['underdog'] },
-        { name: 'Nico Collins', home: 'PHI', away: 'HOU', market: 'atd', line: null, overProb: near(0.382), books: 1, sources: ['underdog'] },
+        { name: 'Nico Collins', home: 'PHI', away: 'HOU', market: 'atd', line: null, overProb: near(0.382), price: 150, books: 1, sources: ['underdog'] },
       ],
     },
     'ESPN lines': {

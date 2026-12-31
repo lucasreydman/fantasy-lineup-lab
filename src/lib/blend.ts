@@ -260,8 +260,8 @@ export interface PlayerMarket {
   props: Partial<Record<PropMarket, PropLine>>
   team: string | null
   game: TeamGame | null
-  /** Where his team's implied total ranks among the `of` teams with one (1 is the highest). */
-  rank: { at: number; of: number } | null
+  /** Where his team's implied total ranks among the `of` teams with one (1 is the highest). For a defense, the team it's facing. */
+  rank: { team: string; at: number; of: number } | null
 }
 
 /**
@@ -273,11 +273,11 @@ function shown(g: TeamGame | undefined): TeamGame | null {
   return g.total == null || g.spread == null ? g : { ...g, implied: (g.total - g.spread) / 2, oppImplied: (g.total + g.spread) / 2 }
 }
 
-function playerMarket(ctx: BlendCtx, id: string, team: string | null): PlayerMarket {
+function playerMarket(ctx: BlendCtx, id: string, team: string | null, pos: string | null): PlayerMarket {
   const game = shown(team ? ctx.gamesByTeam.get(team) : undefined)
   const all = [...ctx.gamesByTeam.values()].flatMap((g) => shown(g)?.implied ?? [])
-  const mine = game?.implied
-  return { props: ctx.propsById.get(id) ?? {}, team, game, rank: mine == null ? null : { at: 1 + all.filter((x) => x > mine).length, of: all.length } }
+  const [who, mine] = pos === 'DEF' ? [game?.opp, game?.oppImplied] : [team, game?.implied]
+  return { props: ctx.propsById.get(id) ?? {}, team, game, rank: !who || mine == null ? null : { team: who, at: 1 + all.filter((x) => x > mine).length, of: all.length } }
 }
 
 const MARKET_STAT: Partial<Record<PropMarket, string>> = {
@@ -572,5 +572,5 @@ export function blendPlayer(
       points = r2(points * f)
     }
   }
-  return { points, sleeper, ifPlays, healthy, contrib, stats, ...(priced && { market: playerMarket(ctx, id, team) }) }
+  return { points, sleeper, ifPlays, healthy, contrib, stats, ...(priced && { market: playerMarket(ctx, id, team, pos) }) }
 }

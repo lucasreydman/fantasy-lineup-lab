@@ -31,9 +31,9 @@ describe('bookText', () => {
     expect(text(prop('pass_tds', 1.5, 0.4))).toEqual({ main: '1.5', note: '60% under' })
     expect(text(prop('rec', 4.5, 0.51))).toEqual({ main: '4.5', note: null })
   })
-  it('gives a touchdown its price, or its chance without one', () => {
-    expect(text(prop('atd', null, 0.56, -140), true)).toEqual({ main: '−140', note: '56%' })
-    expect(text(prop('atd', null, 0.3, 210), true)).toEqual({ main: '+210', note: '30%' })
+  it('gives a touchdown its chance, with the price when there is one', () => {
+    expect(text(prop('atd', null, 0.56, -140), true)).toEqual({ main: '56%', note: '−140' })
+    expect(text(prop('atd', null, 0.3, 210), true)).toEqual({ main: '30%', note: '+210' })
     expect(text(prop('atd', null, 0.3), true)).toEqual({ main: '30%', note: null })
   })
 })

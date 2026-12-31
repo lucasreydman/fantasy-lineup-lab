@@ -9,6 +9,8 @@ export const hasLines = (blend: BlendResult, pos: string) => statRows(blend, pos
 export function StatLines({ blend, pos, compact }: { blend: BlendResult; pos: string; compact?: boolean }) {
   const rows = statRows(blend, pos)
   const lines = rows.flatMap((r) => r.line ?? [])
+  const lean = rows.some((r) => !r.chance && bookText(r)?.note)
+  const yards = rows.some((r) => r.line?.market.endsWith('_yds'))
   const doubt = blend.points < blend.ifPlays - 0.005
   return (
     <>
@@ -40,8 +42,8 @@ export function StatLines({ blend, pos, compact }: { blend: BlendResult; pos: st
       </table>
       {!compact && lines.length > 0 && (
         <p className="mt-2 text-[11.5px] leading-relaxed text-faint">
-          Lines from {bookNames(lines.flatMap((l) => l.sources))}. A line is the middle result and a projection is the average, so projected yards and
-          catches usually sit a little above the line. That alone doesn't make it a good over.
+          Lines from {bookNames(lines.flatMap((l) => l.sources))}. {lean && '“55% over” is the book’s price talking: it makes the over 55% likely. '}
+          {yards && 'A projection is an average, which for yards usually runs a little above the line, so being above it isn’t a reason to take the over.'}
         </p>
       )}
       {!compact && blend.market && !lines.length && pos !== 'DEF' && <p className="mt-2 text-[11.5px] text-faint">No betting lines on him right now.</p>}
@@ -82,7 +84,7 @@ export function GameOdds({ market, compact }: { market: PlayerMarket; compact?: 
             <PlayerAvatar id={s.team} pos="DEF" size={32} />
             <div>
               <div className="text-[18px] leading-tight font-semibold">{s.points}</div>
-              <div className="text-[11.5px] text-muted">{s.team} implied</div>
+              <div className="text-[11.5px] text-muted">{s.team} implied pts</div>
             </div>
           </div>
         ))}
@@ -94,7 +96,7 @@ export function GameOdds({ market, compact }: { market: PlayerMarket; compact?: 
         ))}
       </div>
       <p className="mt-2 text-[11.5px] leading-relaxed text-faint">
-        {rank && `${team}'s implied total is ${rankText(rank)} of ${rank.of} teams this week. `}
+        {rank && `${rank.team}'s implied total is ${rankText(rank)} of ${rank.of} teams this week. `}
         Odds from {bookNames([game.source])}.
       </p>
     </>

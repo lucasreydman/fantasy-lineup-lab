@@ -71,14 +71,14 @@ export function statRows(blend: BlendResult, pos: string): StatRow[] {
 
 const signedOdds = (n: number) => (n > 0 ? `+${n}` : `−${Math.abs(n)}`)
 
-/** The book's side of a row: its line, and which way the price leans when it isn't close to even. */
+/** The book's side of a row: its line, and which way the price leans when it isn't close to even. A touchdown has its chance, to compare with ours, and its price. */
 export function bookText({ line, chance }: StatRow): { main: string; note: string | null } | null {
   if (!line) return null
   const p = line.overProb
   if (chance) {
     if (p == null) return null
     const pct = `${Math.round(p * 100)}%`
-    return line.price ? { main: signedOdds(line.price), note: pct } : { main: pct, note: null }
+    return line.price ? { main: pct, note: signedOdds(line.price) } : { main: pct, note: null }
   }
   if (line.line == null) return null
   const lean = p == null || Math.abs(p - 0.5) < 0.03 ? null : p > 0.5 ? `${Math.round(p * 100)}% over` : `${Math.round((1 - p) * 100)}% under`
