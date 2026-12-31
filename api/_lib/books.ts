@@ -249,8 +249,8 @@ const USUAL_MARGIN = 1.2
 const LISTED = 16
 
 /**
- * Takes the book's margin out of anytime-TD prices. They're quoted "yes" only, so there's no other side to weigh them
- * against, but the touchdowns they add up to have to match the points the games are priced at; as quoted it's nearly 30%
+ * Takes the book's margin out of anytime-TD prices. Most are quoted "yes" only (the ones with both sides are already
+ * fair, and stay as they are), so there's no other side to weigh them against, but the touchdowns they add up to have to match the points the games are priced at; as quoted it's nearly 30%
  * too many. The margin is far bigger on longshots, so each price is raised to one power (a favorite barely moves, a
  * longshot drops by half), found so that the total comes out right.
  */
