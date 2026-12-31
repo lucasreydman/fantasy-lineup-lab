@@ -117,6 +117,15 @@ describe('blendPlayer', () => {
     expect(blendPlayer(ctx, wr.id, { ...wr, team: null }, 5, wk, PPR, undefined, 4).points).toBe(0)
   })
 
+  it('shows implied points that add up to the over/under', () => {
+    const { game } = blendPlayer(ctx, wr.id, wr, 5, wk, PPR).market!
+    expect([game!.implied, game!.oppImplied]).toEqual([26.5, 23.5])
+    const juiced = { ...market, games: [{ ...market.games[0], homeTT: 28.5, awayTT: 24.5 }] }
+    const c = buildBlendCtx(juiced, null, new Map([[wr.id, wr]]))
+    expect(blendPlayer(c, wr.id, wr, 5, wk, PPR).market!.game).toMatchObject({ implied: 26.5, oppImplied: 23.5 })
+    expect(blendPlayer(ctx, wr.id, wr, 6, wk, PPR).market).toBeUndefined()
+  })
+
   it('leaves weeks the books are not pricing at Sleeper (no DvP loaded)', () => {
     expect(blendPlayer(ctx, wr.id, wr, 6, wk, PPR).points).toBe(16)
   })

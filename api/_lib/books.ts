@@ -105,7 +105,7 @@ const UD_TEAMS = 'https://api.underdogfantasy.com/v2/pickem_search/search_result
 const UD_STATS: Record<string, PropMarket> = {
   passing_yds: 'pass_yds', passing_tds: 'pass_tds', passing_ints: 'pass_int', passing_att: 'pass_att',
   passing_comps: 'pass_cmp', rushing_yds: 'rush_yds', rushing_att: 'rush_att', receiving_rec: 'rec',
-  receiving_yds: 'rec_yds', receiving_tgts: 'rec_tgt', rush_rec_tds: 'atd', kicking_points: 'kick_pts',
+  receiving_yds: 'rec_yds', receiving_tgts: 'rec_tgt', rush_rec_yds: 'rush_rec_yds', rush_rec_tds: 'atd', kicking_points: 'kick_pts',
 }
 
 interface UdFeed {
@@ -184,8 +184,10 @@ export async function fetchUnderdog(): Promise<PropLine[]> {
     const name = `${pl.first_name} ${pl.last_name}`
     if (market === 'atd') {
       // Only the 0.5 line reads as "scores at least one TD".
-      if (value === 0.5 && overProb != null)
-        out.push({ name, home, away, market, line: null, overProb, books: 1, sources: ['underdog'] })
+      if (value === 0.5 && overProb != null) {
+        const listed = Number(l.options.find((x) => x.choice === 'higher')?.american_price)
+        out.push({ name, home, away, market, line: null, overProb, ...(listed ? { price: listed } : {}), books: 1, sources: ['underdog'] })
+      }
       continue
     }
     out.push({ name, home, away, market, line: value, overProb, books: 1, sources: ['underdog'] })
