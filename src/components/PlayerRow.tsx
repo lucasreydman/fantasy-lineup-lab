@@ -113,7 +113,7 @@ function PointsCell({ blend, card, pos, children }: { blend: BlendResult | null;
           )}
           {hasStats(shown, pos) && (
             <div className="mt-2 border-t border-line pt-2">
-              <StatLines blend={shown} pos={pos} compact />
+              <StatLines blend={shown} pos={pos} lab={!!blend} compact />
             </div>
           )}
           {shown.market?.game && (

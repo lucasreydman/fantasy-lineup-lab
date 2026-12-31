@@ -5,8 +5,8 @@ import { fmt1, PlayerAvatar } from './ui'
 export const hasStats = (blend: BlendResult, pos: string) => statRows(blend, pos).length > 0
 export const hasLines = (blend: BlendResult, pos: string) => statRows(blend, pos).some((r) => r.line)
 
-/** What he's projected for, stat by stat, with the sportsbook line on each beside it. */
-export function StatLines({ blend, pos, compact }: { blend: BlendResult; pos: string; compact?: boolean }) {
+/** What he's projected for, stat by stat, with the sportsbook line on each beside it. `lab`: the projection is Lineup Lab's, not Sleeper's. */
+export function StatLines({ blend, pos, lab, compact }: { blend: BlendResult; pos: string; lab: boolean; compact?: boolean }) {
   const rows = statRows(blend, pos)
   const lines = rows.flatMap((r) => r.line ?? [])
   const lean = rows.some((r) => !r.chance && bookText(r)?.note)
@@ -18,8 +18,8 @@ export function StatLines({ blend, pos, compact }: { blend: BlendResult; pos: st
         <thead>
           <tr className="text-[11px] text-faint">
             <th scope="col" className="pb-1 text-left font-medium">{doubt ? 'If he plays' : <span className="sr-only">Stat</span>}</th>
-            <th scope="col" className="pb-1 pl-3 text-right font-medium">Projected</th>
-            {lines.length > 0 && <th scope="col" className="pb-1 pl-3 text-right font-medium">Line</th>}
+            <th scope="col" className="pb-1 pl-3 text-right font-medium">{lab ? 'Lineup Lab' : 'Sleeper'}</th>
+            {lines.length > 0 && <th scope="col" className="pb-1 pl-3 text-right font-medium">Sportsbook</th>}
           </tr>
         </thead>
         <tbody>
@@ -42,8 +42,9 @@ export function StatLines({ blend, pos, compact }: { blend: BlendResult; pos: st
       </table>
       {!compact && lines.length > 0 && (
         <p className="mt-2 text-[11.5px] leading-relaxed text-faint">
-          Lines from {bookNames(lines.flatMap((l) => l.sources))}. {lean && '“55% over” is the book’s price talking: it makes the over 55% likely. '}
-          {yards && 'A projection is an average, which for yards usually runs a little above the line, so being above it isn’t a reason to take the over.'}
+          Live lines from {bookNames(lines.flatMap((l) => l.sources))}. {lab && 'Our number is built mostly from them, with some of Sleeper and ESPN mixed in. '}
+          {yards && 'It’s normal for a projection to sit a little above a yardage line: the line is his middle game, the projection his average, and big games pull an average up. '}
+          {lean && '“55% over” means the book’s price makes the over 55% likely.'}
         </p>
       )}
       {!compact && blend.market && !lines.length && pos !== 'DEF' && <p className="mt-2 text-[11.5px] text-faint">No betting lines on him right now.</p>}

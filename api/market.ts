@@ -4,7 +4,7 @@
 // blanks the others.
 
 import type { ExtProj, GameLine, MarketSnapshot, PropLine, SourceState } from '../shared/market.js'
-import { fetchPinnacle, fetchUnderdog, consensus } from './_lib/books.js'
+import { fetchPinnacle, fetchUnderdog, consensus, fairTouchdowns } from './_lib/books.js'
 import { cached, cachedCopy, reason, type Copy } from './_lib/cache.js'
 import { fetchEspnLines, fetchEspnProjections } from './_lib/espn.js'
 import { currentWeek } from './_lib/sleeper.js'
@@ -66,7 +66,7 @@ async function build(): Promise<MarketSnapshot> {
     season: wk.season,
     week: wk.week,
     games,
-    props: consensus(rawProps),
+    props: fairTouchdowns(consensus(rawProps), games),
     espn: valueOf(espnProj) ?? [],
     sources: {
       pinnacle: state(pin, (x) => x.props.length),
