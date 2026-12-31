@@ -1,7 +1,7 @@
 import { useLongTerm } from '../lib/useLongTerm'
 import { LongTermLine } from './LongTerm'
 import { useEffect, useState, type ReactNode } from 'react'
-import { GameOdds, hasLines, StatLines } from './Lines'
+import { GameOdds, hasLines, hasStats, StatLines } from './Lines'
 import { Overlay } from './Overlay'
 import { blendLabel, type BlendPart, type BlendResult } from '../lib/blend'
 import { newsVsTag, type Flag, type FlagLevel } from '../lib/flags'
@@ -200,8 +200,8 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
             </Block>
           )}
 
-          {blend && hasLines(blend, pos) && (blend.ifPlays > 0 || playing) && (
-            <Block title={blend.market ? 'Projected stats and betting lines' : 'Projected stats'}>
+          {blend && hasStats(blend, pos) && (blend.ifPlays > 0 || playing) && (
+            <Block title={hasLines(blend, pos) ? 'Projected stats and betting lines' : 'Projected stats'}>
               <StatLines blend={blend} pos={pos} />
             </Block>
           )}

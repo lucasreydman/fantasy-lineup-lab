@@ -6,7 +6,7 @@ import type { Player, PlayerProjections } from '../lib/types'
 import { useDraggable } from '../lib/touchDrag'
 import { tagOf, type Flag } from '../lib/flags'
 import { VsSleeper } from './Compare'
-import { GameOdds, hasLines, StatLines } from './Lines'
+import { GameOdds, hasStats, StatLines } from './Lines'
 import { PlayerSheet } from './PlayerSheet'
 import { PhoneAction, RowActionsInline, type RowAction } from './RowActions'
 import { Dots, fmt, InjuryTag, PlayerAvatar, PosText, PracticeNote, signed, SlotBadge, solid, tierColor, TIER_HINT } from './ui'
@@ -108,7 +108,7 @@ function PointsCell({ blend, pos, children }: { blend: BlendResult | null; pos: 
           <div className="mt-1.5 border-t border-line pt-1.5">
             <Line label="Lineup Lab" value={fmt(blend.points)} strong />
           </div>
-          {hasLines(blend, pos) && (
+          {hasStats(blend, pos) && (
             <div className="mt-2 border-t border-line pt-2">
               <StatLines blend={blend} pos={pos} compact />
             </div>

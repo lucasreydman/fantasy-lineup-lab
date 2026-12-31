@@ -264,9 +264,18 @@ export interface PlayerMarket {
   rank: { at: number; of: number } | null
 }
 
+/**
+ * A game as it's shown: implied points worked out from the spread and the over/under, so the four numbers always agree.
+ * A book's own team totals can sit points away from that, with the difference in their price.
+ */
+function shown(g: TeamGame | undefined): TeamGame | null {
+  if (!g) return null
+  return g.total == null || g.spread == null ? g : { ...g, implied: (g.total - g.spread) / 2, oppImplied: (g.total + g.spread) / 2 }
+}
+
 function playerMarket(ctx: BlendCtx, id: string, team: string | null): PlayerMarket {
-  const game = (team && ctx.gamesByTeam.get(team)) || null
-  const all = [...ctx.gamesByTeam.values()].flatMap((g) => g.implied ?? [])
+  const game = shown(team ? ctx.gamesByTeam.get(team) : undefined)
+  const all = [...ctx.gamesByTeam.values()].flatMap((g) => shown(g)?.implied ?? [])
   const mine = game?.implied
   return { props: ctx.propsById.get(id) ?? {}, team, game, rank: mine == null ? null : { at: 1 + all.filter((x) => x > mine).length, of: all.length } }
 }

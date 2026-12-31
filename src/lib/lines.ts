@@ -93,5 +93,11 @@ export const ordinal = (n: number) => {
   return `${n}${teen ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`
 }
 
+/** "the highest", "4th highest", "6th lowest", "the lowest": counted from the nearer end. */
+export function rankText({ at, of }: { at: number; of: number }): string {
+  const [n, end] = at <= of / 2 ? [at, 'highest'] : [of - at + 1, 'lowest']
+  return n === 1 ? `the ${end}` : `${ordinal(n)} ${end}`
+}
+
 const BOOK: Record<string, string> = { pinnacle: 'Pinnacle', underdog: 'Underdog', espn: 'DraftKings' }
 export const bookNames = (sources: string[]) => [...new Set(sources)].map((s) => BOOK[s] ?? s).join(' and ')

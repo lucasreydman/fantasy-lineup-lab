@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { PropLine, PropMarket } from '../../shared/market'
 import type { BlendResult } from './blend'
-import { bookText, ordinal, spreadText, statRows } from './lines'
+import { bookText, ordinal, rankText, spreadText, statRows } from './lines'
 
 const prop = (market: PropMarket, line: number | null, overProb: number | null, price?: number): PropLine => ({
   name: 'x', home: 'DAL', away: 'TB', market, line, overProb, price, books: 1, sources: ['underdog'],
@@ -40,5 +40,6 @@ describe('bookText', () => {
 
 it('reads spreads and ranks', () => {
   expect([-3.5, 3, 0].map(spreadText)).toEqual(['−3.5', '+3', 'Even'])
+  expect([1, 2, 27, 32].map((at) => rankText({ at, of: 32 }))).toEqual(['the highest', '2nd highest', '6th lowest', 'the lowest'])
   expect([1, 2, 3, 4, 11, 12, 13, 21, 32].map(ordinal)).toEqual(['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '32nd'])
 })

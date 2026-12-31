@@ -1,8 +1,9 @@
 import type { BlendResult, PlayerMarket } from '../lib/blend'
-import { bookNames, bookText, ordinal, spreadText, statRows } from '../lib/lines'
+import { bookNames, bookText, rankText, spreadText, statRows } from '../lib/lines'
 import { fmt1, PlayerAvatar } from './ui'
 
-export const hasLines = (blend: BlendResult, pos: string) => statRows(blend, pos).length > 0
+export const hasStats = (blend: BlendResult, pos: string) => statRows(blend, pos).length > 0
+export const hasLines = (blend: BlendResult, pos: string) => statRows(blend, pos).some((r) => r.line)
 
 /** What he's projected for, stat by stat, with the sportsbook line on each beside it. */
 export function StatLines({ blend, pos, compact }: { blend: BlendResult; pos: string; compact?: boolean }) {
@@ -59,7 +60,7 @@ export function GameOdds({ market, compact }: { market: PlayerMarket; compact?: 
   if (compact)
     return (
       <dl className="tabular space-y-1">
-        {[...facts, { label: 'Implied points', value: game.implied == null || game.oppImplied == null ? null : `${team} ${fmt1(game.implied)}, ${game.opp} ${fmt1(game.oppImplied)}` }].map(
+        {[...facts, { label: 'Implied points', value: game.implied == null || game.oppImplied == null ? null : `${team} ${game.implied}, ${game.opp} ${game.oppImplied}` }].map(
           (f) => f.value && (
             <div key={f.label} className="flex justify-between gap-3">
               <dt className="text-muted">{f.label}</dt>
@@ -80,8 +81,8 @@ export function GameOdds({ market, compact }: { market: PlayerMarket; compact?: 
           <div key={s.team} className="flex items-center gap-2.5 rounded-2xl bg-panel-2 px-3 py-2.5">
             <PlayerAvatar id={s.team} pos="DEF" size={32} />
             <div>
-              <div className="text-[18px] leading-tight font-semibold">{fmt1(s.points)}</div>
-              <div className="text-[11.5px] text-muted">{s.team} implied points</div>
+              <div className="text-[18px] leading-tight font-semibold">{s.points}</div>
+              <div className="text-[11.5px] text-muted">{s.team} implied</div>
             </div>
           </div>
         ))}
@@ -93,7 +94,7 @@ export function GameOdds({ market, compact }: { market: PlayerMarket; compact?: 
         ))}
       </div>
       <p className="mt-2 text-[11.5px] leading-relaxed text-faint">
-        {rank && `${team}'s implied total is ${rank.at === 1 ? 'the highest' : `${ordinal(rank.at)} highest`} of ${rank.of} teams this week. `}
+        {rank && `${team}'s implied total is ${rankText(rank)} of ${rank.of} teams this week. `}
         Odds from {bookNames([game.source])}.
       </p>
     </>
