@@ -6,6 +6,7 @@ import type { Player, PlayerProjections } from '../lib/types'
 import { useDraggable } from '../lib/touchDrag'
 import { tagOf, type Flag } from '../lib/flags'
 import { VsSleeper } from './Compare'
+import { GameOdds, hasLines, StatLines } from './Lines'
 import { PlayerSheet } from './PlayerSheet'
 import { PhoneAction, RowActionsInline, type RowAction } from './RowActions'
 import { Dots, fmt, InjuryTag, PlayerAvatar, PosText, PracticeNote, signed, SlotBadge, solid, tierColor, TIER_HINT } from './ui'
@@ -67,7 +68,7 @@ const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'neares
  * The points column. With Lineup Lab projections on, it's a button: tap (or click)
  * for the breakdown from Sleeper's number through each adjustment.
  */
-function PointsCell({ blend, children }: { blend: BlendResult | null; children: ReactNode }) {
+function PointsCell({ blend, pos, children }: { blend: BlendResult | null; pos: string; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -97,7 +98,7 @@ function PointsCell({ blend, children }: { blend: BlendResult | null; children: 
         {children}
       </button>
       {open && (
-        <div ref={intoView} className="pop-in absolute top-full right-0 z-20 mt-1 w-56 scroll-mb-28 rounded-xl bg-panel-3 p-3 text-[12px] shadow-2xl ring-1 ring-line">
+        <div ref={intoView} className="pop-in absolute top-full right-0 z-20 mt-1 w-72 scroll-mb-28 rounded-xl bg-panel-3 p-3 text-[12px] shadow-2xl ring-1 ring-line">
           <div className="mb-1.5 text-[12px] font-semibold text-muted">How we got here</div>
           <Line label="Sleeper's projection" value={fmt(blend.sleeper)} />
           {parts.map(([k, v]) => (
@@ -107,6 +108,16 @@ function PointsCell({ blend, children }: { blend: BlendResult | null; children: 
           <div className="mt-1.5 border-t border-line pt-1.5">
             <Line label="Lineup Lab" value={fmt(blend.points)} strong />
           </div>
+          {hasLines(blend, pos) && (
+            <div className="mt-2 border-t border-line pt-2">
+              <StatLines blend={blend} pos={pos} compact />
+            </div>
+          )}
+          {blend.market?.game && (
+            <div className="mt-2 border-t border-line pt-2">
+              <GameOdds market={blend.market} compact />
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -238,7 +249,7 @@ export function PlayerRow({
         <PhoneAction actions={acts} />
       </div>
       <RowActionsInline actions={acts} />
-      <PointsCell blend={playing ? null : (blend ?? null)}>
+      <PointsCell blend={playing ? null : (blend ?? null)} pos={pos}>
         <div className="tabular text-[14.5px] font-semibold" style={{ color: dimmed ? 'var(--color-faint)' : playing ? 'var(--color-ink)' : tierColor(pos, points, bye) }}>
           {fmt(playing ? weekNumbers(playing.state, playing).main : points)}
         </div>

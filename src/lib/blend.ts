@@ -19,12 +19,15 @@ import type { Player, WeekProjection } from './types'
 
 // ── context ─────────────────────────────────────────────────────────────────
 
-interface TeamGame {
+export interface TeamGame {
   opp: string
+  home: boolean
   spread: number | null // team-relative: negative = this team favored
   implied: number | null
   oppImplied: number | null
+  total: number | null
   kickoff: number
+  source: GameLine['source']
 }
 
 export interface BlendCtx {
@@ -58,8 +61,8 @@ function indexGames(games: GameLine[]) {
     const away = g.awayTT ?? derive(1)
     if (home != null) implieds.push(home)
     if (away != null) implieds.push(away)
-    gamesByTeam.set(g.home, { opp: g.away, spread: g.spread, implied: home, oppImplied: away, kickoff: g.kickoff })
-    gamesByTeam.set(g.away, { opp: g.home, spread: g.spread != null ? -g.spread : null, implied: away, oppImplied: home, kickoff: g.kickoff })
+    gamesByTeam.set(g.home, { opp: g.away, home: true, spread: g.spread, implied: home, oppImplied: away, total: g.total, kickoff: g.kickoff, source: g.source })
+    gamesByTeam.set(g.away, { opp: g.home, home: false, spread: g.spread != null ? -g.spread : null, implied: away, oppImplied: home, total: g.total, kickoff: g.kickoff, source: g.source })
   }
   const avgImplied = implieds.length >= 8 ? implieds.reduce((s, x) => s + x, 0) / implieds.length : 22.5
   return { gamesByTeam, avgImplied }
@@ -71,7 +74,7 @@ const marketPositions = (m: PropMarket): string[] =>
     ? ['QB']
     : m === 'kick_pts'
       ? ['K']
-      : m === 'rush_yds' || m === 'rush_att' || m === 'atd'
+      : m === 'rush_yds' || m === 'rush_att' || m === 'atd' || m === 'rush_rec_yds'
         ? ['QB', 'RB', 'WR', 'TE']
         : ['RB', 'WR', 'TE']
 
@@ -247,6 +250,25 @@ export interface BlendResult {
   /** The same with no word on his health at all: a player ruled out mid-game still had a projection going in. */
   healthy: number
   contrib: Partial<Record<BlendPart, number>>
+  /** The stat line behind `healthy`: what he's projected for if he plays. */
+  stats?: Record<string, number>
+  /** What the books have on him and his game, in the week they're pricing. */
+  market?: PlayerMarket
+}
+
+export interface PlayerMarket {
+  props: Partial<Record<PropMarket, PropLine>>
+  team: string | null
+  game: TeamGame | null
+  /** Where his team's implied total ranks among the `of` teams with one (1 is the highest). */
+  rank: { at: number; of: number } | null
+}
+
+function playerMarket(ctx: BlendCtx, id: string, team: string | null): PlayerMarket {
+  const game = (team && ctx.gamesByTeam.get(team)) || null
+  const all = [...ctx.gamesByTeam.values()].flatMap((g) => g.implied ?? [])
+  const mine = game?.implied
+  return { props: ctx.propsById.get(id) ?? {}, team, game, rank: mine == null ? null : { at: 1 + all.filter((x) => x > mine).length, of: all.length } }
 }
 
 const MARKET_STAT: Partial<Record<PropMarket, string>> = {
@@ -256,7 +278,7 @@ const MARKET_STAT: Partial<Record<PropMarket, string>> = {
 // Stdev of the stat as a fraction of the line: turns over/under juice into a mean shift.
 const SD_FRAC: Record<PropMarket, number> = {
   pass_yds: 0.18, pass_tds: 0.5, pass_int: 0.6, pass_att: 0.15, pass_cmp: 0.18,
-  rush_yds: 0.45, rush_att: 0.3, rec: 0.4, rec_yds: 0.5, rec_tgt: 0.35, atd: 0, kick_pts: 0.4,
+  rush_yds: 0.45, rush_att: 0.3, rec: 0.4, rec_yds: 0.5, rec_tgt: 0.35, rush_rec_yds: 0.4, atd: 0, kick_pts: 0.4,
 }
 // Yardage/TD markets first so their correlated-volume scaling doesn't fight the
 // attempt/target markets, which then set those stats directly.
@@ -541,5 +563,5 @@ export function blendPlayer(
       points = r2(points * f)
     }
   }
-  return { points, sleeper, ifPlays, healthy, contrib }
+  return { points, sleeper, ifPlays, healthy, contrib, stats, ...(priced && { market: playerMarket(ctx, id, team) }) }
 }

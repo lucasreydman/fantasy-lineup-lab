@@ -1,6 +1,7 @@
 import { useLongTerm } from '../lib/useLongTerm'
 import { LongTermLine } from './LongTerm'
 import { useEffect, useState, type ReactNode } from 'react'
+import { GameOdds, hasLines, StatLines } from './Lines'
 import { Overlay } from './Overlay'
 import { blendLabel, type BlendPart, type BlendResult } from '../lib/blend'
 import { newsVsTag, type Flag, type FlagLevel } from '../lib/flags'
@@ -196,6 +197,18 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
                 <span className="border-t border-line pt-1 font-semibold">Lineup Lab projection</span>
                 <span className="tabular border-t border-line pt-1 text-right font-semibold">{fmt(cleared ? playing.before : blend.points)}</span>
               </div>
+            </Block>
+          )}
+
+          {blend && hasLines(blend, pos) && (blend.ifPlays > 0 || playing) && (
+            <Block title={blend.market ? 'Projected stats and betting lines' : 'Projected stats'}>
+              <StatLines blend={blend} pos={pos} />
+            </Block>
+          )}
+
+          {blend?.market?.game && (
+            <Block title="Game odds">
+              <GameOdds market={blend.market} />
             </Block>
           )}
 

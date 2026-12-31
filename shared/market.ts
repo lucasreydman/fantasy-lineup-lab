@@ -13,6 +13,7 @@ export type PropMarket =
   | 'rec'
   | 'rec_yds'
   | 'rec_tgt'
+  | 'rush_rec_yds' // shown on the player card only: its two halves already set the projection
   | 'atd' // anytime touchdown (rush + rec), priced as a probability
   | 'kick_pts'
 
@@ -38,6 +39,8 @@ export interface PropLine {
   line: number | null
   /** De-vigged probability of the Over (or of "scores a TD" for atd). */
   overProb: number | null
+  /** The American price as listed, for the anytime-TD market. */
+  price?: number
   books: number
   sources: string[]
 }
