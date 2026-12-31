@@ -65,6 +65,8 @@ interface Props {
   opponent: string
   points: number
   blend: BlendResult | null
+  /** His stats and betting lines when there's no `blend`, in Sleeper mode. */
+  card?: BlendResult | null
   /** Where his game stands, when `week` is the week in progress. */
   live?: PlayerLive | null
   actions?: RowAction[]
@@ -76,7 +78,7 @@ interface Props {
 }
 
 /** A player's card: what's wrong (if anything), this week's projection, the latest news, and what you can do. */
-export function PlayerSheet({ id, player, flags, week, opponent, points, blend, live, actions = [], tradeLink, note, onClose }: Props) {
+export function PlayerSheet({ id, player, flags, week, opponent, points, blend, card, live, actions = [], tradeLink, note, onClose }: Props) {
   const worth = useLongTerm()
   const [news, setNews] = useState<NewsItem[] | null>(null)
   const factor = live?.state === 'live' && news ? inGameFactor(news, live.game.kickoff) : 1
@@ -98,6 +100,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
   const pos = player?.pos ?? ''
   // Ruled out during the game: that isn't part of what he was projected for going in.
   const cleared = !!playing && !!blend && playing.before !== blend.points
+  const shown = blend ?? card
   const parts = blend ? (Object.entries(blend.contrib) as [BlendPart, number][]).filter(([k]) => !cleared || k !== 'health') : []
 
   return (
@@ -200,15 +203,15 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
             </Block>
           )}
 
-          {blend && hasStats(blend, pos) && (blend.ifPlays > 0 || playing) && (
-            <Block title={hasLines(blend, pos) ? 'Projected stats and betting lines' : 'Projected stats'}>
-              <StatLines blend={blend} pos={pos} />
+          {shown && hasStats(shown, pos) && (shown.ifPlays > 0 || playing) && (
+            <Block title={hasLines(shown, pos) ? 'Projected stats and betting lines' : 'Projected stats'}>
+              <StatLines blend={shown} pos={pos} />
             </Block>
           )}
 
-          {blend?.market?.game && (
+          {shown?.market?.game && (
             <Block title="Game odds">
-              <GameOdds market={blend.market} />
+              <GameOdds market={shown.market} />
             </Block>
           )}
 

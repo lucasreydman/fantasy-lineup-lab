@@ -79,7 +79,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
   const [fetched, setProjections] = useState<Map<string, PlayerProjections>>(new Map())
   /** Everyone's weeks still to play, as every other tab has them: a backup's points depend on teammates nobody here has. */
   const [everyone, setEveryone] = useState<Map<string, PlayerProjections> | null>(null)
-  const blend = useBlend(mode, players, refresh)
+  const blend = useBlend(players, refresh)
   const [freeAgents, setFreeAgents] = useState<string[] | null>(null)
 
   const me = teams.find((t) => t.rosterId === meId) ?? teams[0]
@@ -181,7 +181,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
 
   // The projection model is rebuilt only when its inputs change; the live week is a thin layer on top.
   const base = useMemo(
-    () => makeScorer(projections, league.scoring_settings, mode === 'lab' && blend.ctx ? { ctx: blend.ctx, players, current: currentWeek } : null),
+    () => makeScorer(projections, league.scoring_settings, mode === 'lab' && blend.ctx ? { ctx: blend.ctx, players, current: currentWeek } : null, blend.ctx && { ctx: blend.ctx, players }),
     [projections, league.scoring_settings, mode, blend.ctx, players, currentWeek],
   )
   const absences = useAbsences(league.season, currentWeek, refresh)
@@ -381,6 +381,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
     projections,
     points: scorer.points,
     detail,
+    card: scorer.card,
     liveOf: (id: string) => (viewWeek === scorer.liveWeek ? scorer.live(id) : null),
     horizonPoints,
     showHorizon: view.weeks.length > 1,
@@ -525,6 +526,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
           opponent={opponentLabel(projections.get(card), viewWeek)}
           points={scorer.points(card, viewWeek)}
           blend={detail(card, viewWeek)}
+          card={scorer.card?.(card, viewWeek)}
           live={viewWeek === scorer.liveWeek ? scorer.live(card) : null}
           onClose={closeCard}
         />

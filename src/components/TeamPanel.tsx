@@ -26,6 +26,8 @@ interface Props {
   projections: Map<string, PlayerProjections>
   points: (id: string, week: number) => number
   detail: (id: string, week: number) => BlendResult | null
+  /** His stats and betting lines in Sleeper mode (`Scorer.card`). */
+  card?: (id: string, week: number) => BlendResult | null
   /** Where a player's game stands, when the week on screen is the one in progress. */
   liveOf: (id: string) => PlayerLive | null
   horizonPoints: (id: string) => number
@@ -129,6 +131,7 @@ export function TeamPanel(props: Props) {
       horizonPoints={showHorizon ? horizonPoints(id) : undefined}
       opponent={opponentLabel(projections.get(id), week)}
       blend={detail(id, week)}
+      card={props.card?.(id, week)}
       live={props.liveOf(id)}
       flags={props.flagsFor(id)}
       week={week}

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { PropLine, PropMarket } from '../../shared/market'
-import type { BlendResult } from './blend'
+import type { MarketSnapshot, PropLine, PropMarket } from '../../shared/market'
+import { buildBlendCtx, type BlendResult } from './blend'
 import { bookText, ordinal, rankText, spreadText, statRows } from './lines'
+import { makeScorer } from './scoring'
+import type { Player } from './types'
 
 const prop = (market: PropMarket, line: number | null, overProb: number | null, price?: number): PropLine => ({
   name: 'x', home: 'DAL', away: 'TB', market, line, overProb, price, books: 1, sources: ['underdog'],
@@ -42,4 +44,21 @@ it('reads spreads and ranks', () => {
   expect([-3.5, 3, 0].map(spreadText)).toEqual(['−3.5', '+3', 'Even'])
   expect([1, 2, 27, 32].map((at) => rankText({ at, of: 32 }))).toEqual(['the highest', '2nd highest', '6th lowest', 'the lowest'])
   expect([1, 2, 3, 4, 11, 12, 13, 21, 32].map(ordinal)).toEqual(['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '32nd'])
+})
+
+it("shows the lines in Sleeper mode without touching Sleeper's number", () => {
+  const p = { id: '1', first: 'A', last: 'B', pos: 'RB', positions: ['RB'], team: 'DAL' } as unknown as Player
+  const players = new Map([['1', p]])
+  const market = {
+    updatedAt: 0, season: '2026', week: 5, espn: [], sources: {},
+    games: [{ home: 'DAL', away: 'TB', kickoff: 0, spread: -3, total: 50, homeTT: null, awayTT: null, source: 'espn' }],
+    props: [{ ...prop('rush_yds', 90.5, 0.5), name: 'A B' }],
+  } as unknown as MarketSnapshot
+  const wk = { stats: { rush_yd: 50 }, opponent: 'TB', away: false }
+  const s = makeScorer(new Map([['1', { 5: wk, 6: wk }]]), { rush_yd: 0.1 }, null, { ctx: buildBlendCtx(market, null, players), players })
+  expect(s.points('1', 5)).toBe(5)
+  expect(s.detail('1', 5)).toBeNull()
+  expect(statRows(s.card!('1', 5)!, 'RB')[0]).toMatchObject({ proj: 50, line: { line: 90.5 } })
+  expect(s.card!('1', 5)!.market!.game).toMatchObject({ implied: 26.5 })
+  expect(s.card!('1', 6)!.market).toBeUndefined()
 })

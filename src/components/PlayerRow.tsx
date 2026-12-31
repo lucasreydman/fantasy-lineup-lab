@@ -65,10 +65,10 @@ export function Named({ id, players }: { id: string; players: Map<string, Player
 const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
 
 /**
- * The points column. With Lineup Lab projections on, it's a button: tap (or click)
- * for the breakdown from Sleeper's number through each adjustment.
+ * The points column, a button: tap (or click) for his projected stats beside the betting lines and,
+ * with Lineup Lab projections on, how Sleeper's number was adjusted.
  */
-function PointsCell({ blend, pos, children }: { blend: BlendResult | null; pos: string; children: ReactNode }) {
+function PointsCell({ blend, card, pos, children }: { blend: BlendResult | null; card: BlendResult | null; pos: string; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -79,13 +79,14 @@ function PointsCell({ blend, pos, children }: { blend: BlendResult | null; pos: 
     document.addEventListener('pointerdown', close)
     return () => document.removeEventListener('pointerdown', close)
   }, [open])
-  if (!blend)
+  const shown = blend ?? card
+  if (!shown || (!blend && !shown.market && !hasStats(shown, pos)))
     return (
       <div className="w-14 shrink-0 text-right sm:w-16" title={TIER_HINT}>
         {children}
       </div>
     )
-  const parts = Object.entries(blend.contrib) as [BlendPart, number][]
+  const parts = Object.entries(shown.contrib) as [BlendPart, number][]
   return (
     <div ref={ref} className="relative w-14 shrink-0 sm:w-16">
       <button
@@ -99,23 +100,25 @@ function PointsCell({ blend, pos, children }: { blend: BlendResult | null; pos: 
       </button>
       {open && (
         <div ref={intoView} className="pop-in absolute top-full right-0 z-20 mt-1 w-72 scroll-mb-28 rounded-xl bg-panel-3 p-3 text-[12px] shadow-2xl ring-1 ring-line">
-          <div className="mb-1.5 text-[12px] font-semibold text-muted">How we got here</div>
-          <Line label="Sleeper's projection" value={fmt(blend.sleeper)} />
+          {blend && <div className="mb-1.5 text-[12px] font-semibold text-muted">How we got here</div>}
+          <Line label="Sleeper's projection" value={fmt(shown.sleeper)} />
           {parts.map(([k, v]) => (
             <Line key={k} label={blendLabel(k, v)} value={signed(v)} tone={v > 0 ? 'up' : 'down'} />
           ))}
-          {!parts.length && <div className="py-0.5 text-faint">No adjustments this week</div>}
-          <div className="mt-1.5 border-t border-line pt-1.5">
-            <Line label="Lineup Lab" value={fmt(blend.points)} strong />
-          </div>
-          {hasStats(blend, pos) && (
-            <div className="mt-2 border-t border-line pt-2">
-              <StatLines blend={blend} pos={pos} compact />
+          {blend && !parts.length && <div className="py-0.5 text-faint">No adjustments this week</div>}
+          {blend && (
+            <div className="mt-1.5 border-t border-line pt-1.5">
+              <Line label="Lineup Lab" value={fmt(blend.points)} strong />
             </div>
           )}
-          {blend.market?.game && (
+          {hasStats(shown, pos) && (
             <div className="mt-2 border-t border-line pt-2">
-              <GameOdds market={blend.market} compact />
+              <StatLines blend={shown} pos={pos} compact />
+            </div>
+          )}
+          {shown.market?.game && (
+            <div className="mt-2 border-t border-line pt-2">
+              <GameOdds market={shown.market} compact />
             </div>
           )}
         </div>
@@ -147,6 +150,8 @@ interface Props {
   draggable?: boolean
   dimmed?: boolean
   blend?: BlendResult | null
+  /** His stats and betting lines when there's no `blend`, in Sleeper mode. */
+  card?: BlendResult | null
   note?: ReactNode
   actions?: RowAction[]
   /** Injury / status / news flags, shown as icons here and in full on the player card */
@@ -158,7 +163,7 @@ interface Props {
 }
 
 export function PlayerRow({
-  id, player, slot, points, horizonPoints, opponent, tag, dragData, draggable = true, dimmed, blend, note, actions,
+  id, player, slot, points, horizonPoints, opponent, tag, dragData, draggable = true, dimmed, blend, card, note, actions,
   flags = [], week = 0, live,
 }: Props) {
   // Kicked off: the number is his points on the board, and he's locked.
@@ -249,7 +254,7 @@ export function PlayerRow({
         <PhoneAction actions={acts} />
       </div>
       <RowActionsInline actions={acts} />
-      <PointsCell blend={playing ? null : (blend ?? null)} pos={pos}>
+      <PointsCell blend={playing ? null : (blend ?? null)} card={playing ? null : (card ?? null)} pos={pos}>
         <div className="tabular text-[14.5px] font-semibold" style={{ color: dimmed ? 'var(--color-faint)' : playing ? 'var(--color-ink)' : tierColor(pos, points, bye) }}>
           {fmt(playing ? weekNumbers(playing.state, playing).main : points)}
         </div>
@@ -275,6 +280,7 @@ export function PlayerRow({
           opponent={opponent}
           points={points}
           blend={blend ?? null}
+          card={card}
           live={live}
           actions={acts}
           onClose={closeSheet}

@@ -40,6 +40,7 @@ export function BoardSheet({
       opponent={opp === 'BYE' ? 'Bye' : opp}
       points={board.scorer.points(id, currentWeek)}
       blend={board.scorer.detail(id, currentWeek)}
+      card={board.scorer.card?.(id, currentWeek)}
       live={board.scorer.live(id)}
       tradeLink={tradeLink}
       note={note}
