@@ -16,14 +16,15 @@ export interface BlendState {
 /**
  * Market feeds for Lineup Lab projections: one quiet retry on failure, then a visible error
  * with a Retry button. When `refresh` changes the feeds are fetched again in the background
- * and swapped in once they arrive, so the numbers on screen never blank.
+ * and swapped in once they arrive, so the numbers on screen never blank. Loaded in Sleeper mode too, where they only
+ * put the betting lines on a player's card.
  */
-export function useBlend(mode: ProjectionMode, players: Map<string, Player>, refresh = 0): BlendState {
+export function useBlend(players: Map<string, Player>, refresh = 0): BlendState {
   const [blend, setBlend] = useState<{ ctx: BlendCtx | null; error: string | null }>({ ctx: null, error: null })
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
-    if (mode !== 'lab' || blend.ctx || blend.error) return
+    if (blend.ctx || blend.error) return
     let live = true
     let timer = 0
     loadBlendFeeds()
@@ -40,11 +41,11 @@ export function useBlend(mode: ProjectionMode, players: Map<string, Player>, ref
       live = false
       window.clearTimeout(timer)
     }
-  }, [mode, blend.ctx, blend.error, attempt, players])
+  }, [blend.ctx, blend.error, attempt, players])
 
   const have = !!blend.ctx
   useEffect(() => {
-    if (mode !== 'lab' || !have || refresh === 0) return
+    if (!have || refresh === 0) return
     let live = true
     loadBlendFeeds()
       .then(([market, dvp]) => buildBlendCtx(market, dvp, players))
@@ -57,7 +58,7 @@ export function useBlend(mode: ProjectionMode, players: Map<string, Player>, ref
     }
     // `players` changes with an injury update, which the model reads directly; the matching here doesn't depend on it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refresh, mode, have])
+  }, [refresh, have])
 
   return {
     ...blend,
@@ -100,7 +101,7 @@ export function useLeagueBoard(
   const [stats, setStats] = useState<Map<string, Record<number, Record<string, number>>> | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const blend = useBlend(mode, players, refresh)
+  const blend = useBlend(players, refresh)
   const loaded = useRef(false)
   const defenders = startsDefenders(league)
 
@@ -129,7 +130,7 @@ export function useLeagueBoard(
   const lab = mode === 'lab' && !!blend.ctx
   // The projection model is rebuilt only when its inputs change; the live week is a thin layer on top.
   const base = useMemo(
-    () => (projections ? makeScorer(projections, league.scoring_settings, lab ? { ctx: blend.ctx!, players, current: from } : null) : null),
+    () => (projections ? makeScorer(projections, league.scoring_settings, lab ? { ctx: blend.ctx!, players, current: from } : null, blend.ctx && { ctx: blend.ctx, players }) : null),
     [projections, league.scoring_settings, lab, blend.ctx, players, from],
   )
   const liveNow = live && live.week === from && live.season === league.season ? live : null

@@ -1,4 +1,4 @@
-import { blendPlayer, type BlendCtx, type BlendResult } from './blend'
+import { blendPlayer, playerMarket, type BlendCtx, type BlendResult } from './blend'
 import { gameFor, type GameState, type LiveGame, type LiveWeek } from './live'
 import type { WeekLock } from './lineup'
 import type { Player, PlayerProjections, Team } from './types'
@@ -61,6 +61,8 @@ export interface Scorer {
   covers?: (playerId: string, week: number) => number
   /** Blend breakdown for one player-week; null in Sleeper mode. */
   detail: (playerId: string, week: number) => BlendResult | null
+  /** In Sleeper mode, what `detail` leaves out: his stat line and the betting lines on it, for his card. */
+  card?: (playerId: string, week: number) => BlendResult | null
   /** The current week for a player whose team plays in it; null without live data or on a bye. */
   live: (playerId: string) => PlayerLive | null
   /** Share of a player's game still to be played in a week: 1 unless it's the live week and he's kicked off. */
@@ -78,6 +80,8 @@ export function makeScorer(
   scoring: Record<string, number>,
   /** `current`: the week in progress, which injury tags are about. */
   blend?: { ctx: BlendCtx; players: Map<string, Player>; current: number } | null,
+  /** The books' lines when they're only for show, in Sleeper mode: no number here depends on them. */
+  odds?: { ctx: BlendCtx; players: Map<string, Player> } | null,
 ): Scorer {
   const cache = new Map<string, BlendResult>()
   const detail = (id: string, week: number): BlendResult => {
@@ -99,6 +103,13 @@ export function makeScorer(
     ifPlays: (id, week) => detail(id, week).ifPlays,
     ahead: points,
     detail: (id, week) => (blend ? detail(id, week) : null),
+    card: (id, week) => {
+      const wk = projections.get(id)?.[week]
+      if (blend || !wk) return null
+      const p = odds?.players.get(id)
+      const market = odds && p && week === odds.ctx.week ? playerMarket(odds.ctx, id, p.team, p.pos) : undefined
+      return { ...detail(id, week), stats: wk.stats, ...(market && { market }) }
+    },
     priced: (id, week) => !!blend && week === blend.ctx.week && Object.keys(blend.ctx.propsById.get(id) ?? {}).some((m) => m !== 'atd'),
     live: () => null,
     left: () => 1,

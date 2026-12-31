@@ -273,7 +273,7 @@ function shown(g: TeamGame | undefined): TeamGame | null {
   return g.total == null || g.spread == null ? g : { ...g, implied: (g.total - g.spread) / 2, oppImplied: (g.total + g.spread) / 2 }
 }
 
-function playerMarket(ctx: BlendCtx, id: string, team: string | null, pos: string | null): PlayerMarket {
+export function playerMarket(ctx: BlendCtx, id: string, team: string | null, pos: string | null): PlayerMarket {
   const game = shown(team ? ctx.gamesByTeam.get(team) : undefined)
   const all = [...ctx.gamesByTeam.values()].flatMap((g) => shown(g)?.implied ?? [])
   const [who, mine] = pos === 'DEF' ? [game?.opp, game?.oppImplied] : [team, game?.implied]
