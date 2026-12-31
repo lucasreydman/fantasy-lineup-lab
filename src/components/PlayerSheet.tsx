@@ -205,7 +205,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
 
           {shown && hasStats(shown, pos) && (shown.ifPlays > 0 || playing) && (
             <Block title={hasLines(shown, pos) ? 'Projected stats and betting lines' : 'Projected stats'}>
-              <StatLines blend={shown} pos={pos} />
+              <StatLines blend={shown} pos={pos} lab={!!blend} />
             </Block>
           )}
 

@@ -57,8 +57,10 @@ function indexGames(games: GameLine[]) {
   const implieds: number[] = []
   for (const g of games) {
     const derive = (sign: 1 | -1) => (g.total != null && g.spread != null ? g.total / 2 + (sign * g.spread) / 2 : null)
-    const home = g.homeTT ?? derive(-1)
-    const away = g.awayTT ?? derive(1)
+    // Not the book's own team totals: those can sit points away, with the difference in a price we'd have to undo
+    // (31.5 for a team the spread and over/under put at 29.25), and it's this version that was replayed on past seasons.
+    const home = derive(-1) ?? g.homeTT
+    const away = derive(1) ?? g.awayTT
     if (home != null) implieds.push(home)
     if (away != null) implieds.push(away)
     gamesByTeam.set(g.home, { opp: g.away, home: true, spread: g.spread, implied: home, oppImplied: away, total: g.total, kickoff: g.kickoff, source: g.source })
@@ -264,18 +266,9 @@ export interface PlayerMarket {
   rank: { team: string; at: number; of: number } | null
 }
 
-/**
- * A game as it's shown: implied points worked out from the spread and the over/under, so the four numbers always agree.
- * A book's own team totals can sit points away from that, with the difference in their price.
- */
-function shown(g: TeamGame | undefined): TeamGame | null {
-  if (!g) return null
-  return g.total == null || g.spread == null ? g : { ...g, implied: (g.total - g.spread) / 2, oppImplied: (g.total + g.spread) / 2 }
-}
-
 export function playerMarket(ctx: BlendCtx, id: string, team: string | null, pos: string | null): PlayerMarket {
-  const game = shown(team ? ctx.gamesByTeam.get(team) : undefined)
-  const all = [...ctx.gamesByTeam.values()].flatMap((g) => shown(g)?.implied ?? [])
+  const game = (team && ctx.gamesByTeam.get(team)) || null
+  const all = [...ctx.gamesByTeam.values()].flatMap((g) => g.implied ?? [])
   const [who, mine] = pos === 'DEF' ? [game?.opp, game?.oppImplied] : [team, game?.implied]
   return { props: ctx.propsById.get(id) ?? {}, team, game, rank: !who || mine == null ? null : { team: who, at: 1 + all.filter((x) => x > mine).length, of: all.length } }
 }
@@ -375,6 +368,7 @@ export function marketMean(market: PropMarket, line: number, overProb: number | 
   return median * skew
 }
 
+/** Not all the way to the books: going to 100% for players they price in full made 2026 worse, on opening and on latest lines alike. */
 const bookWeight = (books: number) => (books >= 2 ? 0.85 : 0.7)
 const ESPN_WEIGHT = 0.5
 /** By this long before kickoff Sleeper's own line is the better one, whatever it says (ms). */

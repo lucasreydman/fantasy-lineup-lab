@@ -186,7 +186,7 @@ export async function fetchUnderdog(): Promise<PropLine[]> {
       // Only the 0.5 line reads as "scores at least one TD".
       if (value === 0.5 && overProb != null) {
         const listed = Number(l.options.find((x) => x.choice === 'higher')?.american_price)
-        out.push({ name, home, away, market, line: null, overProb, ...(listed ? { price: listed } : {}), books: 1, sources: ['underdog'] })
+        out.push({ name, home, away, market, line: null, overProb, ...(listed ? { price: listed } : {}), ...(hi != null && lo == null ? { asked: hi } : {}), books: 1, sources: ['underdog'] })
       }
       continue
     }
@@ -234,4 +234,47 @@ export function consensus(lines: PropLine[]): PropLine[] {
     out.push({ ...base, line, overProb: atLine.length ? avg(atLine) : any.length ? avg(any) : null, books: g.length, sources })
   }
   return out
+}
+
+// ── anytime touchdowns ──────────────────────────────────────────────────────
+
+/**
+ * Rushing and receiving touchdowns by the players a book lists, per point of over/under: 0.1085 for everyone over the
+ * 544 games of 2024-25, 98% of them by a team's 11 likeliest scorers.
+ */
+const TD_PER_POINT = 0.106
+/** What the margin came to in Week 17 of 2026, for when there's too little on the board to work it out. */
+const USUAL_MARGIN = 1.2
+/** A game with fewer players up than this isn't fully listed, so its touchdowns wouldn't add up. */
+const LISTED = 16
+
+/**
+ * Takes the book's margin out of anytime-TD prices. Most are quoted "yes" only (the ones with both sides are already
+ * fair, and stay as they are), so there's no other side to weigh them against, but the touchdowns they add up to have to match the points the games are priced at; as quoted it's nearly 30%
+ * too many. The margin is far bigger on longshots, so each price is raised to one power (a favorite barely moves, a
+ * longshot drops by half), found so that the total comes out right.
+ */
+export function fairTouchdowns(props: PropLine[], games: GameLine[]): PropLine[] {
+  const totals = new Map(games.map((g) => [`${g.home}|${g.away}`, g.total]))
+  const byGame = new Map<string, PropLine[]>()
+  for (const p of props) {
+    if (p.market !== 'atd' || p.overProb == null) continue
+    const k = `${p.home}|${p.away}`
+    byGame.set(k, [...(byGame.get(k) ?? []), p])
+  }
+  const listed = [...byGame].filter(([k, ps]) => totals.get(k) && ps.length >= LISTED)
+  const target = listed.reduce((sum, [k]) => sum + totals.get(k)! * TD_PER_POINT, 0)
+  const chance = (p: PropLine, power: number) => (p.asked == null ? p.overProb! : p.asked ** power)
+  const expected = (power: number) => listed.reduce((sum, [, ps]) => sum + ps.reduce((n, p) => n - Math.log(1 - Math.min(0.97, chance(p, power))), 0), 0)
+  let power = USUAL_MARGIN
+  if (listed.length) {
+    let lo = 1
+    let hi = 1.6
+    for (let i = 0; i < 30; i++) {
+      power = (lo + hi) / 2
+      if (expected(power) > target) lo = power
+      else hi = power
+    }
+  }
+  return props.map((p) => (p.market === 'atd' && p.asked != null ? { ...p, overProb: chance(p, power) } : p))
 }

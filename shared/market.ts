@@ -24,7 +24,7 @@ export interface GameLine {
   /** Home-relative: negative = home favored. */
   spread: number | null
   total: number | null
-  /** Book's own team totals when offered (Pinnacle); better than deriving from spread/total. */
+  /** Book's own team totals when offered (Pinnacle): used only for a game with no spread or total. */
   homeTT: number | null
   awayTT: number | null
   source: 'pinnacle' | 'espn'
@@ -41,6 +41,8 @@ export interface PropLine {
   overProb: number | null
   /** The American price as listed, for the anytime-TD market. */
   price?: number
+  /** An anytime-TD price with no other side to it, as a probability with the book's margin still in. */
+  asked?: number
   books: number
   sources: string[]
 }
