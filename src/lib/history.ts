@@ -374,6 +374,29 @@ function gradePlayer(
   }
 }
 
+/**
+ * What a player was worth going into `week`, the way a trade that day prices him: points above
+ * replacement over the rest of the season, and the same per game. In the current week the games
+ * to come count at his odds of playing them.
+ */
+export function worthOn(id: string, week: number, ctx: HistoryCtx): { value: number; perGame: number } {
+  const weeks = Array.from({ length: Math.max(0, ctx.endWeek - week + 1) }, (_, i) => week + i)
+  const repl = ctx.replacement(ctx.posOf(id))
+  const { thenRate, thenValue } = gradePlayer(id, week, weeks, ctx).line
+  if (week < ctx.currentWeek) return { value: thenValue, perGame: thenValue > 0 ? round1(Math.max(0, thenRate - repl)) : 0 }
+  let value = 0
+  let games = 0
+  for (const w of weeks) {
+    const proj = ctx.projected(id, w) ?? 0
+    if (proj <= 0) continue
+    const { plays, points } = ctx.outlook?.(id, w) ?? { plays: 1, points: proj }
+    // The same rate as the weeks before, so the line doesn't jump on one matchup.
+    value += Math.max(0, (thenRate * points) / proj - plays * repl)
+    games += plays
+  }
+  return { value: round1(value), perGame: games > 0 ? round1(value / games) : 0 }
+}
+
 /** When `rosterId` let `id` go after `trade`: traded him on, or dropped him. Whichever came first. */
 function exitOf(
   trade: RawTrade,

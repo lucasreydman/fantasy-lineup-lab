@@ -17,7 +17,7 @@ export const weatherOf = ({ blend: { ctx } }: LeagueBoard, p: Player | undefined
 
 /** The player card, fed from a league-wide board (My team, Player rankings). */
 export function BoardSheet({
-  id, board, players, currentWeek, rosWeeks, tradeLink, note, onClose,
+  id, board, players, currentWeek, rosWeeks, tradeLink, note, onTrend, onClose,
 }: {
   id: string
   board: LeagueBoard
@@ -27,6 +27,8 @@ export function BoardSheet({
   tradeLink?: string
   /** A line on where he stands with your team. */
   note?: ReactNode
+  /** Shows his value through the season. */
+  onTrend?: (id: string) => void
   onClose: () => void
 }) {
   const proj = board.projections.get(id)
@@ -48,6 +50,7 @@ export function BoardSheet({
       live={board.scorer.live(id)}
       tradeLink={tradeLink}
       note={note}
+      actions={onTrend && [{ key: 'trend', label: 'Value this season', onClick: () => onTrend(id) }]}
       onClose={onClose}
     />
   )
