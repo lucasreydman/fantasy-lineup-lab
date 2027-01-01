@@ -42,6 +42,13 @@ export function Settings({ account, league, team, mode, onMode, onColors, onLeag
   const [animated, setAnimated] = useState(introOn)
   const [over, setOver] = useState<'sure' | 'how' | null>(null)
   const [offline, setOffline] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const refresh = async () => {
+    setChecking(true)
+    const going = await refreshAll()
+    setOffline(!going)
+    if (!going) setChecking(false)
+  }
   const theme = pickedTheme()
   const last = refreshedAt()
   return (
@@ -59,16 +66,16 @@ export function Settings({ account, league, team, mode, onMode, onColors, onLeag
         )}
 
         <div className="rounded-2xl bg-panel-2 p-4">
-          <button type="button" onClick={() => setOffline(!refreshAll())} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-panel-3 px-4 text-[14px] font-semibold transition hover:bg-line active:scale-[0.98]">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="text-brand">
+          <button type="button" onClick={() => void refresh()} disabled={checking} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-panel-3 px-4 text-[14px] font-semibold transition hover:bg-line active:scale-[0.98]">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className={`shrink-0 text-brand ${checking ? 'animate-spin motion-reduce:animate-none' : ''}`}>
               <path d="M13.5 6.5A5.7 5.7 0 003 5.3M2.5 9.5A5.7 5.7 0 0013 10.7M13.7 2.8v3.7H10M2.3 13.2V9.5H6" />
             </svg>
-            Refresh everything
+            {checking ? 'Checking for updates…' : 'Refresh and check for updates'}
           </button>
           <p className={`mt-2.5 text-[12px] ${offline ? 'text-warn' : 'text-muted'}`} role="status">
             {offline
               ? "You're offline. Try again once you have a connection."
-              : "Pulls the newest injury and practice reports, odds, rosters and scores. The app also updates by itself while it's open."}
+              : "Pulls your roster and lineup as they are in Sleeper right now, along with injury and practice reports, odds and scores, and gets the newest version of the app. It also updates by itself while it's open."}
           </p>
           {last && !offline && (
             <p className="mt-1 text-[12px] font-semibold">Updated {new Date(last).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</p>
