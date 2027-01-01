@@ -244,7 +244,7 @@ function dvpTable(ctx: BlendCtx, pos: string, scoring: Record<string, number>): 
 
 export type BlendPart = 'covering' | 'consensus' | 'vegas' | 'game' | 'matchup' | 'weather' | 'health'
 const BLEND_LABEL: Record<BlendPart, string> = {
-  covering: 'Covering for the starter', consensus: 'Averaged with ESPN', vegas: 'Sportsbook prices', game: 'How his team should score', matchup: 'Opponent', weather: 'Bad weather', health: 'Might not play',
+  covering: 'Covering for the starter', consensus: 'Averaged with ESPN', vegas: 'Betting lines', game: 'How his team should score', matchup: 'Opponent', weather: 'Bad weather', health: 'Might not play',
 }
 export const blendLabel = (part: BlendPart, change: number) => (part === 'health' && change > 0 ? 'Hurt teammate' : BLEND_LABEL[part])
 

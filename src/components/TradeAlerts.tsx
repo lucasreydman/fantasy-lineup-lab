@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { badNews, newsVsTag, type Flag } from '../lib/flags'
 import { getPlayerNews } from '../lib/sleeper'
 import type { NewsItem, Player } from '../lib/types'
-import { FlagChips, TagNote, timeAgo } from './PlayerSheet'
+import { FlagChips, TagNote } from './PlayerSheet'
+import { timeAgo } from './time'
 import { Dots, PlayerAvatar, PosText, solid } from './ui'
 
 interface Incoming {

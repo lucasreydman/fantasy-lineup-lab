@@ -41,15 +41,24 @@ export function weatherTitle(w: GameWeather): string {
 }
 
 /** The forecast itself, a fact at a time. */
-export function skyFacts(sky: Sky): { label: string; value: string }[] {
-  const wet = sky.snow >= 0.5 ? `${(sky.snow / 2.54).toFixed(1)} in of snow` : sky.rain >= 1 ? `${(sky.rain / 25.4).toFixed(2)} in of rain` : null
+export function skyFacts(sky: Sky): { label: string; value: string; sub: string }[] {
+  const snow = sky.snow >= 0.5
+  const wet = snow ? `${(sky.snow / 2.54).toFixed(1)} in` : sky.rain >= 1 ? `${(sky.rain / 25.4).toFixed(2)} in` : null
   const chance = sky.chance == null ? null : `${Math.round(sky.chance)}% chance`
   return [
-    { label: 'Temperature', value: `${degrees(sky.temp)} (${Math.round(((sky.temp - 32) * 5) / 9)}°C)` },
-    { label: 'Wind', value: `${Math.round(sky.wind)} mph, gusts to ${Math.round(sky.gust)}` },
-    { label: 'Rain or snow', value: [wet, chance].filter(Boolean).join(', ') || 'None expected' },
+    { label: 'Temperature', value: degrees(sky.temp), sub: `${Math.round(((sky.temp - 32) * 5) / 9)}°C` },
+    { label: 'Wind', value: `${Math.round(sky.wind)} mph`, sub: `gusts ${Math.round(sky.gust)}` },
+    { label: snow ? 'Snow' : 'Rain', value: wet ?? 'None', sub: chance ?? 'expected' },
   ]
 }
+
+/** What weather this bad has cost his position, in percent: 0 for no clear difference, null when it isn't bad or was never measured. */
+export function weatherCost(w: GameWeather, pos: string): number | null {
+  const r = rateWeather(w)
+  return r?.level === 2 ? (LOST[r.kind]?.by[pos] ?? null) : null
+}
+
+export const groupName = (pos: string) => GROUP[pos]
 
 /** What it has meant for players at his position. */
 export function weatherMeans(w: GameWeather, pos: string): string {

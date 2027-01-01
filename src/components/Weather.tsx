@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import { rateWeather, type GameWeather, type WeatherKind } from '../../shared/weather'
-import { skyFacts, weatherHurts, weatherMeans, weatherShort, weatherTitle } from '../lib/weather'
-import { fmt1, solid } from './ui'
+import { groupName, skyFacts, weatherCost, weatherHurts, weatherMeans, weatherShort, weatherTitle } from '../lib/weather'
+import { Columns, Line, Lines, More } from './Card'
+import { signed, solid } from './ui'
 
 const CLOUD = 'M4.6 10.2h6.6a2.6 2.6 0 0 0 .3-5.2 3.7 3.7 0 0 0-7-.6 2.9 2.9 0 0 0 .1 5.8z'
 const ART: Record<WeatherKind | 'moon', ReactNode> = {
@@ -41,28 +42,36 @@ export function WeatherMark({ weather, pos }: { weather: GameWeather | undefined
 /** On his card: the forecast for his game, and what weather like it has done to his position. */
 export function WeatherReport({ weather, pos, taken }: { weather: GameWeather; pos: string; /** What his projection lost to it. */ taken?: number }) {
   const hurts = weatherHurts(weather, pos)
+  const cost = weatherCost(weather, pos)
+  const group = groupName(pos)
+  const Group = group && group[0].toUpperCase() + group.slice(1)
   return (
-    <div className="rounded-2xl bg-panel-2 px-3.5 py-3">
+    <>
       <div className={`flex items-center gap-2 text-[15px] font-semibold ${hurts ? 'text-down' : ''}`}>
         <Art weather={weather} size={20} />
         {weatherTitle(weather)}
       </div>
       {weather.sky && (
-        <dl className="tabular mt-2 space-y-1 text-[12.5px]">
-          {skyFacts(weather.sky).map((f) => (
-            <div key={f.label} className="flex justify-between gap-3">
-              <dt className="text-muted">{f.label}</dt>
-              <dd className="text-right font-semibold">{f.value}</dd>
-            </div>
-          ))}
-        </dl>
+        <div className="mt-3 rounded-xl bg-panel px-1 py-2.5">
+          <Columns items={skyFacts(weather.sky).map((f) => ({ key: f.label, ...f }))} />
+        </div>
       )}
-      <p className="mt-2 text-[12.5px] leading-relaxed text-muted">{weatherMeans(weather, pos)}</p>
-      {hurts && (
-        <p className="mt-1.5 text-[11.5px] leading-relaxed text-faint">
-          {taken ? `His projection is already ${fmt1(Math.abs(taken))} lower for it. That’s about half the usual drop, since forecasts can be wrong.` : 'This projection isn’t lowered for it.'}
-        </p>
+      {cost === null || !group ? (
+        <p className="mt-2.5 text-[13px] leading-relaxed text-pretty text-muted">{weatherMeans(weather, pos)}</p>
+      ) : (
+        <>
+          <div className="mt-3">
+            <Lines>
+              <Line label={`${Group} in this`} value={cost ? `${cost}% fewer points` : 'No clear drop'} tone={cost ? 'text-down' : ''} />
+              {hurts && <Line label={taken ? 'Taken off, about half that' : 'Taken off his projection'} value={taken ? signed(taken) : 'Nothing'} />}
+            </Lines>
+          </div>
+          <More label="How we know">
+            <p>{weatherMeans(weather, pos)}</p>
+            {!!taken && <p>About half the usual drop is taken off, since forecasts can be wrong.</p>}
+          </More>
+        </>
       )}
-    </div>
+    </>
   )
 }

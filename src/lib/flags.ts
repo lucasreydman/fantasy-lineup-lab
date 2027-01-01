@@ -9,6 +9,8 @@ export interface Flag {
   level: FlagLevel
   label: string
   detail?: string
+  /** About him playing this week, which his card covers in full. */
+  about?: true
 }
 
 const INJURY: Record<string, { level: FlagLevel; label: string }> = {
@@ -58,7 +60,7 @@ export function playerFlags(
   if (inj) {
     const lag = p.week?.fromReport ? (p.injury ? `Sleeper still says ${p.injury}` : 'not tagged on Sleeper yet') : null
     const detail = [p.bodyPart, p.injuryNotes, since(p.injuryStart), old ? 'not ruled out this week' : lag].filter(Boolean).join(' · ')
-    flags.push({ ...inj, detail: detail || undefined })
+    flags.push({ ...inj, detail: detail || undefined, ...(!old && { about: true }) })
   } else if (p.status && p.status !== 'Active' && p.team && p.pos !== 'DEF') {
     // Roster status without an injury tag: practice squad, inactive, etc.
     flags.push({ level: 'warn', label: p.status })
@@ -68,11 +70,11 @@ export function playerFlags(
   // The odds go with the practice that moved them.
   const odds = p.week?.status === 'Questionable' ? `${Math.round(p.week.plays * 100)}% to play` : null
   const detail = [odds, p.practiceNote].filter(Boolean).join(' · ') || undefined
-  if (p.week?.cleared && prac !== 'none') flags.push({ level: 'info', label: 'Listed without a game status', detail: odds ?? 'expected to play' })
+  if (p.week?.cleared && prac !== 'none') flags.push({ level: 'info', label: 'Listed without a game status', detail: odds ?? 'expected to play', about: true })
   // Without a tag it's a rest day as often as not.
-  else if (prac === 'none') flags.push({ level: tag ? 'warn' : 'info', label: 'Did not practice', detail })
-  else if (prac === 'limited') flags.push({ level: 'info', label: 'Limited in practice', detail })
-  else if (prac === 'full' && tag) flags.push({ level: 'info', label: 'Full practice', detail })
+  else if (prac === 'none') flags.push({ level: tag ? 'warn' : 'info', label: 'Did not practice', detail, about: true })
+  else if (prac === 'limited') flags.push({ level: 'info', label: 'Limited in practice', detail, about: true })
+  else if (prac === 'full' && tag) flags.push({ level: 'info', label: 'Full practice', detail, about: true })
 
   if (opts.proj) {
     if (opts.proj[opts.currentWeek] === null) flags.push({ level: 'warn', label: `On bye in Week ${opts.currentWeek}` })
