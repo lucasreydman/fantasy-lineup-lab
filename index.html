@@ -30,7 +30,7 @@
     <script>
       try { document.documentElement.style.cssText = localStorage.getItem('theme:style') || '' } catch {}
     </script>
-    <!-- Whether the opening animation plays (src/intro): the installed app, signed in, started rather than reloaded. Quicker if it was on screen in the last half hour. Also after "Refresh everything" (lib/refresh.ts). -->
+    <!-- Whether the opening animation plays (src/intro): the installed app, signed in, started rather than reloaded. Quicker if it was on screen in the last half hour. Also after "Refresh and check for updates" (lib/refresh.ts). -->
     <script>
       try {
         const s = localStorage, d = document.documentElement.dataset, again = sessionStorage.getItem('refresh')

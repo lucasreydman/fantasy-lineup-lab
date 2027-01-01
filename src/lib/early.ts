@@ -46,6 +46,9 @@ export function startEarly() {
   }
 }
 
+/** The league being opened is in, or can't be had. */
+export const openingLeagueIn = (): Promise<unknown> => bundle?.p ?? Promise.resolve()
+
 const take = <T>(e: Early<T>) => (e && Date.now() - e.at < FRESH ? e.p : null)
 
 export function firstState() {

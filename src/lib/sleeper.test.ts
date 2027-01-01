@@ -289,3 +289,50 @@ describe('a two-week round', () => {
     expect(pairRows(carryPairs(rows([null, null])))).toEqual([])
   })
 })
+
+describe('after a tap on Refresh', () => {
+  const TAP = '1800000000000'
+  const ROSTERS = 'https://api.sleeper.app/v1/league/1/rosters'
+  /** This start was asked for with the button, or it's a later one with the app still open. */
+  const tapped = (fresh: boolean) => {
+    const kept = new Map([['refresh:since', TAP]])
+    vi.stubGlobal('sessionStorage', { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v), removeItem: (k: string) => kept.delete(k) })
+    vi.stubGlobal('document', { documentElement: { dataset: fresh ? { fresh: '' } : {} } })
+    vi.stubGlobal('performance', { now: () => 1_000 })
+    return kept
+  }
+
+  it("asks Sleeper for copies no older than the tap: rosters, lineups, the league and the list of leagues", async () => {
+    tapped(true)
+    const { getLeague, getLeagues, getLeagueUsers, getMatchupRows, getRosters } = await import('./sleeper')
+    await Promise.all([getRosters('1'), getMatchupRows('1', 17), getLeague('1'), getLeagueUsers('1'), getLeagues('9', '2026')])
+    expect(asked).toHaveLength(5)
+    expect(asked.every((u) => u.endsWith(`?fresh=${TAP}`))).toBe(true)
+  })
+
+  it('goes on doing so while the app stays open', async () => {
+    tapped(false)
+    const { getRosters } = await import('./sleeper')
+    await getRosters('1')
+    expect(asked).toEqual([`${ROSTERS}?since=${TAP}`])
+  })
+
+  it("takes an older copy when it must, and then doesn't say it's updated", async () => {
+    const kept = tapped(true)
+    reply = (url) => (url.includes('fresh=') ? down(503) : [{ roster_id: 1 }])
+    const { getRosters } = await import('./sleeper')
+    const { markRefreshed, refreshedAt } = await import('./refresh')
+    markRefreshed()
+    expect(refreshedAt()).not.toBeNull()
+    expect(await getRosters('1')).toEqual([{ roster_id: 1 }])
+    markRefreshed()
+    expect(refreshedAt()).toBeNull()
+    expect(kept.has('refresh:at')).toBe(false)
+  })
+
+  it('leaves the address alone when it was never tapped', async () => {
+    const { getRosters } = await import('./sleeper')
+    await getRosters('1')
+    expect(asked).toEqual([ROSTERS])
+  })
+})

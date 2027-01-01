@@ -72,7 +72,7 @@ describe('when it plays', () => {
     expect(start({ store: { intro: 'off' } })).toBeUndefined()
   })
 
-  it('plays anywhere after "Refresh everything", unless it is off', () => {
+  it('plays anywhere after "Refresh and check for updates", unless it is off', () => {
     expect(start({ again: true, installed: false, type: 'reload', store: { account: '' } })).toBe('refresh')
     expect(start({ again: true, store: { intro: 'off' } })).toBeUndefined()
     expect(start({ again: true, reduced: true })).toBeUndefined()
