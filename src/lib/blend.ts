@@ -6,14 +6,15 @@
 //   1. sportsbooks player props (Pinnacle + Underdog) anchor the stats they price
 //   2. game script implied team total and spread tilt everything the books didn't price
 //   3. matchup     defense vs. position on the rest (off: DVP_CAP is 0)
-//   4. health      his chance of playing, from his status and the practice reports (zero for Out / IR)
+//   4. weather     a cut to passing, catching and kicking in bad weather, which the books' prices leave out
+//   5. health      his chance of playing, from his status and the practice reports (zero for Out / IR)
 // For later weeks the books have no prices yet, so it's Sleeper's line.
 //
 // The method follows the War Room app's model; the code is this app's own.
 
 import { SITTING } from './availability'
 import type { DvpAgg, DvpSnapshot, ExtProj, GameLine, MarketSnapshot, PropLine, PropMarket, SourceState } from '../../shared/market'
-import type { GameWeather } from '../../shared/weather'
+import { rateWeather, type GameWeather } from '../../shared/weather'
 import { playChance, sleeperPractice } from '../../shared/whoPlays'
 import { scoreStats } from './scoring'
 import type { Player, WeekProjection } from './types'
@@ -35,7 +36,6 @@ export interface BlendCtx {
   season: string
   week: number
   gamesByTeam: Map<string, TeamGame>
-  /** For show: the numbers don't use it. */
   weatherByTeam: Map<string, GameWeather>
   avgImplied: number
   propsById: Map<string, Partial<Record<PropMarket, PropLine>>>
@@ -242,9 +242,9 @@ function dvpTable(ctx: BlendCtx, pos: string, scoring: Record<string, number>): 
 
 // ── the model ───────────────────────────────────────────────────────────────
 
-export type BlendPart = 'covering' | 'consensus' | 'vegas' | 'game' | 'matchup' | 'health'
+export type BlendPart = 'covering' | 'consensus' | 'vegas' | 'game' | 'matchup' | 'weather' | 'health'
 const BLEND_LABEL: Record<BlendPart, string> = {
-  covering: 'Covering for the starter', consensus: 'Averaged with ESPN', vegas: 'Sportsbook prices', game: 'How his team should score', matchup: 'Opponent', health: 'Might not play',
+  covering: 'Covering for the starter', consensus: 'Averaged with ESPN', vegas: 'Sportsbook prices', game: 'How his team should score', matchup: 'Opponent', weather: 'Bad weather', health: 'Might not play',
 }
 export const blendLabel = (part: BlendPart, change: number) => (part === 'health' && change > 0 ? 'Hurt teammate' : BLEND_LABEL[part])
 
@@ -377,6 +377,12 @@ export function marketMean(market: PropMarket, line: number, overProb: number | 
 /** Not all the way to the books: going to 100% for players they price in full made 2026 worse, on opening and on latest lines alike. */
 const bookWeight = (books: number) => (books >= 2 ? 0.85 : 0.7)
 const ESPN_WEIGHT = 0.5
+/**
+ * What bad weather takes off, by position. Replayed on 2024-2026 with each book's latest lines in, passers and
+ * catchers still came in about 15% under these projections in it, and kickers 11%. About half of that is used: those
+ * games were rated on the weather they got, and a forecast is less sure. Backs weren't clearly down.
+ */
+const WEATHER_CUT: Record<string, number> = { QB: 0.08, WR: 0.08, TE: 0.08, K: 0.05 }
 /** By this long before kickoff Sleeper's own line is the better one, whatever it says (ms). */
 const HOLD_UNTIL = 24 * 3_600_000
 
@@ -556,10 +562,18 @@ export function blendPlayer(
     }
   }
 
+  // 4. bad weather, on the priced stats too
+  const cut = priced && pos && team ? WEATHER_CUT[pos] : 0
+  const sky = cut ? ctx.weatherByTeam.get(team!) : undefined
+  if (cut && sky && rateWeather(sky)?.level === 2) {
+    for (const k of Object.keys(stats)) if (PASS_KEYS.has(k) || REC_KEYS.has(k) || KICK_RE.test(k)) stats[k] *= 1 - cut
+    step('weather')
+  }
+
   let points = r2(scoreStats(stats, scoring))
   let ifPlays = points
   const healthy = points
-  // 4. health, priced week only (later weeks: Sleeper's own line already reflects long absences)
+  // 5. health, priced week only (later weeks: Sleeper's own line already reflects long absences)
   if (priced) {
     let f = Math.min(healthFactor(player), doubt)
     // Being out of this week's game says only so much about the next: availability.ts has the odds he's back,
