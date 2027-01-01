@@ -130,7 +130,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
       // The weeks after this one at the odds a hurt player is back, as everywhere else in the app.
       const now = liveRef.current
       const odds =
-        currentWeek < endWeek
+        currentWeek <= endWeek
           ? availabilityOn(
               withLive(
                 makeScorer(new Map([...field, ...projections]), scoring),

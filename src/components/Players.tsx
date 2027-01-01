@@ -6,7 +6,6 @@ import {
 } from '../lib/playerRanks'
 import { gameLabel, type LiveWeek } from '../lib/live'
 import type { ProjectionMode } from '../lib/scoring'
-import { page } from '../lib/scroller'
 import { playoffWeeks, tradesOpen } from '../lib/season'
 import type { League, Player, Team } from '../lib/types'
 import { useLeagueBoard, type LeagueBoard } from '../lib/useProjections'
@@ -42,6 +41,8 @@ interface Props {
   undrafted?: boolean
   /** The season the NFL is in. */
   nflSeason: string
+  /** The tab on screen. */
+  active: boolean
   /** Every team, the ones already out of a chopped league too. */
   everyone: Team[]
 }
@@ -87,6 +88,7 @@ export function Players(props: Props) {
   /** Loaded on the first look, then kept. */
   const [seen, setSeen] = useState(false)
   const [pick, setPick] = useState<string | null>(null)
+  const [arrivals, setArrivals] = useState(0)
   const show = (to: typeof tab) => {
     setTab(to)
     if (to === 'trends') setSeen(true)
@@ -117,7 +119,7 @@ export function Players(props: Props) {
           onTrend={(id) => {
             setPick(id)
             show('trends')
-            page().scrollTo(0, 0)
+            setArrivals((n) => n + 1)
           }}
         />
       </div>
@@ -132,6 +134,8 @@ export function Players(props: Props) {
             meRosterId={props.meRosterId}
             pick={pick}
             onPick={setPick}
+            active={props.active && tab === 'trends'}
+            arrivals={arrivals}
             refresh={props.refresh}
           />
         </div>

@@ -153,7 +153,7 @@ function Ending({ league, teams, players, meRosterId, over, view, refresh, nflSe
       {view === 'trade' && <Note>There are no games left this season for a trade to change. The deals you made are in Trade history.</Note>}
       {view === 'players' && <Note>Player rankings weigh the games still to play, and this season has none left.{!noProjections && ' Here is what everyone was worth along the way.'}</Note>}
       {view === 'players' && !noProjections && (
-        <ValueTrends league={league} nflSeason={nflSeason} teams={teams} players={players} currentWeek={currentWeek} meRosterId={meRosterId} pick={trend} onPick={setTrend} refresh={refresh} />
+        <ValueTrends league={league} nflSeason={nflSeason} teams={teams} players={players} currentWeek={currentWeek} meRosterId={meRosterId} pick={trend} onPick={setTrend} active refresh={refresh} />
       )}
     </div>
   )
