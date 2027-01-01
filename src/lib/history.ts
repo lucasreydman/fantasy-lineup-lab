@@ -265,7 +265,7 @@ export function replacementByPosition(
   const table = new Map<string, number>()
   for (const [pos, list] of byPos) {
     const n = Math.round((starters?.get(pos) ?? teams * demand(slots, pos)) * 1.5)
-    if (n > 0) table.set(pos, list.sort((a, b) => b - a)[n] ?? 0)
+    if (n > 0) table.set(pos, list.sort((a, b) => b - a)[n] ?? (starters?.has(pos) ? list[list.length - 1] : 0))
   }
   return (pos) => table.get(pos) ?? 0
 }
@@ -391,7 +391,8 @@ export function worthOn(id: string, week: number, ctx: HistoryCtx): { value: num
     if (proj <= 0) continue
     const { plays, points } = ctx.outlook?.(id, w) ?? { plays: 1, points: proj }
     // The same rate as the weeks before, so the line doesn't jump on one matchup.
-    value += Math.max(0, (thenRate * points) / proj - plays * repl)
+    // Cover for a hurt teammate is points on top, never a bigger share: a backup's own line can be next to nothing.
+    value += Math.max(0, thenRate * Math.min(1, points / proj) + Math.max(0, points - proj) - plays * repl)
     games += plays
   }
   return { value: round1(value), perGame: games > 0 ? round1(value / games) : 0 }
