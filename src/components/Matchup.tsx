@@ -503,7 +503,7 @@ function SubRow({ starter, sub, players, right, onPick }: { starter: string; sub
         <span className="min-w-0 break-words">
           {on ? (
             <>
-              {sub.picked ? 'Auto-sub' : 'Likely sub'} <span className="font-semibold text-ink">{name}</span> <span className="tabular font-semibold text-ink">{fmt1(on.live)}</span>
+              {sub.picked ? 'Auto-sub' : 'Likely sub'} <span className="tabular font-semibold text-ink">{fmt1(on.live)}</span> <span className="block font-semibold text-ink">{name}</span>
             </>
           ) : (
             'No auto-sub'
