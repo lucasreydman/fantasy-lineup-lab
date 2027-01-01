@@ -29,6 +29,8 @@ export interface InjuryReport {
   concussion: boolean
   /** when it was reported; 0 = undated */
   at: number
+  /** when `practice` was reported; missing if undated (NFL.com's page) */
+  practiceAt?: number
   /** the note itself says he won't play: the next `game`, or for `weeks` (see `outIsOld`) */
   ruled?: 'game' | 'weeks'
 }
@@ -38,6 +40,8 @@ export interface PracticeInfo {
   concussion: boolean
   official: boolean
   cleared: boolean
+  /** the practice is known to be the week's last (see `isLastPractice`) */
+  last?: boolean
 }
 
 // ── teams ───────────────────────────────────────────────────────────────────
@@ -73,7 +77,9 @@ const NOTE_FRESH_MS = 72 * 3_600_000
 const NOTE_LEADS_MS = 20 * 3_600_000
 
 const NOT = "(?:not|\\w+n['’]t)"
-const PRACTICE = "(?:\\w+day['’]s )?(?:walkthrough )?practice"
+const PRACTICE = "(?:\\w+day['’]s )?(?:walkthrough )?practice(?! squad)"
+/** "during the media-access portion of Friday's practice" */
+const AT_PRACTICE = `(?:for|at|during|in) (?:[\\w-]+ ){0,5}?${PRACTICE}`
 const DNP = new RegExp(
   [
     'non-?participant',
@@ -81,19 +87,33 @@ const DNP = new RegExp(
     `\\b${NOT} (?:be |been )?(?:expected to |going to |set to |able to )?(?:appear to be )?(?:participat\\w*|practic\\w*|on the field)`,
     `\\b(?:miss|missed|missing) ${PRACTICE}`,
     `\\b(?:sat|sit|sitting|held) out (?:of )?${PRACTICE}`,
-    `\\b${NOT} (?:present|spotted) (?:for|at|during) ${PRACTICE}`,
+    `\\b${NOT} (?:present|spotted|seen) ${AT_PRACTICE}`,
+    `\\b(?:sidelined|absent) (?:for|at|from|during) ${PRACTICE}`,
   ].join('|'),
   'i',
 )
 // Not "limited to two catches": that's a box score.
 const LIMITED = /\blimited\b(?! to (?:just |only )?(?:\d|a |an |one|two|three|four|five|six|seven|eight|nine|ten))/i
 const FULL = /\bfull (practice )?participant|full participation|practiced (in full|fully)|\bfull(y)? (in|at) (\w+day['’]s )?practice/i
+/** He practiced, but the note doesn't say how much: counted as limited. */
+const ATTENDED = new RegExp(
+  [
+    '\\b(?:is|was|been|be) (?:back )?practicing\\b',
+    '\\bpracticed\\b',
+    '\\b(?:will|expected to|set to) practice\\b(?! squad)',
+    `\\b(?:present|spotted|on the field) ${AT_PRACTICE}`,
+    `\\b(?:returned to|back at) ${PRACTICE}`,
+  ].join('|'),
+  'i',
+)
+/** There, but not practicing with the team. */
+const ON_THE_SIDE = /\b(?:side field|off to the side|on the side|rehab\w*|street clothes|without (?:a |his )?helmet|not in uniform)\b/i
 const WONT_PLAY = /(won['’]t|will not|not expected to|isn['’]t expected to|unlikely to) (play|suit up)\b|expected to miss (?!(\w+day['’]s )?(walkthrough )?practice)|ruled out for (\w+day|week \d|the \w+['’]? week)/i
-const WILL_PLAY = /\b(will|expected to|set to|on track to) (play|suit up)\b|cleared (from )?(the )?(NFL['’]s )?concussion protocol/i
+const WILL_PLAY = /\b(will|expected to|set to|on track to) (play|suit up)\b|cleared (from )?(the )?(NFL['’]s )?concussion protocol|\bgood to go\b/i
 // "hasn't been ruled out for Sunday", "hasn't cleared concussion protocol": the opposite of the words after it.
-const NEGATED = /\b(not|\w+n['’]t|never)( yet| been| officially| fully){0,3} (ruled out|cleared|set to|on track to)\b/i
+const NEGATED = /\b(not|\w+n['’]t|never)( yet| been| officially| fully){0,3} (ruled out|cleared|set to|on track to|(be )?good to go)\b/i
 // "it's unclear whether he will play" decides nothing.
-const UNDECIDED = /\b(if|whether|unless|until|unclear|uncertain|hopes?|hoping|hopeful)\b/i
+const UNDECIDED = /\b(if|whether|unless|until|unclear|uncertain|hopes?|hoping|hopeful|sure)\b/i
 
 const MISSES_WEEKS = /\bmiss (?:the )?(?:(?:final|rest|remainder|remaining|multiple|several|at least)\b|(?:next )?\w+[- ](?:to[- ]\w+[- ])?(?:weeks|games))|\bout for the (?:season|year)|\b(?:will|set to|expected to) (?:undergo|have|require) [^.;]*surgery/i
 const NO_PRACTICE_WEEK = /(?:won['’]t|will not|not expected to) practice (?:at all )?this week/i
@@ -114,10 +134,11 @@ export function readNote(text: string): { practice: Practice | null; status: str
     // "limited Friday after missing practice Thursday", "upgraded from limited participant": the older practice.
     .replace(/\b(after|despite|following) (he |she |having |being |missing |sitting |not |practicing |logging )[^,.;]*/gi, ' ')
     .replace(/\bfrom (a )?(full|limited|non-?)[ -]?(practice )?(participa\w+)?/gi, ' ')
-  const practice: Practice | null = DNP.test(t) ? 'none' : FULL.test(t) ? 'full' : LIMITED.test(t) ? 'limited' : null
   // "questionable to return" is about a game already under way.
   const official = /(listed as |is |officially )questionable (for|to)\b(?! return)/i.test(t)
   const says = (re: RegExp) => t.split(/[.;]\s+/).some((s) => re.test(s) && !NEGATED.test(s) && !UNDECIDED.test(s))
+  const practice: Practice | null =
+    DNP.test(t) ? 'none' : FULL.test(t) ? 'full' : LIMITED.test(t) || (says(ATTENDED) && !ON_THE_SIDE.test(t)) ? 'limited' : null
   if (says(WONT_PLAY)) return { practice, status: 'Doubtful', official }
   if (says(WILL_PLAY)) return { practice: 'full', status: null, official: false }
   return { practice, status: null, official }
@@ -160,7 +181,7 @@ export function parseEspnInjuries(data: EspnInjuries, now: number): InjuryReport
       // A player ESPN has down as active isn't the one a "won't play" in his note is about.
       status: listed ? worse(listed, note.status) : null,
       practice: note.practice, official: note.official, cleared: false,
-      concussion: /concussion/i.test(text), at, ...(ruled && { ruled }),
+      concussion: /concussion/i.test(text), at, ...(note.practice && { practiceAt: at }), ...(ruled && { ruled }),
     })
   }
   return out
@@ -198,7 +219,7 @@ export function mergeReports(e: InjuryReport | undefined, n: InjuryReport | unde
   if (!e || !n) return (e ?? n)!
   const lead = e.practice && now - e.at <= NOTE_LEADS_MS ? e : n.practice ? n : e
   return {
-    ...e, practice: lead.practice, concussion: e.concussion || n.concussion, official: e.official || n.official,
+    ...e, practice: lead.practice, practiceAt: lead.practiceAt, concussion: e.concussion || n.concussion, official: e.official || n.official,
     status: worse(e.status, n.status), cleared: n.cleared,
   }
 }
@@ -224,6 +245,12 @@ export function gameStatus(sleeper: string | null, report: string | null | undef
 
 /** past this long before kickoff there is more practice to come, and a missed one says less */
 const EARLY_MS = 60 * 3_600_000
+/** the week's last practice report is out by this long before kickoff (Friday evening, for a Sunday game) */
+const LAST_REPORT_MS = 44 * 3_600_000
+
+/** Was this practice reported on the day of the week's last one? NFL.com's page has no date, so Thursday's stands there most of Friday. */
+export const isLastPractice = (r: Pick<InjuryReport, 'practiceAt'> | undefined, kickoff: number | null | undefined) =>
+  !!r?.practiceAt && !!kickoff && kickoff - r.practiceAt <= EARLY_MS
 
 /**
  * Chance he plays this week's game. Doubtful: 0.02 (n=161).
@@ -234,7 +261,7 @@ const EARLY_MS = 60 * 3_600_000
  * the status turned out to be: full 0.98 (n=2446; QB 0.95), limited 0.80 (n=1572; QB 0.50), none
  * 0.11 (n=1446; QB 0.07); with a concussion full 0.93 (n=141), limited 0.35 (n=66), none 0.02
  * (n=148). Those are the week's last practice. The archive doesn't keep the earlier ones, so a
- * practice missed early in the week is a judgement call, not a measurement: 0.5, or 0.25 with a
+ * practice missed earlier in the week is a judgement call, not a measurement: 0.5, or 0.25 with a
  * concussion.
  * His team's report is out and gives him no designation (`cleared`), same data: 0.983 after a full
  * practice, 0.977 after a limited one, 0.426 (n=94) if he didn't practice.
@@ -249,7 +276,7 @@ export function playChance(status: string | null, pos: string | null, r: Practic
   if (!r?.practice) return qb ? 0.52 : 0.73
   if (r.official) return r.practice === 'none' ? 0.5 : r.practice === 'limited' ? (qb ? 0.52 : 0.75) : 0.89
   if (r.practice === 'none') {
-    if (untilKickoff == null || untilKickoff > EARLY_MS) return r.concussion ? 0.25 : 0.5
+    if (untilKickoff == null || untilKickoff > (r.last ? EARLY_MS : LAST_REPORT_MS)) return r.concussion ? 0.25 : 0.5
     return r.concussion ? 0.02 : qb ? 0.07 : 0.11
   }
   if (r.concussion) return r.practice === 'full' ? 0.93 : 0.35

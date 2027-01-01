@@ -1,6 +1,6 @@
 import type { InjurySnapshot } from '../../shared/injuries'
 import type { MarketSnapshot } from '../../shared/market'
-import { gameStatus, mergeReports, outIsOld, playChance, practiceDue, sleeperPractice, thisWeeks, type InjuryReport } from '../../shared/whoPlays'
+import { gameStatus, isLastPractice, mergeReports, outIsOld, playChance, practiceDue, sleeperPractice, thisWeeks, type InjuryReport } from '../../shared/whoPlays'
 import { buildBlendCtx, matchRows } from './blend'
 import { getJson, loadMarket } from './market'
 import { withLiveInjuries } from './sleeper'
@@ -42,7 +42,7 @@ export function withReports(
       const plays = playChance(
         status, p.pos,
         {
-          practice, official: !!r?.official, cleared: !!r?.cleared,
+          practice, official: !!r?.official, cleared: !!r?.cleared, last: isLastPractice(r, kickoff),
           concussion: !!r?.concussion || /concussion/i.test(`${p.bodyPart} ${p.injuryNotes}`),
         },
         kickoff ? kickoff - now : null,

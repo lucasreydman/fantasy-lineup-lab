@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mergeFeeds } from '../../api/_lib/injuries'
-import { gameStatus, mergeReports, parseEspnInjuries, parseNflReport, outIsOld, playChance, readNote, readRuling, sleeperPractice, type InjuryReport } from '../../shared/whoPlays'
+import { gameStatus, mergeReports, parseEspnInjuries, parseNflReport, outIsOld, playChance, isLastPractice, readNote, readRuling, sleeperPractice, type InjuryReport } from '../../shared/whoPlays'
 import type { MarketSnapshot } from '../../shared/market'
 import { playerFlags } from './flags'
 import { withReports } from './reports'
@@ -25,6 +25,21 @@ describe('readNote', () => {
     expect(practice('Henderson (illness) wasn\'t present for Wednesday\'s walkthrough practice.')).toBe('none')
     expect(practice('Smith (knee) isn\'t expected to practice Thursday.')).toBe('none')
     expect(practice('Butker (coach\'s decision) is inactive for Monday night\'s contest.')).toBeNull()
+  })
+  it('counts him as practicing when the note says so without saying how much', () => {
+    expect(practice('Stevenson (knee) was present for practice Friday, Doug Kyed of the Boston Herald reports.')).toBe('limited')
+    expect(practice('Marks (ankle) was present for Friday\'s practice.')).toBe('limited')
+    expect(practice('Smith (ankle) returned to practice Friday.')).toBe('limited')
+    expect(practice('Smith (ankle) is practicing Friday after sitting out Thursday\'s practice.')).toBe('limited')
+    expect(practice('Smith (ankle) hopes to be back at practice Friday.')).toBeNull()
+    expect(practice('Smith (ankle) was spotted at practice Friday working on a side field.')).toBeNull()
+    expect(practice('The Cowboys signed Trigg from their practice squad. He returned to practice squad duty.')).toBeNull()
+    expect(practice('Smith wasn\'t spotted during the media-access portion of Friday\'s practice.')).toBe('none')
+    expect(practice('Samuel (shoulder) remained sidelined at practice Thursday.')).toBe('none')
+  })
+  it('takes the coach\'s word that he plays', () => {
+    expect(readNote('Gibbs (ankle) is practicing Friday, and Lions coach Dan Campbell said the running back is "good to go" for Sunday\'s game against the Bears.')).toEqual({ practice: 'full', status: null, official: false })
+    expect(readNote('Smith (ankle) isn\'t good to go for Sunday.').practice).toBeNull()
   })
   it('takes the latest practice when a note mentions two', () => {
     expect(practice('Smith (knee) was limited in practice Friday after missing practice Wednesday and Thursday.')).toBe('limited')
@@ -121,6 +136,11 @@ describe('the odds', () => {
     expect(q('none', {}, 'WR', 90 * HOUR)).toBe(0.5)
     expect(q('none', { concussion: true }, 'WR', 90 * HOUR)).toBe(0.25)
   })
+  it('does not take Thursday\'s missed practice for the last one on Friday', () => {
+    const missed = (last: boolean, left: number) => playChance('Questionable', 'RB', { practice: 'none', concussion: false, official: false, cleared: false, last }, left * HOUR)
+    expect([missed(false, 49), missed(true, 49), missed(false, 40)]).toEqual([0.5, 0.11, 0.11])
+    expect([isLastPractice({ practiceAt: NOW - 70 * HOUR }, NOW), isLastPractice({ practiceAt: NOW - 50 * HOUR }, NOW), isLastPractice({}, NOW)]).toEqual([false, true, false])
+  })
   it('settles the rest by status', () => {
     expect([playChance(null, 'WR', null, null), playChance('Out', 'WR', null, null), playChance('Doubtful', 'WR', null, null)]).toEqual([1, 0, 0.02])
   })
@@ -187,7 +207,9 @@ describe('withReports', () => {
 
   it('lays the odds over the player and leaves the map alone when nothing moved', () => {
     const out = withReports(players, rows, market, NOW)
-    expect(out.get('1')!.week).toMatchObject({ status: 'Questionable', practice: 'none', plays: 0.02 })
+    const dated = [{ ...rows[0], practiceAt: NOW }, ...rows.slice(1)]
+    expect(withReports(players, dated, market, NOW).get('1')!.week).toMatchObject({ practice: 'none', plays: 0.02 })
+    expect(out.get('1')!.week).toMatchObject({ status: 'Questionable', practice: 'none', plays: 0.25 })
     expect(withReports(out, rows, market, NOW)).toBe(out)
     // Off the report and untagged: nothing left to say.
     expect(withReports(new Map([['1', { ...out.get('1')!, injury: null }]]), [], market, NOW).get('1')!.week).toBeUndefined()
