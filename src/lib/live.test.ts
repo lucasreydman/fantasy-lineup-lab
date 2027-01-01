@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { LiveGame } from '../../shared/live'
 import { lineupAt } from './lineup'
 import { buildLive, gameLabel, nextPoll } from './live'
-import { bestNote, clocksFrom, gameFor, lastPlayers, withLineups } from './liveMatchup'
+import { bestNote, clocksFrom, gameFor, lastPlayers, subsFor, withLineups, type LiveLine } from './liveMatchup'
 import { powerRankings, type PowerInput } from './power'
 import { makeScorer, weekLock, weekNumbers, withLive, withNews } from './scoring'
 import type { League, MatchupRow, Player, PlayerProjections, Team } from './types'
@@ -220,6 +220,55 @@ describe('the week\'s game, as My team and Matchup both show it', () => {
     expect(g.sides[0].total.yetToPlay).toBe(1)
     expect(g.over).toBe(false)
     expect(bestNote(g)).toBeNull()
+  })
+})
+
+describe('auto-subs', () => {
+  const DAY = 86_400_000
+  const SUN = 10 * DAY
+  const line = (id: string, proj: number, kickoff = SUN, state: 'pre' | 'post' = 'pre'): LiveLine => ({
+    id, factor: 1, actual: 0, proj, before: proj, live: proj, remaining: state === 'pre' ? 1 : 0, bye: false, game: { state, remaining: 1, label: '', kickoff },
+  })
+  const miss: Record<string, number> = { doubt: 0.89, maybe: 0.07, out: 1 }
+  const subs = (starters: LiveLine[], bench: LiveLine[], settings: Record<string, number>, picks?: Record<string, string>) =>
+    subsFor(starters.map((l) => ({ slot: 'FLEX', line: l })), bench, settings, (l) => miss[l.id] ?? 0, (id) => [id.startsWith('qb') ? 'QB' : 'WR'], picks)
+      .map((s) => s.sub?.line?.id ?? null)
+  const bench = [line('a', 8), line('qb', 20), line('sat', 12, SUN - DAY, 'post'), line('thu', 15, SUN - 3 * DAY, 'post')]
+
+  it('assumes the best bench player who fits for a starter likelier to sit, his game already played or not', () => {
+    expect(subs([line('doubt', 1.6), line('maybe', 15), line('fit', 15)], bench, { max_subs: 3 })).toEqual(['sat', null, null])
+    expect(subs([line('doubt', 1.6)], bench, { max_subs: 3, sub_start_time_eligibility: 1 })).toEqual(['a'])
+    expect(subs([line('doubt', 1.6)], bench, {})).toEqual([null])
+  })
+
+  it('uses each man once, up to the league\'s limit, whoever is likeliest to sit first', () => {
+    expect(subs([line('doubt', 1.6), line('out', 0)], bench, { max_subs: 3 })).toEqual(['a', 'sat'])
+    expect(subs([line('doubt', 1.6), line('out', 0)], bench, { max_subs: 1 })).toEqual([null, 'sat'])
+  })
+
+  it('goes by what was picked', () => {
+    expect(subs([line('doubt', 1.6), line('maybe', 15)], bench, { max_subs: 3 }, { maybe: 'sat' })).toEqual(['a', 'sat'])
+    expect(subs([line('doubt', 1.6)], bench, { max_subs: 3 }, { doubt: '' })).toEqual([null])
+    expect(subs([line('doubt', 1.6)], bench, { max_subs: 3 }, { doubt: 'gone' })).toEqual(['sat'])
+  })
+
+  it('counts the sub in the total at the chance he is needed', () => {
+    const players = new Map(PLAYERS)
+    players.set('later', { ...players.get('later')!, week: { status: 'Out', fromReport: false, practice: null, cleared: false, plays: 0 } })
+    const t = (rosterId: number, active: string[]) => ({ rosterId, name: '', ownerName: '', avatarUrl: null, ownerIds: [], active, reserve: [], taxi: [], starters: [], record: { wins: 0, losses: 0, ties: 0, pf: 0 } }) as Team
+    const out = { ...scorer, proj: (id: string, w: number) => (id === 'later' ? 0 : scorer.proj(id, w)), live: () => null }
+    const game = (max_subs: number) =>
+      gameFor([t(1, ['later', 'later2']), t(2, ['later2'])], {
+        league: { roster_positions: ['WR', 'BN'], settings: { max_subs } } as unknown as League,
+        players, week: WEEK, board: { scorer: out, projections }, games: clocksFrom(live), roundWeeks: [WEEK], earlier: new Map(), factorOf: () => 1,
+        rows: [
+          { roster_id: 1, matchup_id: 1, starters: ['later'], players: ['later', 'later2'], players_points: {}, points: 0 },
+          { roster_id: 2, matchup_id: 1, starters: ['later2'], players: ['later2'], players_points: {}, points: 0 },
+        ],
+      })
+    expect(game(0).sides[0].total.live).toBe(0)
+    expect(game(3).sides[0].total).toMatchObject({ live: 10, before: 10, actual: 0, yetToPlay: 1 })
+    expect(game(3).win).toBeCloseTo(0.5)
   })
 })
 

@@ -7,6 +7,7 @@ import { describeStatus, playoffSeeds, seasonStatus, standingOrder, TONE_CLASS, 
 import { playerFlags, unsaid } from '../lib/flags'
 import { gameLabel, type LiveWeek } from '../lib/live'
 import { chopFor, chopLabel, chopTone } from '../lib/chopped'
+import { useSubPicks } from '../lib/autoSubs'
 import { bestNote, gameFor, winLabel, withLineups } from '../lib/liveMatchup'
 import { tossUp, type RosterStep, type Swap } from '../lib/moves'
 import { keepWorth } from '../lib/dynasty'
@@ -99,6 +100,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
     [shownId],
   )
   const week = useLiveWeek(league, currentWeek, active, focusOf, teamOf, live)
+  const subs = useSubPicks(league.league_id, currentWeek)
   // The lineups everyone has set, as the Matchup tab reads them.
   const teams = useMemo(() => withLineups(rostered, week.rows), [rostered, week.rows])
   /** Before they're in, the list would open on last week's lineup. */
@@ -123,8 +125,8 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
 
   // A chopped league has no game: the chance of being the lowest score, as the Matchup tab has it.
   const chop = useMemo(
-    () => (isChopped(league) && board && week.rows ? chopFor(everyone, { ...week, league, players, week: currentWeek, board, rows: week.rows }) : null),
-    [board, week, everyone, league, players, currentWeek],
+    () => (isChopped(league) && board && week.rows ? chopFor(everyone, { ...week, league, players, week: currentWeek, board, rows: week.rows, subs }) : null),
+    [board, week, everyone, league, players, currentWeek, subs],
   )
   const chopped = chop?.teams.find((x) => x.side.team.rosterId === team.rosterId)?.chance ?? null
   const field = chop?.teams.length ?? null
@@ -149,8 +151,8 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
   const game = useMemo(() => {
     const pair = pairings.find((p) => p.includes(team.rosterId))
     const opp = pair && teams.find((t) => t.rosterId !== team.rosterId && pair.includes(t.rosterId))
-    return board && week.rows && opp ? gameFor([team, opp], { ...week, league, players, week: currentWeek, board, rows: week.rows }) : null
-  }, [board, week, pairings, team, teams, league, players, currentWeek])
+    return board && week.rows && opp ? gameFor([team, opp], { ...week, league, players, week: currentWeek, board, rows: week.rows, subs }) : null
+  }, [board, week, pairings, team, teams, league, players, currentWeek, subs])
 
   // Another week's lineup: what was started and scored for one already played, the best projected one for one to come.
   const other = useMemo(() => {

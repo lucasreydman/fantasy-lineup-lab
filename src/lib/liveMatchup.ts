@@ -4,7 +4,8 @@
 
 import type { LiveGame, LiveSnapshot } from '../../shared/live'
 import { gameLabel, type LiveWeek } from './live'
-import { lineupAt, optimizeLineup, starterSlots } from './lineup'
+import type { SubPicks } from './autoSubs'
+import { lineupAt, optimizeLineup, slotAccepts, starterSlots } from './lineup'
 import { readyRoster } from './moves'
 import { phi, scoreSd } from './power'
 import { onPace, weekLock, type Scorer } from './scoring'
@@ -238,9 +239,28 @@ export function roundExtra(
   return { banked, projected, variance }
 }
 
+/** A starter who might sit, and who comes in for him if he does. */
+export interface AutoSub {
+  /** Chance the starter sits that his own number already leaves out: the sub counts at this share. */
+  miss: number
+  /** Null when nobody is counted on. */
+  line: LiveLine | null
+  /** Picked by hand, not assumed. */
+  picked: boolean
+  /** Everyone on the bench who could be it, best first. */
+  options: LiveLine[]
+}
+
+export interface Starter {
+  slot: string
+  line: LiveLine | null
+  /** Set in a league with auto-subs, before the game of a starter who might sit. */
+  sub?: AutoSub
+}
+
 export interface Side {
   team: Team
-  starters: { slot: string; line: LiveLine | null }[]
+  starters: Starter[]
   bench: LiveLine[]
   /** The matchup: this week, plus the other week of a two-week round. */
   total: LiveTotal
@@ -268,6 +288,78 @@ export interface WeekCtx {
   roundWeeks: number[]
   earlier: Map<number, number>
   factorOf: (id: string) => number
+  /** Auto-subs picked by hand. */
+  subs?: SubPicks
+}
+
+/** Game statuses come out the day before or earlier, so a sub who kicked off longer ago than this before the starter wasn't named for it. */
+const SUB_LEAD_MS = 36 * 3600_000
+
+/**
+ * The lineup with its auto-subs: in leagues that allow them (`max_subs`), Sleeper moves a chosen
+ * bench player in when a starter is inactive, his own game already played or not. Its public API
+ * doesn't say who is chosen. So a starter likelier to sit than play is taken to have the best bench
+ * player who fits, unless `picks` says otherwise; anyone else has one only if it's picked.
+ */
+export function subsFor(
+  starters: Starter[],
+  bench: LiveLine[],
+  settings: League['settings'],
+  missOf: (line: LiveLine) => number,
+  positionsOf: (id: string) => string[],
+  picks: SubPicks = {},
+): Starter[] {
+  const max = Number(settings.max_subs) || 0
+  if (!max || settings.best_ball === 1) return starters
+  const subs = new Map<string, AutoSub>()
+  for (const { slot, line } of starters) {
+    if (!line || line.bye || line.game?.state !== 'pre') continue
+    const miss = missOf(line)
+    if (miss < 0.05) continue
+    const at = line.game.kickoff
+    const options = bench
+      .filter((b) => {
+        if (b.bye || !b.game || b.before <= 0 || !slotAccepts(slot, positionsOf(b.id))) return false
+        // "Require AutoSub to not play before starter", where the league has it on.
+        return settings.sub_start_time_eligibility !== 1 || b.game.kickoff >= at
+      })
+      .sort((a, b) => b.before - a.before)
+    subs.set(line.id, { miss, line: null, picked: picks[line.id] !== undefined, options })
+  }
+  const used = new Set<string>()
+  const give = (s: AutoSub, line: LiveLine | undefined) => {
+    if (!line || used.size >= max) return
+    s.line = line
+    used.add(line.id)
+  }
+  for (const [id, s] of subs) {
+    if (!picks[id]) continue
+    const line = s.options.find((o) => o.id === picks[id] && !used.has(o.id))
+    // No longer on that bench: back to the assumption.
+    if (line) give(s, line)
+    else s.picked = false
+  }
+  const kickoffs = new Map(starters.flatMap((s) => (s.line?.game ? [[s.line.id, s.line.game.kickoff] as const] : [])))
+  for (const [id, s] of [...subs].sort((a, b) => b[1].miss - a[1].miss)) {
+    if (s.picked || s.miss <= 0.5) continue
+    give(s, s.options.find((o) => !used.has(o.id) && o.game!.kickoff >= kickoffs.get(id)! - SUB_LEAD_MS))
+  }
+  return starters.map((s) => (s.line && subs.has(s.line.id) ? { ...s, sub: subs.get(s.line.id) } : s))
+}
+
+/** A lineup's total with each auto-sub's points in it, at the chance he's needed. Points so far stay Sleeper's own. */
+function withSubs(t: LiveTotal, starters: Starter[], posOf: (id: string) => string): LiveTotal {
+  const out = { ...t }
+  for (const { line, sub } of starters) {
+    if (!line || !sub?.line) continue
+    const { miss, line: s } = sub
+    out.live += miss * s.live
+    out.before += miss * s.before
+    out.variance += miss * scoreSd(s.proj, posOf(s.id)) ** 2 * s.remaining * varianceScale
+    // Until he's needed it's still the starter's place, counted once.
+    if (line.proj <= 0 && s.remaining > 0 && s.proj > 0) out.yetToPlay += 1
+  }
+  return out
 }
 
 const isSet = (starters: string[] | null | undefined) => !!starters?.some((id) => id && id !== '0')
@@ -299,10 +391,10 @@ export function sideFor(team: Team, ctx: WeekCtx): { side: Side; best: LiveTotal
   const [asSet] = withLineups([team], ctx.rows)
   // A best lineup can use a player who only has to be moved off IR. In best ball he scores nothing until he is.
   const roster = bestBall ? team.active : readyRoster(team, week, scorer.points, players, league.settings)
-  const best = lineupAt(roster, week, {
+  const ideal = lineupAt(roster, week, {
     slots, points: scorer.points, positionsOf, lock: weekLock(scorer, asSet, bestBall),
   })
-  const bestIds = best.slots.map((s) => s.playerId)
+  const bestIds = ideal.slots.map((s) => s.playerId)
   const set = bestBall ? bestIds : (asSet.starters ?? [])
   const lineOf = (id: string): LiveLine => ({
     ...liveLine(
@@ -319,23 +411,31 @@ export function sideFor(team: Team, ctx: WeekCtx): { side: Side; best: LiveTotal
     ),
     plays: scorer.live(id)?.plays,
   })
-  const starters = slots.map((slot, i) => {
+  const asPicked = slots.map((slot, i): Starter => {
     const id = set[i]
     return { slot, line: id && id !== '0' ? lineOf(id) : null }
   })
   const sidelined = new Set([...team.reserve, ...team.taxi, ...set])
   const bench = (row?.players ?? []).filter((id) => !sidelined.has(id)).map(lineOf)
   bench.sort((a, b) => b.actual - a.actual || b.proj - a.proj)
+  // Lineup Lab's number for a man who may sit is already at his odds of playing; Sleeper's isn't, until he's at zero.
+  const missOf = (l: LiveLine) => {
+    const atOdds = l.proj <= 0 || l.plays !== undefined || !!scorer.detail(l.id, week)
+    return atOdds ? 1 - (l.plays ?? players.get(l.id)?.week?.plays ?? 1) : 0
+  }
+  const starters = subsFor(asPicked, bench, league.settings, missOf, positionsOf, ctx.subs)
   // A two-week round: the earlier week's points and the later week's projection count too.
   const extra = roundExtra(ctx.earlier.get(team.rosterId) ?? 0, later, slots, roster, scorer.points, positionsOf, posOf)
   const totalOf = (lines: (LiveLine | null)[]) => withRound(liveTotal(lines.filter((l) => l !== null), posOf), extra)
-  const total = totalOf(starters.map((s) => s.line))
+  const total = withSubs(totalOf(starters.map((s) => s.line)), starters, posOf)
   if (bestBall) {
     // Sleeper's score is the best lineup so far, and anyone still to play can break into it.
     total.actual = (row?.points ?? 0) + (extra?.banked ?? 0)
     total.yetToPlay += bench.filter((l) => l.remaining > 0 && l.proj > 0).length
   }
-  return { side: { team, starters, bench, extra, total }, best: bestBall ? total : totalOf(bestIds.map((id) => (id ? lineOf(id) : null))) }
+  const best = bestBall ? total : totalOf(bestIds.map((id) => (id ? lineOf(id) : null)))
+  // With a sub behind a doubtful starter, the lineup as set can be the best there is.
+  return { side: { team, starters, bench, extra, total }, best: total.live > best.live ? total : best }
 }
 
 /** Everyone in these lineups has played: their scores are in. */
@@ -374,7 +474,7 @@ export interface LastPlayers {
 /** Set once at most one player is left on either side, so the game comes down to him. Not in best ball, nor with a week of the round to come. */
 export function lastPlayers(g: WeekGame, bestBall: boolean): LastPlayers | null {
   if (bestBall || g.over || g.sides.some((s) => s.extra?.projected)) return null
-  const left = g.sides.map((s) => s.starters.flatMap(({ line: l }) => (l && l.remaining > 0 && l.proj > 0 ? [l.id] : [])))
+  const left = g.sides.map((s) => s.starters.flatMap(({ line, sub }) => [line, sub?.line].flatMap((l) => (l && l.remaining > 0 && l.proj > 0 ? [l.id] : []))))
   if (left.some((ids) => ids.length > 1) || !left.flat().length) return null
   return { left: [left[0][0] ?? null, left[1][0] ?? null], lead: Math.round((g.sides[0].total.actual - g.sides[1].total.actual) * 100) / 100 }
 }
