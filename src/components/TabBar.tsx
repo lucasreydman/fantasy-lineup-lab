@@ -57,7 +57,7 @@ export function TabBar<T extends string>({ tabs, current, onPick }: { tabs: Tab<
     <nav
       ref={bar}
       aria-label="Views"
-      className="tab-bar fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-bg px-2 sm:relative sm:inset-auto sm:mb-6 sm:gap-1 sm:border-t-0 sm:border-b sm:px-0"
+      className="tab-bar fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-bg px-2 sm:relative sm:inset-auto sm:z-10 sm:mb-6 sm:gap-1 sm:border-t-0 sm:border-b sm:px-0"
     >
       {spot && (
         <span

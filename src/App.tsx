@@ -683,7 +683,7 @@ export default function App() {
   return (
     // Things slide in from the side: none of it may widen the page.
     <div className="app min-h-screen overflow-x-clip">
-      <header className="safe-top sticky top-0 z-20 border-b border-line bg-bg">
+      <header className="safe-top sticky top-0 z-30 border-b border-line bg-bg">
         <div className="mx-auto flex min-h-14 max-w-6xl items-center gap-3 px-4 py-2">
           <button type="button" onClick={leave} className="flex shrink-0 items-center gap-2.5" aria-label="Lineup Lab home">
             <Logo />
