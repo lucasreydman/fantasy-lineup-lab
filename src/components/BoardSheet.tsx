@@ -50,7 +50,7 @@ export function BoardSheet({
       live={board.scorer.live(id)}
       tradeLink={tradeLink}
       note={note}
-      actions={onTrend && [{ key: 'trend', label: 'Value this season', onClick: () => onTrend(id) }]}
+      actions={onTrend && [{ key: 'trend', label: 'Value trend', onClick: () => onTrend(id) }]}
       onClose={onClose}
     />
   )

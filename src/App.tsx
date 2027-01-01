@@ -880,6 +880,7 @@ export default function App() {
                   teams={stillIn}
                   everyone={loaded.teams}
                   nflSeason={state.season}
+                  active={view === 'players'}
                   players={loaded.players}
                   currentWeek={loaded.currentWeek}
                   meRosterId={loaded.mine}

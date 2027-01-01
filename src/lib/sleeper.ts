@@ -301,14 +301,15 @@ function weekRows(
 }
 
 /** The same rows for each of several weeks, with the defenders' laid on the end when they're wanted. */
-const weeksRows = (kind: 'projections' | 'stats', season: string, weeks: number[], defenders: boolean, onWeek?: () => void) =>
+const weeksRows = (kind: 'projections' | 'stats', season: string, weeks: number[], defenders: boolean, onWeek?: () => void, finished = false) =>
   Promise.all(
     weeks.map(async (w) => {
       // Stats are only asked for once a week is over; the latest of them can still be corrected.
-      const settled = kind === 'stats' && w < Math.max(...weeks)
+      const settled = finished || (kind === 'stats' && w < Math.max(...weeks))
+      const ttl = finished ? Infinity : undefined
       const [offense, defense] = await Promise.all([
-        weekRows(kind, season, w, { settled }),
-        defenders ? weekRows(kind, season, w, { positions: DEFENDERS, settled }) : [],
+        weekRows(kind, season, w, { settled, ttl }),
+        defenders ? weekRows(kind, season, w, { positions: DEFENDERS, settled, ttl }) : [],
       ])
       onWeek?.()
       return defense.length ? [...offense, ...defense] : offense
@@ -359,10 +360,11 @@ function roadTeams(season: string): Promise<Set<string> | null> {
  * left without a line (0 points) instead.
  * `current`: the first week is the one in progress, so what's known now about who's hurt applies: nobody has a
  * line before Sleeper expects him back, and a backup can be held at last week's (held.ts).
+ * `finished`: these weeks are over, so they're kept and never asked for twice.
  */
-export async function getWeekProjections(season: string, weeks: number[], defenders = false, current = false): Promise<Map<string, PlayerProjections>> {
+export async function getWeekProjections(season: string, weeks: number[], defenders = false, current = false, finished = false): Promise<Map<string, PlayerProjections>> {
   const [all, road, past] = await Promise.all([
-    weeksRows('projections', season, weeks, defenders),
+    weeksRows('projections', season, weeks, defenders, undefined, finished),
     roadTeams(season),
     // Finished weeks don't change, so they're only ever downloaded once.
     current ? Promise.all(range(Math.max(1, weeks[0] - LOOK_BACK), weeks[0] - 1).reverse().map((w) => pastRows(season, w))) : [],
@@ -638,6 +640,12 @@ export async function getRosterWeeks(leagueId: string, weeks: number[]): Promise
     weeks.map((w) => ofLeague<{ roster_id: number; players: string[] | null }[] | null>(leagueId, `matchups/${w}`)),
   )
   return new Map(weeks.map((w, i) => [w, new Map((all[i] ?? []).map((r) => [r.roster_id, new Set(r.players ?? [])]))]))
+}
+
+/** Each roster's players and starters in each of these (played) weeks. */
+export async function getLineupWeeks(leagueId: string, weeks: number[]): Promise<Map<number, { roster: number; players: string[]; starters: string[] }[]>> {
+  const all = await Promise.all(weeks.map((w) => ofLeague<MatchupRow[] | null>(leagueId, `matchups/${w}`)))
+  return new Map(weeks.map((w, i) => [w, (all[i] ?? []).map((r) => ({ roster: r.roster_id, players: r.players ?? [], starters: r.starters ?? [] }))]))
 }
 
 export function buildTeams(rosters: Roster[], users: LeagueUser[]): Team[] {

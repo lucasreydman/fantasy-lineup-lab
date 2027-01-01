@@ -15,7 +15,7 @@ const PAGES: { name: string; body: ReactNode }[] = [
     name: 'Trade lab',
     body: "Test a trade before you offer it. Pick a team and add players to each side, and you'll see each team's best lineup and points before and after, for this week or the rest of the season. If the trade leaves a roster too full or too short, the app picks who to drop or add and marks it AUTO. You can change its pick.",
   },
-  { name: 'Player rankings', body: "Every player ranked for your league's scoring and lineup. Show only free agents, only your players, or one position. Value trends draws what any player was worth week by week, and can show whose team he was on." },
+  { name: 'Player rankings', body: "Every player ranked for your league's scoring and lineup. Show only free agents, only your players, or one position. Value trends shows who's rising and falling, what any player was worth week by week and for whom, and the league's best pickups." },
   {
     name: 'Power rankings',
     body: "Every team, from strongest to weakest. The rest of the season is played out thousands of times to give each team's chance of making the playoffs and winning the title. A chopped league has no playoffs, so there it only ranks the teams.",
