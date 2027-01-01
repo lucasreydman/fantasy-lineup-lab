@@ -154,7 +154,20 @@ export default defineConfig({
             // the app still opens offline days later.
             urlPattern: /^https:\/\/api\.sleeper\.(app|com)\/(?!v1\/players\/nfl$).*/,
             handler: 'NetworkFirst',
-            options: { cacheName: 'sleeper-api', networkTimeoutSeconds: 8, expiration: { maxEntries: 600, maxAgeSeconds: 7 * 86400 } },
+            options: {
+              cacheName: 'sleeper-api',
+              networkTimeoutSeconds: 8,
+              expiration: { maxEntries: 600, maxAgeSeconds: 7 * 86400 },
+              // After a tap on Refresh the address ends in its time (src/lib/refresh.ts). Kept without it, so there's one
+              // copy of each. `fresh` is looked up as it is, and so never found: that one waits for Sleeper.
+              // This function is copied into the service worker as text: nothing from this file can be used in it.
+              plugins: [
+                {
+                  cacheKeyWillBeUsed: async ({ request, mode }) =>
+                    mode === 'read' && /[?&]fresh=\d+$/.test(request.url) ? request : request.url.replace(/[?&](fresh|since)=\d+$/, ''),
+                },
+              ],
+            },
           },
           {
             urlPattern: /^https:\/\/sleepercdn\.com\//,

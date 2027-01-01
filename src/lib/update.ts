@@ -78,6 +78,28 @@ export function onTabChange() {
   else if ('serviceWorker' in navigator && import.meta.env.PROD) void check()
 }
 
+/** Fetches a newer version of the app if there is one, and waits until the next load will open it. Gives up after `ms`: it then opens by itself once it's in. */
+export async function getNewest(ms = 8_000): Promise<void> {
+  if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return
+  await Promise.race([takeOver(await navigator.serviceWorker.getRegistration().catch(() => undefined)), new Promise<void>((done) => setTimeout(done, ms))])
+}
+
+/** Settles once the newest version is the one in charge. */
+export async function takeOver(reg: Pick<ServiceWorkerRegistration, 'update' | 'installing' | 'waiting'> | undefined): Promise<void> {
+  try {
+    await reg?.update()
+  } catch {
+    return
+  }
+  const next = reg?.installing ?? reg?.waiting
+  if (!next) return
+  await new Promise<void>((done) => {
+    const look = () => (next.state === 'activated' || next.state === 'redundant') && done()
+    next.addEventListener('statechange', look)
+    look()
+  })
+}
+
 /** Outside React, so an app that has broken still picks up the version that fixes it. */
 export function keepUpdated() {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return

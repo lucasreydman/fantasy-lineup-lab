@@ -93,7 +93,7 @@ export function Guide({ onTour, onClose }: { /** Missing when there's no league 
         <section>
           <p className="text-[14px] leading-relaxed">
             Lineup Lab reads your Sleeper league, works out your best moves and tells you what to do.{' '}
-            <b className="font-semibold">It can't change anything in Sleeper.</b> Make each move there. It usually shows up here within five minutes, sometimes ten.
+            <b className="font-semibold">It can't change anything in Sleeper.</b> Make each move there. It usually shows up here within five minutes, sometimes ten, or right away with Refresh in Settings.
           </p>
           {onTour && (
             <button type="button" onClick={onTour} className="mt-4 w-full rounded-xl bg-brand px-4 py-3 text-[14px] font-semibold text-bg transition hover:brightness-110">

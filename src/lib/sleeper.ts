@@ -1,7 +1,7 @@
 import { backLater, heldLines, lastDay, LOOK_BACK } from './held'
 import { DEMO_ID } from './demoId'
 import { trimPlayers, type PlayerRow, type PlayersSnapshot } from '../../shared/players'
-import { PLAYERS_KEY, wantsFresh } from './refresh'
+import { missedFresh, PLAYERS_KEY, stamped, wantsFresh } from './refresh'
 import { feedReady, playoffWeeks } from './season'
 import type {
   BracketMatch,
@@ -49,9 +49,24 @@ function cacheWrite(key: string, v: unknown, t = Date.now()) {
   }
 }
 
+/** How long a copy made after the tap on Refresh is waited for, before one that may be older will do. */
+const FRESH_WAIT = 12_000
+
+/** What changes when you do something in Sleeper: after a tap on Refresh, never a copy from before it (lib/refresh.ts). */
+async function getOwn<T>(url: string, fresh = false): Promise<T> {
+  if (wantsFresh()) {
+    try {
+      return await get<T>(stamped(url, undefined, true), true, FRESH_WAIT)
+    } catch {
+      missedFresh()
+    }
+  }
+  return get<T>(stamped(url, undefined, false), fresh)
+}
+
 /** A league's own data. The demo league's is made up on the device. */
 const ofLeague = <T>(id: string, path: string, fresh = false) =>
-  id === DEMO_ID ? import('./demo').then((demo) => demo.demoReply(path) as Promise<T>) : get<T>(`${API}/league/${id}/${path}`, fresh)
+  id === DEMO_ID ? import('./demo').then((demo) => demo.demoReply(path) as Promise<T>) : getOwn<T>(`${API}/league/${id}/${path}`, fresh)
 
 export const getState = () => get<NflState>(`${API}/state/nfl`)
 
@@ -64,7 +79,7 @@ export async function getUser(username: string) {
 }
 
 export const getLeagues = (userId: string, season: string) =>
-  get<League[]>(`${API}/user/${userId}/leagues/nfl/${season}`)
+  getOwn<League[]>(`${API}/user/${userId}/leagues/nfl/${season}`)
 
 /** The league a finished one was renewed as, if this user is in it. Null when there's none, or it can't be looked up. */
 export const getRenewal = (league: Pick<League, 'league_id' | 'season'>, userId: string): Promise<League | null> =>
@@ -74,13 +89,13 @@ export const getRenewal = (league: Pick<League, 'league_id' | 'season'>, userId:
   )
 
 export async function getLeague(id: string) {
-  const l = await get<League | null>(`${API}/league/${id}`)
+  const l = await getOwn<League | null>(`${API}/league/${id}`)
   if (!l) throw new Error(`League ${id} not found`)
   return l
 }
 
-export const getRosters = (id: string) => get<Roster[]>(`${API}/league/${id}/rosters`, true)
-export const getLeagueUsers = (id: string) => get<LeagueUser[]>(`${API}/league/${id}/users`)
+export const getRosters = (id: string) => getOwn<Roster[]>(`${API}/league/${id}/rosters`, true)
+export const getLeagueUsers = (id: string) => getOwn<LeagueUser[]>(`${API}/league/${id}/users`)
 
 /** How long our own copy of the list gets before Sleeper is asked instead. */
 const SLIM_WAIT = 10_000

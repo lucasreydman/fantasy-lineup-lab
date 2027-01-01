@@ -2,6 +2,7 @@ import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { calledName, readAccount } from '../lib/account'
 import { still, wait } from '../lib/arrive'
+import { openingLeagueIn } from '../lib/early'
 import { loadBlendFeeds } from '../lib/market'
 import { markRefreshed, wantsFresh } from '../lib/refresh'
 import { loadReports } from '../lib/reports'
@@ -20,9 +21,9 @@ const LIFT = 620
 /** The page behind has what it needs to be shown. */
 const ready = () => !wait.on && !document.querySelector('#root .splash')
 
-/** After "Refresh everything": the downloads the page is using, not new ones. Notes the time once they're all in. */
+/** After "Refresh and check for updates": the downloads the page is using, not new ones. Notes the time once they're all in. */
 const feeds = () =>
-  Promise.allSettled([getPlayers(), loadBlendFeeds(), loadReports()]).then((all) => {
+  Promise.allSettled([openingLeagueIn(), getPlayers(), loadBlendFeeds(), loadReports()]).then((all) => {
     if (all.every((x) => x.status === 'fulfilled')) markRefreshed()
   })
 
