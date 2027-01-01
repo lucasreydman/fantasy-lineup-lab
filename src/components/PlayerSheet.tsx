@@ -218,7 +218,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
 
           {shown?.market?.weather && live?.state !== 'final' && (
             <Block title="Weather">
-              <WeatherReport weather={shown.market.weather} pos={pos} />
+              <WeatherReport weather={shown.market.weather} pos={pos} taken={blend?.contrib.weather} />
             </Block>
           )}
 

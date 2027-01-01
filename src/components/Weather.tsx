@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { rateWeather, type GameWeather, type WeatherKind } from '../../shared/weather'
 import { skyFacts, weatherHurts, weatherMeans, weatherShort, weatherTitle } from '../lib/weather'
-import { solid } from './ui'
+import { fmt1, solid } from './ui'
 
 const CLOUD = 'M4.6 10.2h6.6a2.6 2.6 0 0 0 .3-5.2 3.7 3.7 0 0 0-7-.6 2.9 2.9 0 0 0 .1 5.8z'
 const ART: Record<WeatherKind | 'moon', ReactNode> = {
@@ -39,7 +39,7 @@ export function WeatherMark({ weather, pos }: { weather: GameWeather | undefined
 }
 
 /** On his card: the forecast for his game, and what weather like it has done to his position. */
-export function WeatherReport({ weather, pos }: { weather: GameWeather; pos: string }) {
+export function WeatherReport({ weather, pos, taken }: { weather: GameWeather; pos: string; /** What his projection lost to it. */ taken?: number }) {
   const hurts = weatherHurts(weather, pos)
   return (
     <div className="rounded-2xl bg-panel-2 px-3.5 py-3">
@@ -58,7 +58,11 @@ export function WeatherReport({ weather, pos }: { weather: GameWeather; pos: str
         </dl>
       )}
       <p className="mt-2 text-[12.5px] leading-relaxed text-muted">{weatherMeans(weather, pos)}</p>
-      {hurts && <p className="mt-1.5 text-[11.5px] leading-relaxed text-faint">His projection isn’t lowered for this. Betting lines may already allow for it.</p>}
+      {hurts && (
+        <p className="mt-1.5 text-[11.5px] leading-relaxed text-faint">
+          {taken ? `His projection is already ${fmt1(Math.abs(taken))} lower for it. That’s about half the usual drop, since forecasts can be wrong.` : 'This projection isn’t lowered for it.'}
+        </p>
+      )}
     </div>
   )
 }

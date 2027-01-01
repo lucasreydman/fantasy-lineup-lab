@@ -56,10 +56,10 @@ let dvpAt = 0
 const MARKET_TTL = 4 * 60_000
 const DVP_TTL = 60 * 60_000
 const WEATHER_TTL = 30 * 60_000
-/** The projections don't use the weather, so they don't wait long for it: a late one shows at the next refresh. */
-const WEATHER_WAIT = 2_500
+/** A slow forecast doesn't hold the projections up for long: a late one counts from the next refresh. */
+const WEATHER_WAIT = 5_000
 
-interface WeatherWeek { season: string; week: number; games: GameWeather[] }
+export interface WeatherWeek { season: string; week: number; games: GameWeather[] }
 
 export async function getJson<T>(url: string): Promise<T> {
   // A hung request should fail (and be retried), not spin forever.
@@ -85,11 +85,31 @@ export function loadMarket(): Promise<MarketSnapshot> {
   return market
 }
 
+const SKY_KEY = 'weather:prekick:v1'
+
+/** A game that has kicked off keeps the last forecast from before it, so what a player was projected for doesn't move. */
+export function keepForecast(fresh: WeatherWeek, kept: WeatherWeek | null, now = Date.now()): WeatherWeek {
+  if (kept?.season !== fresh.season || kept.week !== fresh.week) return fresh
+  const was = new Map(kept.games.map((g) => [pairOf(g), g]))
+  return { ...fresh, games: fresh.games.map((g) => (g.kickoff <= now && was.get(pairOf(g))) || g) }
+}
+
+function rememberWeather(fresh: WeatherWeek): WeatherWeek {
+  try {
+    const raw = localStorage.getItem(SKY_KEY)
+    const week = keepForecast(fresh, raw ? (JSON.parse(raw) as WeatherWeek) : null)
+    localStorage.setItem(SKY_KEY, JSON.stringify(week))
+    return week
+  } catch {
+    return fresh
+  }
+}
+
 function loadWeather(): Promise<WeatherWeek | null> {
   const now = Date.now()
   if (!weather || now - weatherAt > WEATHER_TTL) {
     weatherAt = now
-    const p: Promise<WeatherWeek | null> = getJson<WeatherWeek>('/api/weather').catch(() => {
+    const p: Promise<WeatherWeek | null> = getJson<WeatherWeek>('/api/weather').then(rememberWeather).catch(() => {
       if (weather === p) weather = null
       return null
     })
