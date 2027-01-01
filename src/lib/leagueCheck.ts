@@ -6,6 +6,7 @@
 
 import type { DynastySnapshot } from '../../shared/dynasty'
 import type { DvpSnapshot, MarketSnapshot } from '../../shared/market'
+import { subPicks, type SubPicks } from './autoSubs'
 import { buildBlendCtx, type BlendCtx } from './blend'
 import { playoffSeeds, roundOfWeek, seasonStatus, standingOrder, type Brackets } from './bracket'
 import { chopFor } from './chopped'
@@ -144,6 +145,8 @@ interface LeagueData {
   earlier: Map<number, number>
   /** In-game news, as `hurtInGame` gives it. */
   factors: Map<string, number>
+  /** Auto-subs picked by hand, which the worker can't read for itself. */
+  subs?: SubPicks
   /** Dynasty leagues: what everyone is worth for the years ahead; null if that couldn't be read. */
   values?: DynastySnapshot | null
 }
@@ -176,7 +179,7 @@ export function checkLeague({ season, week, players, absences }: Shared, blend: 
   const ctx = { league, teams, players, currentWeek: week, rosWeeks, slots: starterSlots(league.roster_positions), bestBall: league.settings.best_ball === 1, board }
   const pairings = pairRows(data.rows)
   const weekNow = { rows: data.rows, roundWeeks: roundWeeksOf(league.settings, week), earlier, factorOf: (id: string) => factors.get(id) ?? 1 }
-  const game = { ...weekNow, league, players, week, board, games: clocksFrom(live) }
+  const game = { ...weekNow, league, players, week, board, games: clocksFrom(live), subs: data.subs }
   const chop = chopped ? chopFor(everyone, game) : null
   const mine = chop?.teams.find((x) => x.side.team === team)
   const { todo, weighted } = teamNow({
@@ -330,7 +333,7 @@ export function leagueChecker(state: NflState, mode: ProjectionMode): LeagueChec
         : new Map<string, number>()
       return new Promise((resolve, reject) => {
         waiting.set(++next, { resolve, reject })
-        send({ id: next, key, data: { league, teams, rosterId: me.rosterId, rows, at: got.at, brackets, earlier: pointsSoFar(before), factors, values } })
+        send({ id: next, key, data: { league, teams, rosterId: me.rosterId, rows, at: got.at, brackets, earlier: pointsSoFar(before), factors, subs: subPicks(id, week), values } })
       })
     },
   }

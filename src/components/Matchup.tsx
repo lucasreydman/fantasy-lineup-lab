@@ -2,7 +2,8 @@ import { FieldBar } from './FieldBar'
 import { useCallback, useMemo, useState } from 'react'
 import { describeStatus, matchName, playoffSeeds, roundOfWeek, seasonStatus, sidesOf, standingOrder, TONE_CLASS, unofficialNote, type SeasonStatus } from '../lib/bracket'
 import { chopFor, chopLabel, chopTone, type Chop } from '../lib/chopped'
-import { allPlayed, bestNote, gameFor, lastPlayers, winLabel, type LastPlayers, type LiveLine, type Side } from '../lib/liveMatchup'
+import { pickSub, useSubPicks } from '../lib/autoSubs'
+import { allPlayed, bestNote, gameFor, lastPlayers, winLabel, type AutoSub, type LastPlayers, type LiveLine, type Side, type Starter } from '../lib/liveMatchup'
 import { playoffRounds } from '../lib/power'
 import { weekNumbers, type ProjectionMode } from '../lib/scoring'
 import { isChopped } from '../lib/season'
@@ -16,6 +17,7 @@ import { BoardSheet, opponentOf } from './BoardSheet'
 import { BEST_BALL_LOW } from './bits'
 import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
+import { Arrow, Picker } from './Picker'
 import { nameWrap, shortName } from './PlayerRow'
 import { CompareSwitch, VsSleeper } from './Compare'
 import { ProjectionNote } from './ProjectionNote'
@@ -63,6 +65,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
   )
   const live = useLiveWeek(league, currentWeek, active && !seasonOver, focusOf, teamOf, appLive)
   const { rows, brackets, updated, anyLive } = live
+  const subs = useSubPicks(league.league_id, currentWeek)
   // Rows already in hand outlive a failed refresh.
   const loadError = rows ? null : live.error
 
@@ -119,19 +122,19 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
   const game = useMemo(() => {
     if (!board || !rows || !selected) return null
     const pair = selected.map((id) => byId.get(id)!) as [Team, Team]
-    const ctx = { ...live, league, players, week: currentWeek, board, rows }
+    const ctx = { ...live, league, players, week: currentWeek, board, rows, subs }
     if (!seasonOver) return gameFor(pair, ctx)
     // Played: the rosters as they were that week, and what each player scored for a projection.
     const scores = new Map(rows.flatMap((r) => Object.entries(r.players_points ?? {})))
     const points = (id: string) => scores.get(id) ?? 0
     const asPlayed = (t: Team) => ({ ...t, active: rows.find((r) => r.roster_id === t.rosterId)?.players ?? [], reserve: [], taxi: [] })
     return gameFor([asPlayed(pair[0]), asPlayed(pair[1])], { ...ctx, board: { ...board, scorer: { ...board.scorer, points, proj: points } } })
-  }, [board, rows, selected, byId, players, league, currentWeek, live, seasonOver])
+  }, [board, rows, selected, byId, players, league, currentWeek, live, seasonOver, subs])
   const sides = game?.sides
   const chopped = isChopped(league) && !seasonOver
   const chop = useMemo(
-    () => (chopped && board && rows ? chopFor(teams, { ...live, league, players, week: currentWeek, board, rows }) : null),
-    [chopped, board, rows, teams, live, league, players, currentWeek],
+    () => (chopped && board && rows ? chopFor(teams, { ...live, league, players, week: currentWeek, board, rows, subs }) : null),
+    [chopped, board, rows, teams, live, league, players, currentWeek, subs],
   )
 
   const arrived = useArrived(!!board && !!rows)
@@ -173,6 +176,14 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
 
   const sleeperOf = (id: string) => board.scorer.detail(id, currentWeek)?.sleeper
   const opponent = (id: string) => opponentOf(board.projections.get(id), currentWeek)
+  const starterCell = (s: Starter | undefined, right = false) => (
+    <div className="min-w-0">
+      <PlayerCell line={s?.line ?? null} players={players} sleeper={sleeperOf} opponent={opponent} onOpen={seasonOver ? undefined : setCard} right={right} />
+      {!seasonOver && s?.line && s.sub && !!s.sub.options.length && (
+        <SubRow starter={s.line.id} sub={s.sub} players={players} right={right} onPick={(id) => pickSub(league.league_id, currentWeek, s.line!.id, id)} />
+      )}
+    </div>
+  )
 
   return (
     <div className="space-y-4">
@@ -310,9 +321,9 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                 {!seasonOver && <CompareSwitch lab={board.lab} className="border-b border-line/60 px-3 sm:px-4" />}
                 {sides[0].starters.map((s, i) => (
                   <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2 border-b border-line/60 px-3 py-1.5 last:border-b-0 sm:px-4 sm:py-2">
-                    <PlayerCell line={s.line} players={players} sleeper={sleeperOf} opponent={opponent} onOpen={seasonOver ? undefined : setCard} />
+                    {starterCell(s)}
                     <span className="flex self-center"><SlotBadge slot={s.slot} /></span>
-                    <PlayerCell line={sides[1].starters[i]?.line ?? null} players={players} sleeper={sleeperOf} opponent={opponent} onOpen={seasonOver ? undefined : setCard} right />
+                    {starterCell(sides[1].starters[i], true)}
                   </div>
                 ))}
               </section>
@@ -344,6 +355,8 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                 {league.settings.best_ball === 1
                   ? 'Best ball: each lineup is the best one on pace, and the score is the best one so far.'
                   : 'Lineups are the ones set in Sleeper.'}
+                {sides.some((x) => x.starters.some((s) => s.sub?.options.length)) &&
+                  ' Sleeper keeps auto-subs private, so a starter likelier to sit than play is assumed to have his best bench player behind him. Tap an auto-sub to set the real one. His points count toward the total at the chance he’s needed.'}
               </p>}
             </>
           )}
@@ -388,7 +401,7 @@ function ChopList({ chop, me }: { chop: Chop; me: number }) {
       {!chop.over && (
         <p className="text-[11.5px] leading-relaxed text-faint">
           Estimated from each team's points so far, its projection for what's left, and how far those projections typically miss. Lineups are
-          the ones set in Sleeper. A tie for lowest splits the chance. Players hurt mid-game still count in full.
+          the ones set in Sleeper, with the best bench player assumed as auto-sub for a starter likely to sit, where the league has them. A tie for lowest splits the chance. Players hurt mid-game still count in full.
         </p>
       )}
     </>
@@ -469,6 +482,39 @@ function Score({ side, me, right, seed, played, bestBall }: { side: Side; me: bo
   )
 }
 
+/** Who comes in if a starter sits: assumed, or as picked here. */
+function SubRow({ starter, sub, players, right, onPick }: { starter: string; sub: AutoSub; players: Map<string, Player>; right: boolean; onPick: (id: string) => void }) {
+  const face = (id: string, size: number) => <PlayerAvatar id={id} pos={players.get(id)?.pos ?? '?'} size={size} />
+  const on = sub.line
+  const name = on && shortName(players.get(on.id), on.id)
+  return (
+    <div className={`mt-1 flex ${right ? 'justify-end' : ''}`}>
+      <Picker
+        label={`If ${shortName(players.get(starter), starter)} sits`}
+        value={on?.id ?? ''}
+        choices={[
+          ...sub.options.map((o) => ({ value: o.id, label: shortName(players.get(o.id), o.id), note: `${players.get(o.id)?.pos ?? '?'} · ${fmt1(o.live)} projected`, icon: face(o.id, 30) })),
+          { value: '', label: 'No auto-sub' },
+        ]}
+        onChange={onPick}
+        className={`relative flex max-w-full items-center gap-1 rounded-xl bg-panel-3 px-1.5 py-1 text-[11px] text-muted after:absolute after:-inset-1.5 after:content-[''] hover:bg-line ${right ? 'text-right' : 'text-left'}`}
+      >
+        {on && face(on.id, 20)}
+        <span className="min-w-0 break-words">
+          {on ? (
+            <>
+              {sub.picked ? 'Auto-sub' : 'Likely sub'} <span className="tabular font-semibold text-ink">{fmt1(on.live)}</span> <span className="block font-semibold text-ink">{name}</span>
+            </>
+          ) : (
+            'No auto-sub'
+          )}
+        </span>
+        <Arrow />
+      </Picker>
+    </div>
+  )
+}
+
 function PlayerCell({
   line, players, sleeper, opponent, onOpen, right, empty = 'Empty slot',
 }: {
@@ -506,7 +552,7 @@ function PlayerCell({
       type="button"
       disabled={!onOpen}
       onClick={() => onOpen?.(line.id)}
-      className={`flex min-w-0 items-start gap-2 rounded-lg text-left transition enabled:hover:bg-panel-2 max-sm:flex-col-reverse max-sm:items-stretch max-sm:gap-0.5 ${right ? 'text-right sm:flex-row-reverse' : ''}`}
+      className={`flex w-full min-w-0 items-start gap-2 rounded-lg text-left transition enabled:hover:bg-panel-2 max-sm:flex-col-reverse max-sm:items-stretch max-sm:gap-0.5 ${right ? 'text-right sm:flex-row-reverse' : ''}`}
     >
       <span className="max-sm:hidden">
         <PlayerAvatar id={line.id} pos={pos} size={30} />
