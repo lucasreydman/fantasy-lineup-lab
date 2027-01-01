@@ -1,5 +1,6 @@
 import { Children, isValidElement, useState, type ReactNode, type SyntheticEvent } from 'react'
 import { tagOf } from '../lib/flags'
+import { DAY_WORD, practiceDays, type DayMark } from '../lib/playOdds'
 import type { Player } from '../lib/types'
 import { SLOT_ELIGIBILITY, SLOT_LABEL } from '../lib/lineup'
 import { playerThumb } from '../lib/sleeper'
@@ -201,6 +202,25 @@ export function InjuryTag({ player }: { player: Player | undefined }) {
   )
 }
 
+const DAY_TONE: Record<DayMark, string> = {
+  missed: 'bg-down/20 text-down', limited: 'bg-warn/20 text-warn', practiced: 'bg-up/20 text-up', full: 'bg-up/20 text-up',
+  off: 'bg-panel-3 text-muted', unknown: 'bg-panel-3 text-faint', ahead: 'text-faint ring-1 ring-line ring-inset',
+}
+
+/** His practices this week at a glance: a letter for each day, red for missed, yellow for limited, green for practiced. */
+function PracticeStrip({ days }: { days: { day: string; mark: DayMark }[] }) {
+  const words = days.map((d) => `${d.day}: ${DAY_WORD[d.mark].toLowerCase()}`).join(', ')
+  return (
+    <span role="img" aria-label={`Practice. ${words}`} title={words} className="mr-1.5 inline-flex gap-0.5 align-[-0.15em]">
+      {days.map((d) => (
+        <span key={d.day} aria-hidden className={`flex size-[14px] items-center justify-center rounded-[4px] text-[9px] leading-none font-bold ${DAY_TONE[d.mark]}`}>
+          {d.day[0]}
+        </span>
+      ))}
+    </span>
+  )
+}
+
 /**
  * "didn't practice, 2% to play": the practice report on a Questionable player and what it says
  * about this week. Leave it out once his game has kicked off.
@@ -214,10 +234,12 @@ export function PracticeNote({ player, plays }: { player: Player | undefined; /*
       </span>
     )
   if (!w || w.status !== 'Questionable') return null
-  const said = w.cleared && w.practice !== 'none' ? 'no game status' : w.practice ? { none: 'didn’t practice', limited: 'limited practice', full: 'full practice' }[w.practice] : null
+  const days = practiceDays(player)
+  const said = w.says ? null : w.cleared && w.practice !== 'none' ? 'no game status' : days.length ? null : w.practice ? { none: 'didn’t practice', limited: 'limited practice', full: 'full practice' }[w.practice] : null
   const tone = w.plays >= 0.85 ? 'text-up' : w.plays > 0.5 ? 'text-warn' : 'text-down'
   return (
     <span className={`font-semibold ${tone}`}>
+      {days.length > 0 && <PracticeStrip days={days} />}
       {said && `${said}, `}
       {solid(`${Math.round(w.plays * 100)}% to play`)}
     </span>

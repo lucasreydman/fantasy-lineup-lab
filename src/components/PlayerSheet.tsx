@@ -1,11 +1,15 @@
 import { useLongTerm } from '../lib/useLongTerm'
 import { LongTermLine } from './LongTerm'
 import { useEffect, useState, type ReactNode } from 'react'
-import { GameOdds, hasLines, hasStats, StatLines } from './Lines'
+import { bookedBy, GameOdds, hasLines, hasStats, StatLines } from './Lines'
+import { Block, Line, Lines } from './Card'
 import { Overlay } from './Overlay'
+import { inDoubt, PlayCard } from './PlayCard'
+import { timeAgo } from './time'
 import { WeatherReport } from './Weather'
 import { blendLabel, type BlendPart, type BlendResult } from '../lib/blend'
 import { newsVsTag, type Flag, type FlagLevel } from '../lib/flags'
+import { percentOf } from '../lib/percent'
 import { opening } from '../lib/labWords'
 import { gameLabel } from '../lib/live'
 import { inGameFactor } from '../lib/liveMatchup'
@@ -32,16 +36,6 @@ export function TagNote({ signal }: { signal: 'cleared' | 'out' | null }) {
       Latest news says he's out. Sleeper's injury tag hasn't caught up yet.
     </p>
   )
-}
-
-export function timeAgo(ms: number, now = Date.now()) {
-  const m = Math.round((now - ms) / 60_000)
-  if (m < 60) return `${Math.max(1, m)}m ago`
-  const h = Math.round(m / 60)
-  if (h < 48) return `${h}h ago`
-  const d = Math.round(h / 24)
-  if (d < 14) return `${d}d ago`
-  return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
 export function FlagChips({ flags, compact }: { flags: Flag[]; compact?: boolean }) {
@@ -102,11 +96,15 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
   // Ruled out during the game: that isn't part of what he was projected for going in.
   const cleared = !!playing && !!blend && playing.before !== blend.points
   const shown = blend ?? card
+  const kickoff = live?.state === 'pre' && gameLabel(live.game)
   const parts = blend ? (Object.entries(blend.contrib) as [BlendPart, number][]).filter(([k]) => !cleared || k !== 'health') : []
+  // The odds are about the week the books are pricing, and settled once he's playing.
+  const doubt = !!player && !!shown?.market && !playing && inDoubt(player)
+  const also = flags.filter((f) => !NOISE.has(f.label) && !(doubt && f.about))
 
   return (
     <Overlay onClose={onClose} aria-label={name} className="flex h-[86dvh] max-w-lg flex-col sm:h-[min(86dvh,46rem)]">
-        <div data-pull className="flex items-center gap-3 border-b border-line px-5 pt-5 pb-4">
+        <div data-pull className="flex items-center gap-3 border-b border-line px-4 pt-5 pb-4 sm:px-5">
           <PlayerAvatar id={id} pos={pos} size={52} />
           <div className="min-w-0 flex-1">
             <div className="text-[18px] leading-snug font-semibold break-words">
@@ -117,8 +115,9 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
               <span>
                 <PosText pos={pos} /> {player?.team ?? 'FA'}
               </span>
-              {`Week ${week}`}
+              {!kickoff && `Week ${week}`}
               {opponent !== '—' && opponent !== '' && <span>{solid(opponent)}</span>}
+              {kickoff && <span>{kickoff}</span>}
               {playing && <span className={playing.state === 'live' ? 'font-semibold text-up' : ''}>{gameLabel(playing.game)}</span>}
             </Dots>
           </div>
@@ -130,7 +129,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="-mr-1 ml-1 flex h-9 w-9 shrink-0 items-center justify-center self-start rounded-full text-muted transition hover:bg-panel-3 hover:text-ink"
+            className="-mr-1 flex h-9 w-9 shrink-0 items-center justify-center self-start rounded-full text-muted transition hover:bg-panel-3 hover:text-ink"
           >
             <svg width="14" height="14" viewBox="0 0 12 12" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
               <path d="M2.5 2.5l7 7M9.5 2.5l-7 7" />
@@ -138,13 +137,14 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
           </button>
         </div>
 
-        <div tabIndex={0} className="min-h-0 flex-1 touch-pan-y space-y-5 overflow-x-hidden overflow-y-auto overscroll-contain px-5 py-4 focus-visible:-outline-offset-2">
+        <div tabIndex={0} className="min-h-0 flex-1 touch-pan-y space-y-6 overflow-x-hidden overflow-y-auto overscroll-contain px-5 py-4 focus-visible:-outline-offset-2">
           {note && <div className="rounded-2xl bg-panel-2 px-3.5 py-2.5 text-[13px] leading-6">{note}</div>}
-          {flags.length > 0 && (
-            <Block title="Status">
+          {doubt && <PlayCard player={player} blend={blend} />}
+          {(also.length > 0 || (!doubt && newsVsTag(player, news?.[0]))) && (
+            <Block title={doubt ? 'Also worth knowing' : 'Status'} bare>
               <div className="space-y-2">
-                <FlagChips flags={flags} />
-                <TagNote signal={newsVsTag(player, news?.[0])} />
+                <FlagChips flags={also} />
+                <TagNote signal={doubt ? null : newsVsTag(player, news?.[0])} />
                 {player?.week?.carried && live?.state !== 'live' && live?.state !== 'final' && (
                   <p className="rounded-lg bg-warn/10 px-2.5 py-1.5 text-[12px] text-warn">
                     His {player.week.status} tag is from his last game, and he hasn't been ruled out of this one.
@@ -160,47 +160,39 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
 
           {playing && (
             <Block title={`Week ${week} ${playing.state === 'final' ? 'result' : 'so far'}`}>
-              <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-[12.5px]">
-                <span className="text-muted">{playing.state === 'final' ? 'Scored' : 'Scored so far'}</span>
-                <span className="tabular text-right">{fmt(playing.actual)}</span>
-                {playing.state === 'final' && (
+              <Lines>
+                <Line label={playing.state === 'final' ? 'Scored' : 'Scored so far'} value={fmt(playing.actual)} />
+                {playing.state === 'final' ? (
                   <>
-                    <span className="text-muted">Projected before kickoff</span>
-                    <span className="tabular text-right">{fmt(playing.before)}</span>
-                    <span className="border-t border-line pt-1 font-semibold">{playing.actual >= playing.before ? 'Beat it by' : 'Fell short by'}</span>
-                    <span className="tabular border-t border-line pt-1 text-right font-semibold">{fmt(Math.abs(playing.actual - playing.before))}</span>
+                    <Line label="Projected before kickoff" value={fmt(playing.before)} />
+                    <Line strong label={playing.actual >= playing.before ? 'Beat it by' : 'Fell short by'} value={fmt(Math.abs(playing.actual - playing.before))} />
+                  </>
+                ) : (
+                  <>
+                    <Line label="Projected for the rest" value={signed(playing.total - playing.actual)} />
+                    <Line strong label="On pace for" value={fmt(playing.total)} />
                   </>
                 )}
-                {playing.state === 'live' && (
-                  <>
-                    <span className="text-muted">Projected for the rest of the game</span>
-                    <span className="tabular text-right">{signed(playing.total - playing.actual)}</span>
-                    <span className="border-t border-line pt-1 font-semibold">On pace for</span>
-                    <span className="tabular border-t border-line pt-1 text-right font-semibold">{fmt(playing.total)}</span>
-                  </>
-                )}
-              </div>
+              </Lines>
               {playing.state === 'live' && <p className="mt-2 text-[12px] leading-relaxed text-muted">{restNote(playing, factor, pos)}</p>}
             </Block>
           )}
 
           {!playing && !parts.length && points > 0 && (
             <Block title={`Week ${week} projection`}>
-              <p className="text-[12.5px] text-muted">Sleeper's projection, in your league's scoring.</p>
+              <p className="text-[13px] text-muted">Sleeper's projection, in your league's scoring.</p>
             </Block>
           )}
 
           {parts.length > 0 && blend && (
             <Block title={`Week ${week} projection${playing ? ' before kickoff' : ''}`}>
-              <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-[12.5px]">
-                <span className="text-muted">Sleeper's projection</span>
-                <span className="tabular text-right">{fmt(blend.sleeper)}</span>
-                {parts.map(([k, v]) => (
-                  <Row key={k} label={blendLabel(k, v)} value={signed(v)} tone={v > 0 ? 'text-up' : 'text-down'} />
+              <Lines>
+                <Line label="Sleeper’s projection" value={fmt(blend.sleeper)} />
+                {parts.flatMap(([k, v]) => stepRows(k, v, blend, doubt ? player.week : undefined)).map((r) => (
+                  <Line key={r.label} label={r.label} value={signed(r.value)} tone={r.value > 0 ? 'text-up' : 'text-down'} />
                 ))}
-                <span className="border-t border-line pt-1 font-semibold">Lineup Lab projection</span>
-                <span className="tabular border-t border-line pt-1 text-right font-semibold">{fmt(cleared ? playing.before : blend.points)}</span>
-              </div>
+                <Line strong label="Lineup Lab projection" value={fmt(cleared ? playing.before : blend.points)} />
+              </Lines>
             </Block>
           )}
 
@@ -211,7 +203,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
           )}
 
           {shown?.market?.game && (
-            <Block title="Game odds">
+            <Block title="The game" aside={bookedBy(shown.market)} bare>
               <GameOdds market={shown.market} />
             </Block>
           )}
@@ -229,7 +221,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
             </Block>
           )}
 
-          <Block title="Latest news">
+          <Block title="Latest news" bare>
             {!news && !newsError && (
               <div role="status" aria-label="Loading news" className="space-y-2 py-1">
                 {['70%', '95%', '88%'].map((width) => (
@@ -239,9 +231,9 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
             )}
             {newsError && <p className="text-[13px] text-faint">Couldn't load news right now.</p>}
             {news?.length === 0 && <p className="text-[13px] text-faint">No recent news.</p>}
-            <div className="space-y-4">
+            <div className="divide-y divide-line/50">
               {news?.slice(0, 5).map((n, i) => (
-                <article key={i} className="space-y-1">
+                <article key={i} className="space-y-1 py-3.5 first:pt-0 last:pb-0">
                   <Dots className="text-[11px] text-faint">
                     {n.source}
                     <span>{solid(timeAgo(n.published))}</span>
@@ -300,6 +292,21 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
   )
 }
 
+/** News is further down the card, so a note that there is some says nothing. */
+const NOISE = new Set(['News in the last 3 days'])
+
+/** One step of the projection, in a row or two. His health is split into the odds he sits and what playing hurt costs. */
+function stepRows(part: BlendPart, change: number, blend: BlendResult, week: Player['week']): { label: string; value: number }[] {
+  if (part === 'consensus' && !blend.sleeper) return [{ label: 'ESPN’s projection', value: change }]
+  if (part !== 'health' || !week || change > 0) return [{ label: blendLabel(part, change), value: change }]
+  const hurt = blend.ifPlays > 0 ? blend.ifPlays - blend.healthy : 0
+  const sits = change - hurt
+  return [
+    ...(hurt < -0.005 ? [{ label: 'Playing hurt', value: hurt }] : []),
+    ...(sits < -0.005 ? [{ label: week.plays > 0 ? `Only ${percentOf(week.plays)} to play` : 'Ruled out', value: sits }] : []),
+  ]
+}
+
 const ACTION_TONE = {
   muted: 'bg-panel-3 text-ink hover:bg-line',
   down: 'bg-down/12 text-down hover:bg-down/20',
@@ -314,24 +321,6 @@ function restNote(lv: PlayerLive, factor: number, pos: string): string {
   const left = `${Math.round(lv.game.left * 100)}%`
   const sum = `${left} of the game is left, so ${left} of his ${fmt(lv.proj)} projection is added.${lv.proj > lv.before + 0.005 ? ` That's his full projection, now that he's playing. The ${fmt(lv.before)} before kickoff allowed for him sitting out.` : ''}`
   return factor < 1 ? `${sum} It's cut to ${Math.round(factor * 100)}% of that because he may not return.` : sum
-}
-
-function Block({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section>
-      <h3 className="mb-2 font-sans text-[12px] font-semibold text-muted">{title}</h3>
-      {children}
-    </section>
-  )
-}
-
-function Row({ label, value, tone }: { label: string; value: string; tone: string }) {
-  return (
-    <>
-      <span className="text-muted">{label}</span>
-      <span className={`tabular text-right ${tone}`}>{value}</span>
-    </>
-  )
 }
 
 /** Long blurbs open on their first sentences, with a "Read more". */
