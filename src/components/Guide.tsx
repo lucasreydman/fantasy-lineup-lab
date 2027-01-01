@@ -20,7 +20,7 @@ const PAGES: { name: string; body: ReactNode }[] = [
     name: 'Power rankings',
     body: "Every team, from strongest to weakest. The rest of the season is played out thousands of times to give each team's chance of making the playoffs and winning the title. A chopped league has no playoffs, so there it only ranks the teams.",
   },
-  { name: 'Trade history', body: 'Every trade in your league this season, judged twice: on the day it was made, and as it stands now. In a dynasty league that covers draft picks too, back to the first season.' },
+  { name: 'Trade history', body: 'Who trades best in your league, with a report card for every manager, then every trade this season, judged twice: on the day it was made, and as it stands now. In a dynasty league that covers draft picks too, back to the first season.' },
 ]
 
 type Term = { word: ReactNode; body: ReactNode }
@@ -75,8 +75,9 @@ const NUMBERS: Term[] = [
 ]
 
 const TRADES: Term[] = [
-  { word: 'Trade points', body: 'How much more a side\'s players give than ones it could easily replace them with. "Then" is what was expected on the day. "Now" is how it has turned out so far.' },
-  { word: 'Haul', body: 'How far the players a side got have beaten or missed what was expected of them.' },
+  { word: 'Trade points', body: 'How much more a side\'s players give than ones it could easily replace them with. "On the day" is what was expected then. "Now" is how it has turned out so far.' },
+  { word: 'Grade', body: 'What a manager gains per trade, A to F. Making more trades does not raise it, and injuries do not lower it.' },
+  { word: 'Win-win, Lose-lose', body: "Both sides' players have beaten what was expected of them, or both have fallen short." },
   { word: 'Fleece', body: 'Lopsided on the day, and it still is, even ignoring injuries.' },
   { word: 'Still ahead', body: 'The side that won on the day is still winning.' },
   { word: 'Turned around', body: 'The other side leads now.' },
