@@ -796,6 +796,9 @@ export default function App() {
                 userId={accountId}
                 onRenewal={(id) => pick(id)}
                 view={view}
+                nflSeason={state.season}
+                noProjections={loaded.noProjections}
+                currentWeek={loaded.currentWeek}
                 refresh={refresh}
               />
               </Pane>
@@ -875,6 +878,8 @@ export default function App() {
                   key={loaded.league.league_id}
                   league={loaded.league}
                   teams={stillIn}
+                  everyone={loaded.teams}
+                  nflSeason={state.season}
                   players={loaded.players}
                   currentWeek={loaded.currentWeek}
                   meRosterId={loaded.mine}

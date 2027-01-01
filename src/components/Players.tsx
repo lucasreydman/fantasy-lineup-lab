@@ -6,6 +6,7 @@ import {
 } from '../lib/playerRanks'
 import { gameLabel, type LiveWeek } from '../lib/live'
 import type { ProjectionMode } from '../lib/scoring'
+import { page } from '../lib/scroller'
 import { playoffWeeks, tradesOpen } from '../lib/season'
 import type { League, Player, Team } from '../lib/types'
 import { useLeagueBoard, type LeagueBoard } from '../lib/useProjections'
@@ -19,6 +20,7 @@ import { useLongTerm } from '../lib/useLongTerm'
 import { LongTermPlayers } from './LongTerm'
 import { useCompare } from '../lib/compare'
 import { CompareSwitch, VsSleeper } from './Compare'
+import { ValueTrends } from './ValueTrends'
 import { ProjectionNote } from './ProjectionNote'
 import { LostForGood, Who } from './bits'
 import { Dots, fmt1, gainOf, GradeChip, InjuryTag, PlayerAvatar, plainError, posColor, PosText, PracticeNote, signed, solid, TeamAvatar } from './ui'
@@ -38,6 +40,10 @@ interface Props {
   pickups?: SharedPickups | null
   /** No rosters yet: rank the players, suggest no pickups. */
   undrafted?: boolean
+  /** The season the NFL is in. */
+  nflSeason: string
+  /** Every team, the ones already out of a chopped league too. */
+  everyone: Team[]
 }
 
 type Window = 'ros' | 'game' | 'week' | 'years'
@@ -77,7 +83,61 @@ const Ranking = ({ loaded = false, done = false }: { loaded?: boolean; done?: bo
 /** The tab answers the tap first, then builds the board in the background: together they'd freeze a phone. */
 export function Players(props: Props) {
   const open = useDeferredValue(true, false)
-  return open ? <PlayerBoard {...props} /> : <Ranking />
+  const [tab, setTab] = useState<'ranks' | 'trends'>('ranks')
+  /** Loaded on the first look, then kept. */
+  const [seen, setSeen] = useState(false)
+  const [pick, setPick] = useState<string | null>(null)
+  const show = (to: typeof tab) => {
+    setTab(to)
+    if (to === 'trends') setSeen(true)
+  }
+  if (!open) return <Ranking />
+  if (props.undrafted) return <PlayerBoard {...props} />
+  return (
+    <div className="space-y-4">
+      <div className="flex max-w-full rounded-full bg-panel-2 p-1 ring-1 ring-line sm:inline-flex" role="tablist">
+        {([['ranks', 'Rankings'], ['trends', 'Value trends']] as const).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => show(id)}
+            className={`flex-1 rounded-full px-4 py-1.5 text-[12.5px] font-semibold transition sm:flex-none sm:whitespace-nowrap ${
+              tab === id ? 'bg-panel-3 text-ink ring-1 ring-faint/60' : 'text-muted hover:text-ink'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div hidden={tab !== 'ranks'}>
+        <PlayerBoard
+          {...props}
+          onTrend={(id) => {
+            setPick(id)
+            show('trends')
+            page().scrollTo(0, 0)
+          }}
+        />
+      </div>
+      {seen && (
+        <div hidden={tab !== 'trends'}>
+          <ValueTrends
+            league={props.league}
+            nflSeason={props.nflSeason}
+            teams={props.everyone}
+            players={props.players}
+            currentWeek={props.currentWeek}
+            meRosterId={props.meRosterId}
+            pick={pick}
+            onPick={setPick}
+            refresh={props.refresh}
+          />
+        </div>
+      )}
+    </div>
+  )
 }
 
 /** The board once every projection in it has been scored, a slice at a time: the scorer keeps them, so ranking is quick. */
@@ -104,7 +164,7 @@ function useScored(board: LeagueBoard | null, weeks: number[]) {
   return done
 }
 
-function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, live, refresh, undrafted = false, pickups: shared = null }: Props) {
+function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, live, refresh, undrafted = false, pickups: shared = null, onTrend }: Props & { onTrend?: (id: string) => void }) {
   const { data: future } = useLongTerm()
   const [win, setWin] = useState<Window>('ros')
   const [pos, setPos] = useState('ALL')
@@ -448,7 +508,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, li
       </div>
 
       {card && (
-        <BoardSheet id={card} board={board} players={players} currentWeek={currentWeek} rosWeeks={rosWeeks} tradeLink={tradeLink(card)} note={standing(card)} onClose={closeCard} />
+        <BoardSheet id={card} board={board} players={players} currentWeek={currentWeek} rosWeeks={rosWeeks} tradeLink={tradeLink(card)} note={standing(card)} onTrend={onTrend} onClose={closeCard} />
       )}
     </div>
   )

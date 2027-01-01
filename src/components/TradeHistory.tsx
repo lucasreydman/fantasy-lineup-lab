@@ -2,20 +2,19 @@ import { Picker } from './Picker'
 import { teamChoice } from './teamChoice'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  fallbackFaabRate, faabRate, firstUnplayed, firstWeek, gradeTrade, KIND_LABEL, replacementByPosition, seasonStartFrom, splitReversed,
+  fallbackFaabRate, faabRate, firstUnplayed, firstWeek, gradeTrade, KIND_LABEL, seasonStartFrom, splitReversed,
   stillToCome, traderBoard, traderRankings,
   type HistoryCtx, type TradeEval, type TradeKind, type TradeSide,
 } from '../lib/history'
 import { gradeDynasty, isDynasty, pickName, startsTwoQbs } from '../lib/dynasty'
-import { starterSlots } from '../lib/lineup'
 import { gameFor, getKickoffs, type LiveWeek } from '../lib/live'
-import { leagueStarters } from '../lib/playerRanks'
 import { makeScorer, scoreStats, withLive } from '../lib/scoring'
 import { playoffWeeks } from '../lib/season'
 import {
   getCommissionerMoves, getProjectionsFor, getRosterDrops, getRosterWeeks, getTrades, getWaiverClaims, getWeekProjections, getWeekStats,
   getWeekTeams, startsDefenders,
 } from '../lib/sleeper'
+import { seasonReplacement } from '../lib/trend'
 import type { League, Player, Team } from '../lib/types'
 import { availabilityOn, getAbsences } from '../lib/useProjections'
 import { Fold } from './Fold'
@@ -197,22 +196,6 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
       if (ids.some((id) => !projections.has(id) && !field.has(id))) throw new Error('some projections are missing')
       const scoring = league.scoring_settings
       const posOf = (id: string) => players.get(id)?.pos ?? '?'
-      // Replacement level from how the whole player pool projects across the whole season:
-      // the archived pre-game numbers for the weeks played, today's for the rest. One bar
-      // for every week of every deal, and one that barely moves from visit to visit.
-      const fieldPoints = (id: string, w: number) => {
-        const wk = field.get(id)?.[w]
-        return wk ? scoreStats(wk.stats, scoring) : 0
-      }
-      const rates = [...field.keys()].map((id) => {
-        const games = season.map((w) => fieldPoints(id, w)).filter((x) => x > 0)
-        return { pos: posOf(id), rate: games.length ? games.reduce((s, x) => s + x, 0) / games.length : 0 }
-      })
-      const slots = starterSlots(league.roster_positions)
-      // How many of each position the league really starts (flexes go to whoever is best), not an even split of each flex.
-      const starters = new Map(
-        leagueStarters({ teams: teams.length, slots, weeks: season, ids: [...field.keys()], points: fieldPoints, posOf }).map((m) => [m.pos, m.starters]),
-      )
       // The weeks after this one at the odds a hurt player is back, as everywhere else in the app.
       const now = liveRef.current
       const odds =
@@ -252,7 +235,7 @@ export function TradeHistory({ league, nflSeason, teams, players, currentWeek: w
           const line = now.stats.get(id)
           return line && (line.gp ?? 0) > 0 ? scoreStats(line, scoring) : null
         },
-        replacement: replacementByPosition(rates, slots, teams.length, starters),
+        replacement: seasonReplacement(field, league, teams.length, season, posOf),
         kickoff: kickoffs
           ? (id, w) => kickoffs.get(w)?.get(teamsByWeek.get(id)?.[w] ?? players.get(id)?.team ?? (posOf(id) === 'DEF' ? id : '')) ?? null
           : undefined,

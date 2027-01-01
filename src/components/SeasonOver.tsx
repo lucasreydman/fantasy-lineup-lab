@@ -11,6 +11,7 @@ import { LongTermTeams } from './LongTerm'
 import { FinishedSeason } from './Outlook'
 import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
+import { ValueTrends } from './ValueTrends'
 import { shortName } from './PlayerRow'
 import { Dots, fmt1, PlayerAvatar, PosText, SlotBadge, TeamAvatar } from './ui'
 
@@ -25,6 +26,9 @@ interface Props {
   userId: string | null
   onRenewal: (leagueId: string) => void
   view: 'team' | 'matchup' | 'trade' | 'players' | 'power' | 'history'
+  nflSeason: string
+  currentWeek: number
+  noProjections?: boolean
   /** Changes on the slow beat: a final not posted yet is looked for again. */
   refresh: number
 }
@@ -64,7 +68,8 @@ export function SeasonOver(props: Props) {
  * What stands in for the tabs once there's nothing left to play for: how it ended, the
  * lineups as they were, and no projections or advice. Also for a team chopped mid-season.
  */
-function Ending({ league, teams, players, meRosterId, over, view, refresh }: Props) {
+function Ending({ league, teams, players, meRosterId, over, view, refresh, nflSeason, currentWeek, noProjections }: Props) {
+  const [trend, setTrend] = useState<string | null>(null)
   const [winners, setWinners] = useState<BracketMatch[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -146,7 +151,10 @@ function Ending({ league, teams, players, meRosterId, over, view, refresh }: Pro
       </Banner>
       {lineups}
       {view === 'trade' && <Note>There are no games left this season for a trade to change. The deals you made are in Trade history.</Note>}
-      {view === 'players' && <Note>Player rankings weigh the games still to play, and this season has none left.</Note>}
+      {view === 'players' && <Note>Player rankings weigh the games still to play, and this season has none left.{!noProjections && ' Here is what everyone was worth along the way.'}</Note>}
+      {view === 'players' && !noProjections && (
+        <ValueTrends league={league} nflSeason={nflSeason} teams={teams} players={players} currentWeek={currentWeek} meRosterId={meRosterId} pick={trend} onPick={setTrend} refresh={refresh} />
+      )}
     </div>
   )
 }
