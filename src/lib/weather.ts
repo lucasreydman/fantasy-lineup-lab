@@ -11,10 +11,10 @@ const LOST: Partial<Record<WeatherKind, { games: number; by: Record<string, numb
   cold: { games: 16, by: { QB: 20, RB: 0, WR: 20, TE: 0, K: 20 } },
 }
 
-/** How much it matters to him: bad weather that hasn't cost his position anything is only worth knowing. */
-export function weatherLevel(w: GameWeather, pos: string): 0 | 1 | 2 {
+/** Bad weather of a kind that has cost his position points. */
+export function weatherHurts(w: GameWeather, pos: string): boolean {
   const r = rateWeather(w)
-  return !r ? 0 : r.level === 2 && LOST[r.kind]?.by[pos] === 0 ? 1 : r.level
+  return r?.level === 2 && !!LOST[r.kind]?.by[pos]
 }
 
 const ROOF = { dome: 'Indoors', retractable: 'Retractable roof', canopy: 'Covered stadium' }
@@ -70,6 +70,6 @@ export function weatherMeans(w: GameWeather, pos: string): string {
   const few = games < 30 ? ' That’s a small sample, so don’t lean on it too much.' : ''
   const when = { wind: 'wind', rain: 'rain', cold: 'cold' }[r.kind as 'wind' | 'rain' | 'cold']
   return by[pos]
-    ? `In ${when} like this, ${group} have scored about ${by[pos]}% less of their projection than in good weather (${games} games since 2021).${few}`
+    ? `In ${when} like this, ${group} have scored about ${by[pos]}% less than ones with the same projection in good weather (${games} games since 2021).${few}`
     : `In ${when} like this, ${group} have scored about the same as in good weather (${games} games since 2021).${few}`
 }

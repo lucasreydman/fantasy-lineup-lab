@@ -52,7 +52,7 @@ const NUMBERS: Term[] = [
   },
   {
     word: 'Weather',
-    body: "The small picture beside a player's opponent: a roof, clear, cloudy, windy, rain, snow or cold. Yellow is worth knowing. Red is bad weather that players at his position have scored less in. Tap him for the forecast and how much less. It's a guide, and doesn't change his projection. Forecasts by Open-Meteo.com.",
+    body: "The small picture beside a player's opponent: a roof, clear, cloudy, windy, rain, snow or cold. Red is bad weather that players at his position have scored less in. Tap him for the forecast and how much less. It's a guide, and doesn't change his projection. Forecasts by Open-Meteo.com.",
   },
   {
     word: 'Q, D, O and IR',

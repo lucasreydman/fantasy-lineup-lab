@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fetchWeather, skyAt } from '../../api/_lib/weather'
 import { rateWeather, type GameWeather, type Sky } from '../../shared/weather'
-import { weatherLevel, weatherMeans, weatherShort, weatherTitle } from './weather'
+import { weatherHurts, weatherMeans, weatherShort, weatherTitle } from './weather'
 
 const fair: Sky = { temp: 60, wind: 5, gust: 10, rain: 0, snow: 0, chance: 0, cloudy: false, night: false }
 const at = (sky: Partial<Sky> | null, roof: GameWeather['roof'] = null): GameWeather => ({ home: 'BUF', away: 'MIA', kickoff: 0, roof, sky: sky && { ...fair, ...sky } })
@@ -17,7 +17,7 @@ describe('rating the weather', () => {
   })
   it('says something beside a player only when it matters', () => {
     expect([at({}), at(null, 'dome'), at({ wind: 17.6 }), at({ wind: 12, gust: 34 }), at({ temp: 15 })].map(weatherShort)).toEqual([null, null, '18 mph', '34 mph gusts', '15°F'])
-    expect(['QB', 'RB', 'DEF'].map((pos) => weatherLevel(at({ wind: 18 }), pos))).toEqual([2, 1, 2])
+    expect(['QB', 'RB', 'DEF'].map((pos) => weatherHurts(at({ wind: 18 }), pos))).toEqual([true, false, false])
     expect(weatherTitle(at({ night: true }))).toBe('Clear night')
     expect(weatherMeans(at({ wind: 18 }), 'QB')).toContain('15% less')
     expect(weatherMeans(at({ wind: 18 }), 'RB')).toContain('about the same')
