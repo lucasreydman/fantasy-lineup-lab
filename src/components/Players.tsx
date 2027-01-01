@@ -10,7 +10,8 @@ import { playoffWeeks, tradesOpen } from '../lib/season'
 import type { League, Player, Team } from '../lib/types'
 import { useLeagueBoard, type LeagueBoard } from '../lib/useProjections'
 import type { SharedPickups } from '../lib/trade'
-import { BoardSheet, opponentOf } from './BoardSheet'
+import { BoardSheet, opponentOf, weatherOf } from './BoardSheet'
+import { WeatherMark } from './Weather'
 import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
 import { shortName } from './PlayerRow'
@@ -637,7 +638,12 @@ function RankList({
                       <span className="lg:hidden"><PosText pos={r.pos} /><span className="tabular">{r.posRank}</span> </span>
                       {p?.team ?? 'FA'}
                     </span>
-                    {opp && <span className="text-faint">{opp === 'BYE' ? 'bye' : opp}</span>}
+                    {opp && (
+                      <span className="text-faint">
+                        {opp === 'BYE' ? 'bye' : opp}
+                        {opp !== 'BYE' && (!lv || lv.state === 'pre') && <WeatherMark weather={weatherOf(board, p, currentWeek)} pos={r.pos} />}
+                      </span>
+                    )}
                     {lv && lv.state !== 'pre' && (
                       <span className={lv.state === 'live' ? 'font-semibold text-up' : 'text-faint'}>
                         {gameLabel(lv.game)}, {solid(`${fmt1(lv.actual)} pts`)}{lv.state === 'live' && solid(' so far')}

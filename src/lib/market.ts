@@ -1,5 +1,6 @@
 import { wantsFresh } from './refresh'
 import type { DvpSnapshot, GameLine, MarketSnapshot } from '../../shared/market'
+import type { GameWeather } from '../../shared/weather'
 
 /**
  * Books pull a game's lines and props the moment it kicks off, and the projection they
@@ -46,12 +47,19 @@ function remember(snap: MarketSnapshot): MarketSnapshot {
 
 let market: Promise<MarketSnapshot> | null = null
 let dvp: Promise<DvpSnapshot | null> | null = null
+let weather: Promise<WeatherWeek | null> | null = null
 let marketAt = 0
+let weatherAt = 0
 let dvpAt = 0
 
 /** Lines move and props come off the board as games kick off; matchup tables only change when a week ends. */
 const MARKET_TTL = 4 * 60_000
 const DVP_TTL = 60 * 60_000
+const WEATHER_TTL = 30 * 60_000
+/** The projections don't use the weather, so they don't wait long for it: a late one shows at the next refresh. */
+const WEATHER_WAIT = 2_500
+
+interface WeatherWeek { season: string; week: number; games: GameWeather[] }
 
 export async function getJson<T>(url: string): Promise<T> {
   // A hung request should fail (and be retried), not spin forever.
@@ -77,7 +85,20 @@ export function loadMarket(): Promise<MarketSnapshot> {
   return market
 }
 
-/** The priced week's market and the DvP tables. DvP is optional: the Blend still works without it. */
+function loadWeather(): Promise<WeatherWeek | null> {
+  const now = Date.now()
+  if (!weather || now - weatherAt > WEATHER_TTL) {
+    weatherAt = now
+    const p: Promise<WeatherWeek | null> = getJson<WeatherWeek>('/api/weather').catch(() => {
+      if (weather === p) weather = null
+      return null
+    })
+    weather = p
+  }
+  return Promise.race([weather, new Promise<null>((done) => setTimeout(() => done(null), WEATHER_WAIT))])
+}
+
+/** The priced week's market, with its weather, and the DvP tables. Weather and DvP are optional: the Blend works without them. */
 export function loadBlendFeeds(): Promise<[MarketSnapshot, DvpSnapshot | null]> {
   const now = Date.now()
   if (!dvp || now - dvpAt > DVP_TTL) {
@@ -88,5 +109,5 @@ export function loadBlendFeeds(): Promise<[MarketSnapshot, DvpSnapshot | null]> 
     })
     dvp = p
   }
-  return Promise.all([loadMarket(), dvp])
+  return Promise.all([loadMarket(), dvp, loadWeather()]).then(([m, d, w]) => [w && w.season === m.season && w.week === m.week ? { ...m, weather: w.games } : m, d])
 }

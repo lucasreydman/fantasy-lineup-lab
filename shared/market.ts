@@ -2,6 +2,8 @@
 // the client (src/). Every upstream is free and keyless: Pinnacle's guest API,
 // Underdog's pick'em feed, ESPN's scoreboard + fantasy projections, Sleeper actuals.
 
+import type { GameWeather } from './weather.js'
+
 export type PropMarket =
   | 'pass_yds'
   | 'pass_tds'
@@ -76,6 +78,8 @@ export interface MarketSnapshot {
   games: GameLine[]
   props: PropLine[]
   espn: ExtProj[]
+  /** From /api/weather, added by the app once it's in. */
+  weather?: GameWeather[]
   sources: Record<'pinnacle' | 'underdog' | 'espnLines' | 'espnProj', SourceState>
 }
 

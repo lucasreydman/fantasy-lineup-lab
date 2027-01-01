@@ -13,6 +13,7 @@
 
 import { SITTING } from './availability'
 import type { DvpAgg, DvpSnapshot, ExtProj, GameLine, MarketSnapshot, PropLine, PropMarket, SourceState } from '../../shared/market'
+import type { GameWeather } from '../../shared/weather'
 import { playChance, sleeperPractice } from '../../shared/whoPlays'
 import { scoreStats } from './scoring'
 import type { Player, WeekProjection } from './types'
@@ -34,6 +35,8 @@ export interface BlendCtx {
   season: string
   week: number
   gamesByTeam: Map<string, TeamGame>
+  /** For show: the numbers don't use it. */
+  weatherByTeam: Map<string, GameWeather>
   avgImplied: number
   propsById: Map<string, Partial<Record<PropMarket, PropLine>>>
   espnById: Map<string, ExtProj>
@@ -176,6 +179,7 @@ export function buildBlendCtx(market: MarketSnapshot, dvp: DvpSnapshot | null, p
     season: market.season,
     week: market.week,
     gamesByTeam,
+    weatherByTeam: new Map((market.weather ?? []).flatMap((w) => [[w.home, w], [w.away, w]])),
     avgImplied,
     propsById,
     espnById,
@@ -264,13 +268,15 @@ export interface PlayerMarket {
   game: TeamGame | null
   /** Where his team's implied total ranks among the `of` teams with one (1 is the highest). For a defense, the team it's facing. */
   rank: { team: string; at: number; of: number } | null
+  weather?: GameWeather
 }
 
 export function playerMarket(ctx: BlendCtx, id: string, team: string | null, pos: string | null): PlayerMarket {
   const game = (team && ctx.gamesByTeam.get(team)) || null
   const all = [...ctx.gamesByTeam.values()].flatMap((g) => g.implied ?? [])
   const [who, mine] = pos === 'DEF' ? [game?.opp, game?.oppImplied] : [team, game?.implied]
-  return { props: ctx.propsById.get(id) ?? {}, team, game, rank: !who || mine == null ? null : { team: who, at: 1 + all.filter((x) => x > mine).length, of: all.length } }
+  const weather = team ? ctx.weatherByTeam.get(team) : undefined
+  return { props: ctx.propsById.get(id) ?? {}, team, game, ...(weather && { weather }), rank: !who || mine == null ? null : { team: who, at: 1 + all.filter((x) => x > mine).length, of: all.length } }
 }
 
 const MARKET_STAT: Partial<Record<PropMarket, string>> = {
