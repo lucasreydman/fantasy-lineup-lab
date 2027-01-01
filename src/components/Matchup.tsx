@@ -3,6 +3,7 @@ import { useCallback, useMemo, useState } from 'react'
 import { describeStatus, matchName, playoffSeeds, roundOfWeek, seasonStatus, sidesOf, standingOrder, TONE_CLASS, unofficialNote, type SeasonStatus } from '../lib/bracket'
 import { chopFor, chopLabel, chopTone, type Chop } from '../lib/chopped'
 import { pickSub, useSubPicks } from '../lib/autoSubs'
+import type { GameWeather } from '../../shared/weather'
 import { allPlayed, bestNote, gameFor, lastPlayers, winLabel, type AutoSub, type LastPlayers, type LiveLine, type Side, type Starter } from '../lib/liveMatchup'
 import { playoffRounds } from '../lib/power'
 import { weekNumbers, type ProjectionMode } from '../lib/scoring'
@@ -13,7 +14,8 @@ import { useLeagueBoard } from '../lib/useProjections'
 import { NumberKeyButton } from './NumberKey'
 import { useLiveWeek } from '../lib/useLiveWeek'
 import type { LiveWeek } from '../lib/live'
-import { BoardSheet, opponentOf } from './BoardSheet'
+import { BoardSheet, opponentOf, weatherOf } from './BoardSheet'
+import { WeatherMark } from './Weather'
 import { BEST_BALL_LOW } from './bits'
 import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
@@ -176,9 +178,10 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
 
   const sleeperOf = (id: string) => board.scorer.detail(id, currentWeek)?.sleeper
   const opponent = (id: string) => opponentOf(board.projections.get(id), currentWeek)
+  const weather = (id: string) => weatherOf(board, players.get(id), currentWeek)
   const starterCell = (s: Starter | undefined, right = false) => (
     <div className="min-w-0">
-      <PlayerCell line={s?.line ?? null} players={players} sleeper={sleeperOf} opponent={opponent} onOpen={seasonOver ? undefined : setCard} right={right} />
+      <PlayerCell line={s?.line ?? null} players={players} sleeper={sleeperOf} opponent={opponent} weather={weather} onOpen={seasonOver ? undefined : setCard} right={right} />
       {!seasonOver && s?.line && s.sub && !!s.sub.options.length && (
         <SubRow starter={s.line.id} sub={s.sub} players={players} right={right} onPick={(id) => pickSub(league.league_id, currentWeek, s.line!.id, id)} />
       )}
@@ -343,9 +346,9 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                 {showBench &&
                   Array.from({ length: Math.max(sides[0].bench.length, sides[1].bench.length) }, (_, i) => (
                     <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2 border-t border-line/60 px-3 py-1.5 sm:px-4 sm:py-2">
-                      <PlayerCell line={sides[0].bench[i] ?? null} players={players} sleeper={sleeperOf} opponent={opponent} onOpen={seasonOver ? undefined : setCard} empty="" />
+                      <PlayerCell line={sides[0].bench[i] ?? null} players={players} sleeper={sleeperOf} opponent={opponent} weather={weather} onOpen={seasonOver ? undefined : setCard} empty="" />
                       <span className="flex self-center"><SlotBadge slot="BN" /></span>
-                      <PlayerCell line={sides[1].bench[i] ?? null} players={players} sleeper={sleeperOf} opponent={opponent} onOpen={seasonOver ? undefined : setCard} right empty="" />
+                      <PlayerCell line={sides[1].bench[i] ?? null} players={players} sleeper={sleeperOf} opponent={opponent} weather={weather} onOpen={seasonOver ? undefined : setCard} right empty="" />
                     </div>
                   ))}
               </section>
@@ -516,7 +519,7 @@ function SubRow({ starter, sub, players, right, onPick }: { starter: string; sub
 }
 
 function PlayerCell({
-  line, players, sleeper, opponent, onOpen, right, empty = 'Empty slot',
+  line, players, sleeper, opponent, weather, onOpen, right, empty = 'Empty slot',
 }: {
   line: LiveLine | null
   players: Map<string, Player>
@@ -526,6 +529,7 @@ function PlayerCell({
   sleeper: (id: string) => number | undefined
   /** Who his team plays, e.g. "@ ARI". */
   opponent: (id: string) => string
+  weather: (id: string) => GameWeather | undefined
   right?: boolean
   empty?: string
 }) {
@@ -544,7 +548,7 @@ function PlayerCell({
       <PosText pos={pos} /> {onOpen && p?.team}
     </span>
   )
-  const vs = onOpen && !line.bye && opponent(line.id) ? <span>{solid(opponent(line.id))}</span> : null
+  const vs = onOpen && !line.bye && opponent(line.id) ? <span>{solid(opponent(line.id))}{(!g || g.state === 'pre') && <WeatherMark weather={weather(line.id)} pos={pos} />}</span> : null
   const when = onOpen && status ? <span className={statusTone}>{status}</span> : null
   const practice = onOpen && !line.bye && (!g || g.state === 'pre') && (p?.week?.carried || p?.week?.status === 'Questionable') ? <PracticeNote player={p} plays={line.plays} /> : null
   return (

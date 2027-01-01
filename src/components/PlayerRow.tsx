@@ -8,6 +8,7 @@ import { tagOf, type Flag } from '../lib/flags'
 import { VsSleeper } from './Compare'
 import { GameOdds, hasStats, StatLines } from './Lines'
 import { PlayerSheet } from './PlayerSheet'
+import { WeatherMark } from './Weather'
 import { PhoneAction, RowActionsInline, type RowAction } from './RowActions'
 import { Dots, fmt, InjuryTag, PlayerAvatar, PosText, PracticeNote, signed, SlotBadge, solid, tierColor, TIER_HINT } from './ui'
 
@@ -242,7 +243,7 @@ export function PlayerRow({
           <span>
             <PosText pos={pos} /> {player?.team ?? 'FA'}
           </span>
-          {opponent !== '—' && <span className={bye ? 'font-semibold text-warn' : ''}>{solid(opponent)}</span>}
+          {opponent !== '—' && <span className={bye ? 'font-semibold text-warn' : ''}>{solid(opponent)}{!playing && !bye && <WeatherMark weather={(blend ?? card)?.market?.weather} pos={pos} />}</span>}
           {live && gameLabel(live.game) && (
             <span className={live.state === 'live' ? 'font-semibold text-up' : 'text-faint'}>{gameLabel(live.game)}</span>
           )}

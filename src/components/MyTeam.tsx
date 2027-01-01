@@ -23,7 +23,8 @@ import { useLeagueBoard } from '../lib/useProjections'
 import type { SharedPickups } from '../lib/trade'
 import { BEST_BALL_LOW, Card, Empty, LostForGood, WeekNav, Who } from './bits'
 import { NumberKeyButton } from './NumberKey'
-import { BoardSheet, opponentOf } from './BoardSheet'
+import { BoardSheet, opponentOf, weatherOf } from './BoardSheet'
+import { WeatherMark } from './Weather'
 import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
 import { shortName } from './PlayerRow'
@@ -328,7 +329,12 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
               <PosText pos={pos} />
               {r && <span className="tabular md:hidden">{r.posRank}</span>} {p?.team ?? 'FA'}
             </span>
-            {opp && <span className="text-faint">{opp === 'BYE' ? 'bye' : opp}</span>}
+            {opp && (
+              <span className="text-faint">
+                {opp === 'BYE' ? 'bye' : opp}
+                {opp !== 'BYE' && (!lv || lv.state === 'pre') && <WeatherMark weather={weatherOf(board, p, w)} pos={pos} />}
+              </span>
+            )}
             {when && <span className={lv?.state === 'live' ? 'font-semibold text-up' : 'text-faint'}>{when}</span>}
             {odds !== null && <span className="font-semibold text-warn">{pctOf(odds)} to play</span>}
             {w === currentWeek && actual === undefined && (!lv || lv.state === 'pre') && <PracticeNote player={p} plays={lv?.plays} />}

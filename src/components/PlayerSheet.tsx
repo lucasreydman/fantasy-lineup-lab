@@ -3,6 +3,7 @@ import { LongTermLine } from './LongTerm'
 import { useEffect, useState, type ReactNode } from 'react'
 import { GameOdds, hasLines, hasStats, StatLines } from './Lines'
 import { Overlay } from './Overlay'
+import { WeatherReport } from './Weather'
 import { blendLabel, type BlendPart, type BlendResult } from '../lib/blend'
 import { newsVsTag, type Flag, type FlagLevel } from '../lib/flags'
 import { opening } from '../lib/labWords'
@@ -212,6 +213,12 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
           {shown?.market?.game && (
             <Block title="Game odds">
               <GameOdds market={shown.market} />
+            </Block>
+          )}
+
+          {shown?.market?.weather && live?.state !== 'final' && (
+            <Block title="Weather">
+              <WeatherReport weather={shown.market.weather} pos={pos} />
             </Block>
           )}
 

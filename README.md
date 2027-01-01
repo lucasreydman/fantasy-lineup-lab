@@ -204,6 +204,17 @@ The reading and the odds are in `shared/whoPlays.ts`, one pure file that Playcal
 
 **How accurate it is.** Replayed on 2024–25 (8,703 player-weeks, half PPR), these projections miss by 4.856 points a player on average, Sleeper's by 4.889: better by 0.032 (95% interval 0.009 to 0.054). 2026 Weeks 1–15 agree: better by 0.036 (0.004 to 0.072). Where the two disagreed on which of two players at a position to start, this one was right 53.2% of the time in 2024–25 and 51.2% in 2026. So the edge is real but small, and nearly all of it comes from the sportsbooks: without props the two are level. The matchup tilt added nothing in any season, so it's off. Going to 100% on the books for a player whose main stats are all priced was replayed too: level in 2024–25 on each book's latest line, worse in 2026 (squared error 0.28 higher, 0.13 to 0.43), and worse in both on opening lines, so they stay at 70–85%. Injury odds couldn't be replayed, and past props were one book's opening lines.
 
+**Weather** is shown, not added in. Each player's opponent has a roof or sky picture beside it for the week being priced, and his card has the forecast for the four hours from kickoff and what weather like it has done to his position (`shared/weather.ts` rates it, `src/lib/weather.ts` has the words). Measured on 1,025 outdoor games, 2021 to 2026 Week 16, with recorded weather from Open-Meteo, as actual points over Sleeper's projection (PPR, players projected for 7+, kickers 4+):
+
+| | Games | QB | RB | WR | TE | K | Total points vs the over/under |
+|---|---|---|---|---|---|---|---|
+| Indoors | 504 | 0.89 | 1.01 | 1.00 | 0.95 | 1.03 | +1.4 |
+| Good | 615 | 0.89 | 0.99 | 0.97 | 1.00 | 1.00 | +1.1 |
+| Some: wind 10+ mph, 1+ mm of rain, or under 32°F | 250 | 0.85 | 1.00 | 0.94 | 0.89 | 0.97 | −0.6 |
+| Bad: wind 15+ or gusts 30+ mph, 4+ mm of rain, or under 20°F | 160 | 0.74 | 0.98 | 0.84 | 0.89 | 0.91 | −3.7 |
+
+Bad weather cost the same in 2021–23 and 2024–26. Heavy rain is the only kind that hurt running backs (0.85, 44 games). Snow didn't (10 games). These compare against Sleeper's number alone: whether anything is left to take off once the sportsbooks' prices are in hasn't been tested, so the projections leave weather alone. They also use the weather that happened, and a forecast days out will be wrong more often.
+
 Books only price the current week, so later weeks are Sleeper's projection. Tap a player's points for the breakdown.
 
 Books pull a game's lines and props at kickoff. The last prices seen before each kickoff are kept on the device for the week, so a player's pre-game number (and what he's expected to add in the time left) doesn't shift mid-game; opened for the first time after a kickoff, that game's players use the Sleeper + ESPN consensus.
@@ -212,6 +223,7 @@ These come from this app's own functions, no keys needed:
 
 - `GET /api/market`: game lines (Pinnacle, ESPN backup), consensus props, ESPN projections for the week being priced (1–10 min cache). A source that fails, hangs past 6 seconds, or comes back empty within two days of a game still to come is named in `sources`; its last good copy stands in for up to 30 minutes (3 hours for ESPN's projections). With no copy left of Underdog's prices, or of either book's, a line beside the Projections toggle says so.
 - `GET /api/injuries`: this week's practice reports and game statuses for offensive players, from ESPN's injury feed and NFL.com's official report, merged (3 min cache). Either one failing leaves the other.
+- `GET /api/weather`: the roof, or the forecast from kickoff, for each game of the week being priced: stadiums from ESPN's scoreboard, forecasts from Open-Meteo (30 min cache; a copy up to 6 hours old stands in). A new stadium needs its location added in `api/_lib/weather.ts`. The app waits 2.5 seconds for it at most.
 - `GET /api/dvp`: stat totals allowed per defense × position, this season and last (hourly).
 - `GET /api/live?season=&week=`: every game of the week as it stands (not started, quarter and clock, or final) from ESPN's scoreboard (10 second cache). If it can't be reached for two minutes the app falls back to Sleeper's schedule, which knows started and finished but not the clock.
 - `GET /api/players`: Sleeper's player DB with only the fields the app reads, about 0.2 MB to download instead of 2.5 (hourly; a copy up to 12 hours old stands in). The app gives it 10 seconds, then asks Sleeper itself.
