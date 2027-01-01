@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mergeFeeds } from '../../api/_lib/injuries'
-import { gameStatus, mergeReports, parseEspnInjuries, parseNflReport, outIsOld, playChance, isLastPractice, readNote, readRuling, sleeperPractice, type InjuryReport } from '../../shared/whoPlays'
+import { gameStatus, mergeReports, parseEspnInjuries, parseNflReport, outIsOld, parseTeamReport, playChance, isLastPractice, readNote, readRuling, sleeperPractice, withNotes, withPractice, type InjuryReport } from '../../shared/whoPlays'
 import type { MarketSnapshot } from '../../shared/market'
 import { playerFlags } from './flags'
 import { withReports } from './reports'
@@ -38,7 +38,7 @@ describe('readNote', () => {
     expect(practice('Samuel (shoulder) remained sidelined at practice Thursday.')).toBe('none')
   })
   it('takes the coach\'s word that he plays', () => {
-    expect(readNote('Gibbs (ankle) is practicing Friday, and Lions coach Dan Campbell said the running back is "good to go" for Sunday\'s game against the Bears.')).toEqual({ practice: 'full', status: null, official: false })
+    expect(readNote('Gibbs (ankle) is practicing Friday, and Lions coach Dan Campbell said the running back is "good to go" for Sunday\'s game against the Bears.')).toEqual({ practice: 'full', status: null, official: false, plays: true, mark: 'P', day: 'Fri' })
     expect(readNote('Smith (ankle) isn\'t good to go for Sunday.').practice).toBeNull()
   })
   it('takes the latest practice when a note mentions two', () => {
@@ -122,23 +122,52 @@ describe('merging', () => {
   })
 })
 
+describe('the teams\' own reports', () => {
+  const table = (team: string, rows: string[][]) =>
+    `<span class="nfl-o-injury-report__club-name">${team}</span><table><thead><tr>${['Player', 'Position', 'Injury', 'Wed', 'Thu', 'Fri', 'Game Status'].map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map((c) => `<tr>${c.map((x) => `<td> ${x} </td>`).join('')}</tr>`).join('')}</tbody></table>`
+  const lions = parseTeamReport(table('Detroit Lions', [['Jahmyr Gibbs', 'RB', 'Ankle', '(-)', 'DNP', '', 'UNSPECIFIED'], ['Vet Man', 'WR', 'NIR - rest', 'DNP', 'FP', '', 'UNSPECIFIED']]) + table('Chicago Bears', [['A B', 'WR', 'Hamstring', 'LP', 'LP', 'LP', 'QUESTIONABLE'], ['C D', 'TE', 'Knee', 'FP', 'FP', 'FP', '(-)']]))
+  const gibbs = report({ name: 'Jahmyr Gibbs', team: 'DET', pos: 'RB', status: 'Questionable' })
+  const note = (text: string, hours: number) => ({ text, at: NOW - hours * HOUR })
+  it('reads each day, leaving off the ones not reported yet', () => {
+    expect(lions).toMatchObject([
+      { team: 'DET', days: '-N', status: null, cleared: false, rest: false }, { days: 'NF', rest: true },
+      { team: 'CHI', days: 'LLL', status: 'Questionable', kind: 'hamstring' }, { days: 'FFF', status: null, cleared: true },
+    ])
+  })
+  it('fills in today from the notes, and remembers what an older one said', () => {
+    const notes = [note('Gibbs said Friday that his absence from Thursday\'s practice was purely precautionary.', 1), note('Gibbs (ankle) is practicing Friday, and Campbell said the running back is "good to go" for Sunday.', 2), note('Gibbs (ankle) didn\'t practice Thursday.', 23)]
+    expect(withPractice(withNotes(gibbs, notes, NOW), lions[0])).toMatchObject({ days: '-NP', practice: 'limited', says: { at: NOW - 2 * HOUR } })
+  })
+  it('drops a "he\'ll play" once he misses practice after it', () => {
+    expect(withNotes(gibbs, [note('Gibbs is good to go for Sunday.', 30), note('Gibbs didn\'t practice Friday.', 2)], NOW).says).toBeUndefined()
+  })
+  it('leaves a rest day out', () => {
+    expect(withPractice(report({ practice: 'none' }), lions[1])).toMatchObject({ practice: null })
+  })
+})
+
 describe('the odds', () => {
   const q = (practice: InjuryReport['practice'], extra: Partial<InjuryReport> = {}, pos = 'WR', left = 24 * HOUR) =>
     playChance('Questionable', pos, report({ practice, ...extra }), left)
-  it('matches the measured rates by the last practice', () => {
-    expect([q('full'), q('limited'), q('none')]).toEqual([0.98, 0.8, 0.11])
-    expect([q('full', {}, 'QB'), q('limited', {}, 'QB'), q('none', {}, 'QB')]).toEqual([0.95, 0.5, 0.07])
-    expect(['full', 'limited', 'none'].map((x) => q(x as 'full', { concussion: true }))).toEqual([0.93, 0.35, 0.02])
-    expect(['full', 'limited', 'none'].map((x) => q(x as 'full', { official: true }))).toEqual([0.89, 0.75, 0.5])
+  const week = (days: string, extra: Partial<InjuryReport> = {}, pos = 'WR') => playChance('Questionable', pos, report({ days, on: ['Wed', 'Thu', 'Fri'], ...extra }), 49 * HOUR)
+  it('goes by the pattern of the week, not only the last practice', () => {
+    expect([week('N'), week('NN'), week('NNN')]).toEqual([0.46, 0.2, 0.04])
+    expect([week('-N'), week('LN'), week('NL'), week('NF')]).toEqual([0.8, 0.6, 0.92, 0.97])
+    expect([week('NN', { missed: true }), week('LL', { missed: true }), week('LL', { missed: true }, 'QB')]).toEqual([0.03, 0.74, 0.4])
+    expect([week('NN', { kind: 'illness' }), week('NN', { concussion: true }), week('?N')]).toEqual([0.5, 0.06, 0.2])
+  })
+  it('takes a coach saying he plays over a missed practice', () => {
+    expect(week('-NP', { says: { text: '', at: 1 } })).toBe(0.95)
+  })
+  it('uses the measured rates once his team lists him', () => {
+    const off = (practice: InjuryReport['practice'], extra: Partial<InjuryReport> = {}, pos = 'WR') => q(practice, { official: true, ...extra }, pos)
+    expect([off('full'), off('limited'), off('none')]).toEqual([0.92, 0.81, 0.47])
+    expect([off('limited', { missed: true }), off('limited', { kind: 'hamstring' }), off('none', { kind: 'illness' }), off('limited', {}, 'QB')]).toEqual([0.66, 0.69, 0.76, 0.57])
     expect([playChance('Questionable', 'QB', null, null), playChance('Questionable', 'RB', null, null)]).toEqual([0.52, 0.73])
   })
-  it('reads less into a practice missed early in the week', () => {
-    expect(q('none', {}, 'WR', 90 * HOUR)).toBe(0.5)
-    expect(q('none', { concussion: true }, 'WR', 90 * HOUR)).toBe(0.25)
-  })
-  it('does not take Thursday\'s missed practice for the last one on Friday', () => {
+  it('without the day-by-day report, only takes a missed practice for the last one on the day it was', () => {
     const missed = (last: boolean, left: number) => playChance('Questionable', 'RB', { practice: 'none', concussion: false, official: false, cleared: false, last }, left * HOUR)
-    expect([missed(false, 49), missed(true, 49), missed(false, 40)]).toEqual([0.5, 0.11, 0.11])
+    expect([missed(false, 49), missed(true, 49), missed(false, 40)]).toEqual([0.46, 0.15, 0.15])
     expect([isLastPractice({ practiceAt: NOW - 70 * HOUR }, NOW), isLastPractice({ practiceAt: NOW - 50 * HOUR }, NOW), isLastPractice({}, NOW)]).toEqual([false, true, false])
   })
   it('settles the rest by status', () => {
@@ -146,7 +175,7 @@ describe('the odds', () => {
   })
   it('clears a player left without a designation, unless he did not practice', () => {
     expect([q('full', { cleared: true }), q('limited', { cleared: true }), q(null, { cleared: true })]).toEqual([0.98, 0.98, 0.98])
-    expect([q('none', { cleared: true }), q('none', { cleared: true, concussion: true }, 'QB')]).toEqual([0.43, 0.43])
+    expect([q('none', { cleared: true }), q('none', { cleared: true, concussion: true }, 'QB')]).toEqual([0.45, 0.29])
   })
   it('counts a worse status from elsewhere unless a book is pricing him', () => {
     expect(gameStatus('Questionable', 'Out', null, false)).toEqual({ status: 'Out', fromReport: true })
@@ -209,7 +238,7 @@ describe('withReports', () => {
     const out = withReports(players, rows, market, NOW)
     const dated = [{ ...rows[0], practiceAt: NOW }, ...rows.slice(1)]
     expect(withReports(players, dated, market, NOW).get('1')!.week).toMatchObject({ practice: 'none', plays: 0.02 })
-    expect(out.get('1')!.week).toMatchObject({ status: 'Questionable', practice: 'none', plays: 0.25 })
+    expect(out.get('1')!.week).toMatchObject({ status: 'Questionable', practice: 'none', plays: 0.26 })
     expect(withReports(out, rows, market, NOW)).toBe(out)
     // Off the report and untagged: nothing left to say.
     expect(withReports(new Map([['1', { ...out.get('1')!, injury: null }]]), [], market, NOW).get('1')!.week).toBeUndefined()
@@ -217,7 +246,7 @@ describe('withReports', () => {
   it("leaves out last week's practice and clearance until this week's are due", () => {
     const at = (hours: number) => withReports(new Map([['1', { ...p, practice: 'Limited' }]]), [{ ...rows[0], practice: 'full', cleared: true }], { ...market, games: [{ ...market.games[0], kickoff: NOW + hours * HOUR }] }, NOW).get('1')!.week
     expect(at(120)).toMatchObject({ practice: null, cleared: false, plays: 0.73 })
-    expect(at(90)).toMatchObject({ practice: 'full', cleared: false, plays: 0.93 })
+    expect(at(90)).toMatchObject({ practice: 'full', cleared: false, plays: 0.95 })
     expect(at(40)).toMatchObject({ practice: 'full', cleared: true, plays: 0.98 })
   })
   it('marks an Out tag from his last game, and shows it as one', () => {

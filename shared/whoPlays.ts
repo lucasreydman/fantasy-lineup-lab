@@ -31,6 +31,18 @@ export interface InjuryReport {
   at: number
   /** when `practice` was reported; missing if undated (NFL.com's page) */
   practiceAt?: number
+  /** the week so far, a letter a practice day: N missed, L limited, F full, P practiced (a note that doesn't say how much), - not on his team's report, ? no word */
+  days?: string
+  /** his team's practice days this week: ["Wed", "Thu", "Fri"] */
+  on?: string[]
+  /** what the notes say about each day, as `days`: { Fri: 'P' } */
+  marks?: Record<string, string>
+  /** a coach or reporter says he'll play, and nothing since says otherwise */
+  says?: { text: string; at: number }
+  /** he didn't play in his team's last game */
+  missed?: boolean
+  /** the injuries whose odds differ */
+  kind?: 'hamstring' | 'illness'
   /** the note itself says he won't play: the next `game`, or for `weeks` (see `outIsOld`) */
   ruled?: 'game' | 'weeks'
 }
@@ -42,6 +54,11 @@ export interface PracticeInfo {
   cleared: boolean
   /** the practice is known to be the week's last (see `isLastPractice`) */
   last?: boolean
+  days?: string
+  on?: string[]
+  says?: InjuryReport['says']
+  missed?: boolean
+  kind?: 'hamstring' | 'illness'
 }
 
 // ── teams ───────────────────────────────────────────────────────────────────
@@ -125,8 +142,10 @@ export function readRuling(text: string): 'game' | 'weeks' | undefined {
   return says(MISSES_WEEKS) ? 'weeks' : says(WONT_PLAY) || says(NO_PRACTICE_WEEK) ? 'game' : undefined
 }
 
+const LETTER: Record<Practice, string> = { none: 'N', limited: 'L', full: 'F' }
+
 /** what one ESPN note says about practice and Sunday */
-export function readNote(text: string): { practice: Practice | null; status: string | null; official: boolean } {
+export function readNote(text: string): { practice: Practice | null; status: string | null; official: boolean; plays?: true; day?: string; mark?: string } {
   const t = text
     .replace(/&#0?39;|&#x27;|&rsquo;/g, '’')
     // "With Mason Rudolph expected to miss the rest of the season, Allar ...": about someone else.
@@ -140,8 +159,11 @@ export function readNote(text: string): { practice: Practice | null; status: str
   const practice: Practice | null =
     DNP.test(t) ? 'none' : FULL.test(t) ? 'full' : LIMITED.test(t) || (says(ATTENDED) && !ON_THE_SIDE.test(t)) ? 'limited' : null
   if (says(WONT_PLAY)) return { practice, status: 'Doubtful', official }
-  if (says(WILL_PLAY)) return { practice: 'full', status: null, official: false }
-  return { practice, status: null, official }
+  // "is practicing Friday": the first day named, once any older practice has been taken out.
+  const day = practice ? /\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*day\b/.exec(t)?.[1] : undefined
+  const seen = practice && { mark: practice === 'limited' && !LIMITED.test(t) ? 'P' : LETTER[practice], ...(day && { day }) }
+  if (says(WILL_PLAY)) return { practice: 'full', status: null, official: false, plays: true, ...seen }
+  return { practice, status: null, official, ...seen }
 }
 
 const ESPN_FEED_STATUS: Record<string, string> = {
@@ -164,6 +186,9 @@ export interface EspnInjuries {
   }[]
 }
 
+const dayIn = (at: number) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short' }).format(at)
+const kindOf = (injury: string): Pick<InjuryReport, 'kind'> => (/hamstring/i.test(injury) ? { kind: 'hamstring' } : /illness/i.test(injury) ? { kind: 'illness' } : {})
+
 /** ESPN's injury feed, one report per player listed */
 export function parseEspnInjuries(data: EspnInjuries, now: number): InjuryReport[] {
   const out: InjuryReport[] = []
@@ -172,7 +197,7 @@ export function parseEspnInjuries(data: EspnInjuries, now: number): InjuryReport
     const pos = i.athlete.position?.abbreviation ?? null
     const at = Date.parse(i.date) || 0
     const text = i.shortComment ?? ''
-    const note = now - at <= NOTE_FRESH_MS ? readNote(text) : { practice: null, status: null, official: false }
+    const note: ReturnType<typeof readNote> = now - at <= NOTE_FRESH_MS ? readNote(text) : { practice: null, status: null, official: false }
     const listed = ESPN_FEED_STATUS[i.status] ?? null
     const ruled = readRuling(text)
     out.push({
@@ -181,7 +206,7 @@ export function parseEspnInjuries(data: EspnInjuries, now: number): InjuryReport
       // A player ESPN has down as active isn't the one a "won't play" in his note is about.
       status: listed ? worse(listed, note.status) : null,
       practice: note.practice, official: note.official, cleared: false,
-      concussion: /concussion/i.test(text), at, ...(note.practice && { practiceAt: at }), ...(ruled && { ruled }),
+      concussion: /concussion/i.test(text), at, ...(note.practice && { practiceAt: at }), ...(note.mark && { marks: { [note.day ?? dayIn(at)]: note.mark } }), ...(note.plays && { says: { text, at } }), ...kindOf(text), ...(ruled && { ruled }),
     })
   }
   return out
@@ -212,6 +237,86 @@ export function parseNflReport(html: string): InjuryReport[] {
     }
   }
   return out
+}
+
+// ── the teams' own reports ──────────────────────────────────────────────────
+
+/** One player's line on his team's report. */
+export interface PracticeRow {
+  name: string
+  team: string
+  pos: string
+  /** a letter a day so far, as `InjuryReport.days` */
+  days: string
+  /** the days practiced this week: ["Wed", "Thu", "Fri"] */
+  on: string[]
+  status: string | null
+  cleared: boolean
+  concussion: boolean
+  /** listed only to say he was given the day off */
+  rest: boolean
+  kind?: 'hamstring' | 'illness'
+}
+
+const DAY_MARK: Record<string, string> = { DNP: 'N', LP: 'L', FP: 'F' }
+
+/** A team site's injury report: a table for each side of the game, with a column for each practice day */
+export function parseTeamReport(html: string): PracticeRow[] {
+  const out: PracticeRow[] = []
+  for (const part of html.split(/injury-report__club-name"[^>]*>/).slice(1)) {
+    const team = teamAbbr(cell(part.slice(0, part.indexOf('<'))))
+    const table = /<table[\s\S]*?<\/table>/.exec(part)?.[0]
+    if (!team || !table) continue
+    const on = [...table.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map((h) => cell(h[1])).slice(3, -1)
+    const rows = [...table.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((r) => [...r[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((c) => cell(c[1]))).filter((c) => c.length === on.length + 4)
+    // A day nobody has an entry for hasn't been reported yet.
+    const done = on.filter((_, i) => rows.some((c) => DAY_MARK[c[3 + i]])).length
+    const posted = rows.some((c) => /^(out|doubtful|questionable)$/i.test(c.at(-1)!))
+    for (const c of rows) {
+      const [name, pos, injury] = c
+      const game = c.at(-1)!
+      const rest = /\brest|personal|coach|not injury/i.test(injury) && !/knee|ankle|ham|calf|shoulder|groin|hip|foot|toe|back|quad|rib|chest|wrist|hand|elbow|concus|illness|achilles/i.test(injury)
+      out.push({
+        name, team, pos, on, rest, days: c.slice(3, 3 + done).map((d) => DAY_MARK[d] ?? '-').join(''),
+        status: /^(out|doubtful|questionable)$/i.test(game) ? game[0].toUpperCase() + game.slice(1).toLowerCase() : null,
+        cleared: posted && !/^(out|doubtful|questionable)$/i.test(game), concussion: /concussion/i.test(injury), ...kindOf(injury),
+      })
+    }
+  }
+  return out
+}
+
+const PRACTICED: Record<string, Practice> = { N: 'none', L: 'limited', P: 'limited', F: 'full' }
+
+/** His week of practice laid over what ESPN and NFL.com say. The notes fill in days the team hasn't reported yet. */
+export function withPractice(r: InjuryReport, p: PracticeRow | undefined): InjuryReport {
+  if (!p) return r
+  let days = p.days
+  p.on.forEach((d, i) => {
+    if (i >= days.length && r.marks?.[d]) days = days.padEnd(i, p.name === '*' ? '?' : '-') + r.marks[d]
+  })
+  const base = { ...r, status: worse(r.status, p.status), official: r.official || p.status === 'Questionable', cleared: r.cleared || p.cleared, concussion: r.concussion || p.concussion, ...(p.kind && { kind: p.kind }) }
+  if (!days || p.rest) return p.rest ? { ...base, practice: null } : base
+  return { ...base, days, on: p.on, practice: PRACTICED[days.at(-1)!] ?? r.practice }
+}
+
+/** a note older than this is about the last game */
+const NOTES_MS = 5.5 * 24 * 3_600_000
+
+/**
+ * The week's notes on one player, which ESPN's feed keeps only the newest of: what each says about a day's practice, and
+ * whether anyone has said he'll play. A missed practice or a "won't play" since takes that back.
+ */
+export function withNotes(r: InjuryReport, notes: { text: string; at: number }[], now = Date.now()): InjuryReport {
+  const marks: Record<string, string> = {}
+  let says: InjuryReport['says']
+  for (const n of notes.filter((x) => now - x.at < NOTES_MS).sort((a, b) => a.at - b.at)) {
+    const said = readNote(n.text)
+    if (said.mark) marks[said.day ?? dayIn(n.at)] = said.mark
+    if (said.plays) says = n
+    else if (said.status || said.mark === 'N') says = undefined
+  }
+  return { ...r, marks: { ...marks, ...r.marks }, says: says ?? (notes.length ? undefined : r.says) }
 }
 
 /** one report per player: the newer practice status, the worse game status */
@@ -252,36 +357,86 @@ const LAST_REPORT_MS = 44 * 3_600_000
 export const isLastPractice = (r: Pick<InjuryReport, 'practiceAt'> | undefined, kickoff: number | null | undefined) =>
   !!r?.practiceAt && !!kickoff && kickoff - r.practiceAt <= EARLY_MS
 
+/** Odds by the latest practice: full, limited, missed. */
+type Row = Record<Practice, number>
+const row = (full: number, limited: number, none: number): Row => ({ full, limited, none })
+
 /**
- * Chance he plays this week's game. Doubtful: 0.02 (n=161).
- * Listed Questionable by his team: 0.73 (QB 0.52); by the week's last practice, none 0.50,
- * limited 0.75, full 0.89.
- * Only tagged by the apps, before the team gives a game status, the practice report is the
- * tell. Measured on nflverse injury reports and snap counts, 2019-2026, regulars only, whatever
- * the status turned out to be: full 0.98 (n=2446; QB 0.95), limited 0.80 (n=1572; QB 0.50), none
- * 0.11 (n=1446; QB 0.07); with a concussion full 0.93 (n=141), limited 0.35 (n=66), none 0.02
- * (n=148). Those are the week's last practice. The archive doesn't keep the earlier ones, so a
- * practice missed earlier in the week is a judgement call, not a measurement: 0.5, or 0.25 with a
- * concussion.
- * His team's report is out and gives him no designation (`cleared`), same data: 0.983 after a full
- * practice, 0.977 after a limited one, 0.426 (n=94) if he didn't practice.
+ * Before his team gives a game status: by how many practice days are left, whether he played his team's last game, and
+ * whether he's a quarterback. Measured on regulars, whatever the status turned out to be. Day by day: the teams' own
+ * 2026 reports, Weeks 1-16, all positions (skill players and the rest came out alike). After the last practice:
+ * nflverse reports and snaps, 2019-2026.
  */
+const WEEK_ODDS: Record<'early' | 'oneLeft' | 'done', { played: Row; missed: Row; qb: Row; qbMissed: Row; concussion: Row }> = {
+  early: { played: row(0.97, 0.91, 0.46), missed: row(0.85, 0.73, 0.11), qb: row(0.97, 0.8, 0.07), qbMissed: row(0.67, 0.36, 0.02), concussion: row(0.95, 0.7, 0.26) },
+  oneLeft: { played: row(0.97, 0.92, 0.2), missed: row(0.88, 0.74, 0.03), qb: row(0.98, 0.75, 0.02), qbMissed: row(0.67, 0.4, 0.01), concussion: row(0.9, 0.8, 0.06) },
+  done: { played: row(0.98, 0.86, 0.15), missed: row(0.91, 0.59, 0.03), qb: row(0.96, 0.64, 0.07), qbMissed: row(0.66, 0.24, 0.01), concussion: row(0.93, 0.35, 0.02) },
+}
+
+/** `days`: a letter a practice day so far, N missed, L limited, F full, - not on the report. */
+function weekOdds(days: string, of: number, pos: string | null, r: PracticeInfo): number {
+  const at = days.at(-1)
+  const before = days.at(-2)
+  const qb = pos === 'QB'
+  // Tagged, but not on his team's report: never listed, or dropped from it.
+  if (at === '-') return /[NLPF]/.test(days) ? 0.97 : 0.8
+  const practice: Practice = at === 'N' ? 'none' : at === 'L' || at === 'P' ? 'limited' : 'full'
+  const left = of - days.length
+  const t = WEEK_ODDS[left <= 0 ? 'done' : left === 1 ? 'oneLeft' : 'early']
+  if (r.concussion) return t.concussion[practice]
+  if (practice === 'none') {
+    if (r.kind === 'illness' && !qb) return left <= 0 ? 0.5 : before === 'N' ? 0.5 : before ? 0.9 : 0.8
+    // The first one he has missed: often a day off, or a knock that morning.
+    if (before && before !== 'N' && before !== '?') return qb || r.missed ? 0.3 : left <= 0 ? 0.5 : before === '-' ? 0.8 : 0.6
+    if (left <= 0 && /^N{3,}$/.test(days)) return qb ? 0.02 : r.missed ? 0.02 : 0.04
+  }
+  return (qb ? (r.missed ? t.qbMissed : t.qb) : r.missed ? t.missed : t.played)[practice]
+}
+
+/** Listed Questionable by his team, by the week's last practice. Same archive. */
+const LISTED = { played: row(0.92, 0.81, 0.47), missed: row(0.84, 0.66, 0.33), qb: row(0.93, 0.57, 0.24), qbMissed: row(0.5, 0.33, 0.05) }
+
+/**
+ * Chance he plays this week's game. Doubtful: 0.02. Listed Questionable by his team: `LISTED`, with a hamstring lower
+ * (0.69 limited, 0.32 missed) and an illness higher (0.76 missed). Cleared (his team's report is out and gives him no
+ * status): 0.98, or 0.45 if he didn't practice (0.13 if he missed the last game too). Before that, `WEEK_ODDS`.
+ * With no day-by-day report it goes by the latest practice alone: a missed one counts as the last only if it was
+ * reported that day, or the last reports are due.
+ */
+/** A coach or reporter saying he'll play. Not measured: nobody keeps an archive of these. */
+const SAID_TO_PLAY = 0.95
+
 export function playChance(status: string | null, pos: string | null, r: PracticeInfo | null, untilKickoff: number | null): number {
+  const odds = fromReports(status, pos, r, untilKickoff)
+  return status === 'Questionable' && r?.says ? Math.max(odds, SAID_TO_PLAY) : odds
+}
+
+function fromReports(status: string | null, pos: string | null, r: PracticeInfo | null, untilKickoff: number | null): number {
   if (!status) return 1
   if (HARD_OUT.has(status)) return 0
   if (status === 'Doubtful') return 0.02
   if (status !== 'Questionable') return 1
   const qb = pos === 'QB'
-  if (r?.cleared) return r.practice === 'none' ? 0.43 : 0.98
-  if (!r?.practice) return qb ? 0.52 : 0.73
-  if (r.official) return r.practice === 'none' ? 0.5 : r.practice === 'limited' ? (qb ? 0.52 : 0.75) : 0.89
-  if (r.practice === 'none') {
-    if (untilKickoff == null || untilKickoff > (r.last ? EARLY_MS : LAST_REPORT_MS)) return r.concussion ? 0.25 : 0.5
-    return r.concussion ? 0.02 : qb ? 0.07 : 0.11
+  if (r?.cleared) return r.practice !== 'none' ? 0.98 : r.missed ? 0.13 : qb ? 0.29 : 0.45
+  if (r?.official) {
+    if (!r.practice) return qb ? 0.52 : 0.73
+    if (!qb && r.kind === 'illness' && r.practice === 'none') return 0.76
+    if (!qb && r.kind === 'hamstring') return row(0.75, r.missed ? 0.64 : 0.69, r.missed ? 0.25 : 0.32)[r.practice]
+    return (qb ? (r.missed ? LISTED.qbMissed : LISTED.qb) : r.missed ? LISTED.missed : LISTED.played)[r.practice]
   }
-  if (r.concussion) return r.practice === 'full' ? 0.93 : 0.35
-  return r.practice === 'full' ? (qb ? 0.95 : 0.98) : qb ? 0.5 : 0.8
+  if (r?.days) return weekOdds(r.days, r.on?.length ?? 3, pos, r)
+  if (!r?.practice) return qb ? 0.52 : 0.73
+  const last = untilKickoff != null && untilKickoff <= (r.last ? EARLY_MS : LAST_REPORT_MS)
+  return weekOdds(r.practice === 'none' ? 'N' : r.practice === 'limited' ? 'L' : 'F', last ? 1 : 3, pos, r)
 }
+
+/**
+ * What a player his team lists Questionable scores if he does play, against his projection with the betting lines in:
+ * 0.91 of it on 343 games in 2024-2026 (everyone not listed: 0.99), and 0.71 on the 36 who hadn't practiced. About half
+ * of that is taken off.
+ */
+export const playingHurt = (status: string | null, r: Pick<PracticeInfo, 'official' | 'cleared'> | null, practice: Practice | null) =>
+  status !== 'Questionable' || !r?.official || r.cleared ? 1 : practice === 'none' ? 0.85 : 0.95
 
 /** a note this close to kickoff was written after his team's last game */
 const SINCE_LAST_MS = 6.9 * 24 * 3_600_000
@@ -307,7 +462,7 @@ export function outIsOld(status: string | null, r: Pick<InjuryReport, 'ruled' | 
 export function thisWeeks(r: InjuryReport, kickoff: number | null | undefined, now: number): InjuryReport {
   const left = kickoff ? kickoff - now : 0
   if (left <= EARLY_MS) return r
-  return { ...r, cleared: false, official: false, practice: practiceDue(kickoff, now) ? r.practice : null }
+  return { ...r, cleared: false, official: false, practice: r.days || practiceDue(kickoff, now) ? r.practice : null }
 }
 
 /** Can a practice listed now be this week's? */

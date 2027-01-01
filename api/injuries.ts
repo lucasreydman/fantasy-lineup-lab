@@ -1,10 +1,12 @@
 // GET /api/injuries: this week's practice reports and game statuses, from ESPN's injury feed
-// and NFL.com's official report. Either one failing leaves the other standing.
+// NFL.com's official report and the teams' own day-by-day ones. Any of them failing leaves the rest standing.
 
 import type { InjurySnapshot, InjurySource } from '../shared/injuries.js'
 import type { InjuryReport } from '../shared/whoPlays.js'
+import { withNotes } from '../shared/whoPlays.js'
 import { cached, cachedCopy, reason, type Copy } from './_lib/cache.js'
-import { fetchEspnInjuries, fetchNflReport, mergeFeeds } from './_lib/injuries.js'
+import { fetchEspnInjuries, fetchNflReport, mergeFeeds, nameKey, OFFENSE } from './_lib/injuries.js'
+import { fetchLastPlayed, fetchNotes, fetchPractice } from './_lib/practice.js'
 import { currentWeek } from './_lib/sleeper.js'
 
 export const maxDuration = 60
@@ -14,25 +16,29 @@ const TTL = 3 * MIN
 /** A source that keeps failing is served from its last good copy for this long. */
 const STALE_OK = 6 * 60 * MIN
 
-type Read = Copy<InjuryReport[]>
-const read = (key: string, fn: () => Promise<InjuryReport[]>): Promise<Read> => cachedCopy(key, TTL, STALE_OK, fn)
+type Read<T = InjuryReport> = Copy<T[]>
+const read = <T = InjuryReport>(key: string, fn: () => Promise<T[]>): Promise<Read<T>> => cachedCopy(key, TTL, STALE_OK, fn)
 
 async function build(): Promise<InjurySnapshot> {
   const wk = await currentWeek()
-  const [espn, nfl] = await Promise.allSettled([
+  const [espn, nfl, teams, played] = await Promise.allSettled([
     read('inj-espn', fetchEspnInjuries),
     read(`inj-nfl-${wk.season}-${wk.week}`, () => fetchNflReport(wk.season, wk.week)),
+    read(`inj-teams-${wk.season}-${wk.week}`, () => fetchPractice(wk.pairs, wk.week)),
+    fetchLastPlayed(wk.season, wk.week, nameKey),
   ])
   const now = Date.now()
-  const rows = (r: PromiseSettledResult<Read>) => (r.status === 'fulfilled' ? r.value.value : [])
-  const state = (r: PromiseSettledResult<Read>): InjurySource =>
+  const rows = <T>(r: PromiseSettledResult<Read<T>>) => (r.status === 'fulfilled' ? r.value.value : [])
+  const state = (r: PromiseSettledResult<Read<unknown>>): InjurySource =>
     r.status === 'fulfilled'
       ? { ok: now - r.value.at < 3 * TTL, count: r.value.value.length, at: r.value.at, ...(r.value.error && { error: r.value.error }) }
       : { ok: false, count: 0, at: null, error: reason(r.reason) }
+  const listed = rows(espn)
+  const notes = await fetchNotes(listed.filter((r) => r.status === 'Questionable' && r.espnId && OFFENSE.has(r.pos ?? '')).map((r) => r.espnId))
   return {
     updatedAt: now, season: wk.season, week: wk.week,
-    reports: mergeFeeds(rows(espn), rows(nfl), now),
-    sources: { espn: state(espn), nfl: state(nfl) },
+    reports: mergeFeeds(listed.map((r) => (notes.has(r.espnId) ? withNotes(r, notes.get(r.espnId)!, now) : r)), rows(nfl), now, rows(teams), played.status === 'fulfilled' ? played.value : null),
+    sources: { espn: state(espn), nfl: state(nfl), teams: state(teams) },
   }
 }
 

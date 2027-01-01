@@ -40,6 +40,17 @@ export interface ThisWeek {
   cleared: boolean
   /** Chance he plays. */
   plays: number
+  /** What he scores if he plays listed Questionable, as a share of his projection. */
+  hurt?: number
+  /** His practices this week, a letter for each of `on` so far (`InjuryReport.days`). */
+  days?: string
+  on?: string[]
+  /** His team has listed him Questionable. */
+  official?: boolean
+  /** He didn't play in his team's last game. */
+  missed?: boolean
+  says?: { text: string; at: number }
+  kind?: 'hamstring' | 'illness'
   /** Out or Doubtful, but for his last game: nobody has said about this one, so his odds of a return decide (availability.ts). */
   carried?: boolean
 }
