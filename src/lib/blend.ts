@@ -581,9 +581,11 @@ export function blendPlayer(
     // The same goes for a tag left over from his last game once this week is the current one.
     if (player?.team && (player.week?.carried || (current < week && (SITTING.has(player.injury ?? '') || healthFactor(player) === 0)))) f = 1
     if (f === 0) ifPlays = 0
-    if (f < 1) {
-      contrib.health = r2(points * f - points)
-      points = r2(points * f)
+    const hurt = f > 0 && !player?.week?.carried ? (player?.week?.hurt ?? 1) : 1
+    if (hurt < 1) ifPlays = r2(points * hurt)
+    if (f * hurt < 1) {
+      contrib.health = r2(points * f * hurt - points)
+      points = r2(points * f * hurt)
     }
   }
   return { points, sleeper, ifPlays, healthy, contrib, stats, ...(priced && { market: playerMarket(ctx, id, team, pos) }) }

@@ -1,8 +1,8 @@
 // The week's injury reports: ESPN's feed and NFL.com's page, read apart and merged into one
 // small list. ESPN's feed is about 8.7 MB, so it's cut down here, never in the browser.
 
-import type { InjuryReport } from '../../shared/whoPlays.js'
-import { mergeReports, parseEspnInjuries, parseNflReport } from '../../shared/whoPlays.js'
+import type { InjuryReport, PracticeRow } from '../../shared/whoPlays.js'
+import { mergeReports, parseEspnInjuries, parseNflReport, withPractice } from '../../shared/whoPlays.js'
 import { getJson, UA } from './cache.js'
 
 export async function fetchEspnInjuries(): Promise<InjuryReport[]> {
@@ -27,17 +27,18 @@ export async function fetchNflReport(season: string, week: number): Promise<Inju
   return parseNflReport(html)
 }
 
-const OFFENSE = new Set(['QB', 'RB', 'FB', 'HB', 'WR', 'TE', 'K'])
-const keyOf = (r: InjuryReport) =>
-  `${r.name.toLowerCase().replace(/[.'’-]/g, '').replace(/\b(jr|sr|ii|iii|iv|v)\b/g, '').replace(/\s+/g, ' ').trim()}|${r.team}`
+export const OFFENSE = new Set(['QB', 'RB', 'FB', 'HB', 'WR', 'TE', 'K'])
+export const nameKey = (name: string) => name.toLowerCase().replace(/[.'’-]/g, '').replace(/\b(jr|sr|ii|iii|iv|v)\b/g, '').replace(/\s+/g, ' ').trim()
+const keyOf = (r: { name: string; team: string | null }) => `${nameKey(r.name)}|${r.team}`
 
 /**
  * One row a player, offense only, dropping anyone with nothing to report. A player the two
  * sites spell differently comes out as two rows; the client joins them on his Sleeper id.
  */
-export function mergeFeeds(espn: InjuryReport[], nfl: InjuryReport[], now: number): InjuryReport[] {
+export function mergeFeeds(espn: InjuryReport[], nfl: InjuryReport[], now: number, practice: PracticeRow[] = [], lastPlayed: Set<string> | null = null): InjuryReport[] {
   const skill = (rs: InjuryReport[]) => rs.filter((r) => r.pos && OFFENSE.has(r.pos))
   const byKey = new Map(skill(nfl).map((r) => [keyOf(r), r]))
+  const grid = new Map(practice.map((p) => [keyOf(p), p]))
   const out: InjuryReport[] = []
   for (const e of skill(espn)) {
     const k = keyOf(e)
@@ -45,5 +46,10 @@ export function mergeFeeds(espn: InjuryReport[], nfl: InjuryReport[], now: numbe
     byKey.delete(k)
   }
   out.push(...byKey.values())
-  return out.filter((r) => r.status || r.practice || r.cleared)
+  return out
+    .map((r) => {
+      const x = withPractice(r, grid.get(keyOf(r)) ?? grid.get(`*|${r.team}`))
+      return lastPlayed && r.pos !== 'K' && !lastPlayed.has(nameKey(r.name)) ? { ...x, missed: true } : x
+    })
+    .filter((r) => r.status || r.practice || r.cleared)
 }

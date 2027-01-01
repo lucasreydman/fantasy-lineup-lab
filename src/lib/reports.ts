@@ -1,6 +1,6 @@
 import type { InjurySnapshot } from '../../shared/injuries'
 import type { MarketSnapshot } from '../../shared/market'
-import { gameStatus, isLastPractice, mergeReports, outIsOld, playChance, practiceDue, sleeperPractice, thisWeeks, type InjuryReport } from '../../shared/whoPlays'
+import { gameStatus, isLastPractice, mergeReports, outIsOld, playChance, playingHurt, practiceDue, sleeperPractice, thisWeeks, type InjuryReport } from '../../shared/whoPlays'
 import { buildBlendCtx, matchRows } from './blend'
 import { getJson, loadMarket } from './market'
 import { withLiveInjuries } from './sleeper'
@@ -37,17 +37,20 @@ export function withReports(
       const onIr = p.status === 'Injured Reserve' || p.status === 'PUP' || p.injury === 'IR' || p.injury === 'PUP'
       const old = onIr || !['QB', 'RB', 'WR', 'TE'].includes(p.pos) ? null : outIsOld(said.status, r, kickoff, now)
       // Practicing this week with last week's tag still on: questionable is what he is.
-      const status = old === 'practiced' ? 'Questionable' : said.status
+      // Missing practice with no tag from anyone yet is as much of a doubt as with one.
+      const status = old === 'practiced' || (!said.status && !r?.cleared && r?.days?.endsWith('N')) ? 'Questionable' : said.status
       const fromReport = old ? false : said.fromReport
       const plays = playChance(
         status, p.pos,
         {
-          practice, official: !!r?.official, cleared: !!r?.cleared, last: isLastPractice(r, kickoff),
+          practice, official: !!r?.official, cleared: !!r?.cleared, last: isLastPractice(r, kickoff), days: r?.days, on: r?.on, says: r?.says, missed: r?.missed, kind: r?.kind,
           concussion: !!r?.concussion || /concussion/i.test(`${p.bodyPart} ${p.injuryNotes}`),
         },
         kickoff ? kickoff - now : null,
       )
-      if (status || practice || r?.cleared) week = { status, fromReport, practice, cleared: !!r?.cleared, plays, ...(old === 'waiting' && { carried: true }) }
+      const hurt = r && ['QB', 'RB', 'WR', 'TE'].includes(p.pos) ? playingHurt(status, r, practice) : 1
+      if (status || practice || r?.cleared) week = { status, fromReport, practice, cleared: !!r?.cleared, plays, ...(hurt < 1 && { hurt }),
+        ...(r?.days && { days: r.days, on: r.on }), ...(r?.official && { official: true }), ...(r?.missed && { missed: true }), ...(r?.says && { says: r.says }), ...(r?.kind && { kind: r.kind }), ...(old === 'waiting' && { carried: true }) }
     }
     if (JSON.stringify(week) === JSON.stringify(p.week)) continue
     out ??= new Map(players)
