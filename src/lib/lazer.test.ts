@@ -147,10 +147,13 @@ describe('who plays', () => {
     expect(show(out, { tag: { is: 'Out', at: 100 }, carried: true, status: 'Out', plays: 0.4 }).week).toMatchObject({ carried: true, plays: 0.4 })
     expect(show(out, { status: 'Out', plays: 0 }).week?.newer).toBeUndefined()
     expect(show({ injury: 'Questionable', injuryAt: 200 }, { status: 'Doubtful', plays: 0.02 }).week).toMatchObject({ status: 'Doubtful' })
-    // Earlier than 60 hours before kickoff no such tag counts, in Playcaller either.
+    // Earlier than 60 hours before kickoff an Out or Doubtful can be about the last game. A longer absence can't, unless LAZER saw it and gave him odds anyway.
     const early = Date.now() + 4 * 86_400_000
     expect(show(out, {}, early).week?.status ?? null).toBeNull()
-    expect(show({ injury: 'IR', injuryAt: 200 }, {}, early)).toMatchObject({ week: { status: null }, points: 14 })
+    expect(show({ injury: 'Doubtful', injuryAt: 200 }, {}, early)).toMatchObject({ week: { status: null }, points: 14 })
+    for (const injury of ['IR', 'PUP', 'Sus', 'NA', 'DNR', 'COV']) expect(show({ injury, injuryAt: 200 }, {}, early), injury).toMatchObject({ week: { status: injury, newer: true }, points: 0, healthy: 14 })
+    expect(show({ injury: 'IR', injuryAt: 200 }, { tag: { is: 'Out', at: 100 }, carried: true, status: 'Out', plays: 0.5 }, early)).toMatchObject({ week: { status: 'IR' }, points: 0 })
+    for (const is of ['IR', 'PUP']) expect(show({ injury: 'IR', injuryAt: 200 }, { tag: { is, at: 100 }, plays: 0.5 }, early), is).toMatchObject({ week: { plays: 0.5 }, points: 7 })
     expect(show({ injury: 'IR', injuryAt: 200 }, {})).toMatchObject({ week: { status: 'IR' }, points: 0 })
   })
   it('says why LAZER leaves someone out, and when ESPN projects nothing', () => {
