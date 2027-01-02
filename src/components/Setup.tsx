@@ -18,6 +18,7 @@ import type { ProjectionMode } from '../lib/scoring'
 import { seasonOver, weekFor } from '../lib/season'
 import { useFlip } from '../lib/useFlip'
 import type { League, LeagueUser, NflState, Player, Roster } from '../lib/types'
+import { ProjectionNote } from './ProjectionNote'
 import { Dots, fmt1, gainOf, glue, kickLabel, solid, TeamAvatar } from './ui'
 
 interface Props {
@@ -219,6 +220,11 @@ export function Setup({ state, account, leagues, arrangement, onArrange, standin
               page().scrollTo(0, 0)
             }}
           />
+        </div>
+      )}
+      {leagues && arrived && !arranging && due.length > 0 && (
+        <div className="mt-4">
+          <ProjectionNote mode={mode} onNew={() => setTurn((t) => t + 1)} />
         </div>
       )}
       {leagues && arrived && !arranging && (

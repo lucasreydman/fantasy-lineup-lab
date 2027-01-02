@@ -146,6 +146,8 @@ export default defineConfig({
                     if (!response.ok) throw new Error(String(response.status))
                     return response
                   },
+                  // An answer that may lack a week is shown, but never replaces the copy on the device.
+                  cacheWillUpdate: async ({ response }) => (response.ok && !/no-store/.test(response.headers.get('cache-control') ?? '') ? response : null),
                 },
               ],
             },

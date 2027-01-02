@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { choppedPlaces, myLeagueStatus, seasonResult } from './bracket'
 import { DEMO_ID } from './demo'
-import { beforeSeason, choppedWeek, feedReady, finalWeek, isChopped, seasonOver, undrafted, weekFor } from './season'
+import { beforeSeason, choppedWeek, feedReady, finalWeek, isChopped, seasonOver, undrafted, weekFor, weeksAhead } from './season'
 import type { BracketMatch, League, NflState, Roster, Team } from './types'
 import weeks2026 from './weeks.fixture.json'
 
@@ -146,5 +146,17 @@ describe('how a season ended', () => {
     const four = league({ settings: { playoff_week_start: 15, playoff_teams: 4 } })
     expect(await myLeagueStatus(four, 'u1', 1, true, api)).toMatchObject({ alive: false, text: { pill: 'Champion' } })
     expect((await myLeagueStatus(four, 'u5', 1, true, api))!.text.pill).toBe('Missed playoffs')
+  })
+})
+
+describe('the weeks Power rankings plays out', () => {
+  const settings = (last_scored_leg: number, playoff_week_start = 15) => ({ playoff_week_start, playoff_teams: 6, last_scored_leg })
+  it('start at the next one once this one is scored', () => {
+    expect(weeksAhead(settings(15), 16)).toEqual({ first: 16, last: 17, ask: [16, 17], played: false })
+    expect(weeksAhead(settings(16), 16)).toEqual({ first: 17, last: 17, ask: [16, 17], played: false })
+  })
+  it("never ask for a week after the NFL's last, in a league that ends in Week 18", () => {
+    expect(weeksAhead(settings(17, 16), 18)).toEqual({ first: 18, last: 18, ask: [18], played: false })
+    expect(weeksAhead(settings(18, 16), 18)).toEqual({ first: 19, last: 19, ask: [18], played: true })
   })
 })

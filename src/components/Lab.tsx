@@ -87,6 +87,8 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
     () => (lab && settled ? lazerGap(lazer, league.season, range(currentWeek, Math.max(currentWeek, playoffWeeks(league.settings).end))) : null),
     [lab, settled, lazer, league, currentWeek],
   )
+  /** The numbers picked are in. Until then nothing is counted or shown with Sleeper's in their place. */
+  const ready = !lab || (!!lazer && !gap)
   const [freeAgents, setFreeAgents] = useState<string[] | null>(null)
 
   const me = teams.find((t) => t.rosterId === meId) ?? teams[0]
@@ -190,7 +192,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
 
   // Scored again only when its inputs change; the live week is a thin layer on top.
   const base = useMemo(
-    // Until LAZER's numbers are in there's nothing on screen to count with these.
+    // Before LAZER's numbers are in, `ready` keeps these off the screen.
     () => makeScorer(projections, league.scoring_settings, { lazer, players, odds, lab: lab && !!lazer }),
     [projections, league.scoring_settings, lab, lazer, odds, players],
   )
@@ -287,8 +289,8 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
 
   const horizonPoints = (id: string) => view.weeks.reduce((s, w) => s + scorer.points(id, w), 0)
   const pickerPoints = useCallback(
-    (id: string) => (projections.has(id) ? view.weeks.reduce((s, w) => s + scorer.points(id, w), 0) : null),
-    [projections, view.weeks, scorer],
+    (id: string) => (ready && projections.has(id) ? view.weeks.reduce((s, w) => s + scorer.points(id, w), 0) : null),
+    [ready, projections, view.weeks, scorer],
   )
 
   // Injury / status / news flags, judged on the rest of the season like the roster moves.
@@ -371,7 +373,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
     else if (owns(partner, id)) setReceive((r) => toggle(r, id, !r.includes(id)))
   }
 
-  const arrived = useArrived(missing === 0)
+  const arrived = useArrived(ready && missing === 0)
   const closed = tradesClosed(league, currentWeek)
   const weekIdx = view.weeks.indexOf(viewWeek)
 
@@ -487,9 +489,9 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
       ) : !arrived ? (
         <Loader
           id="trade"
-          done={missing === 0}
+          done={ready && missing === 0}
           bones={5}
-          steps={[{ says: ['Reading both rosters…', "Projecting every player's week…", 'Setting both best lineups…'], done: 1 - missing / wanted.ids.length }]}
+          steps={[{ says: ['Reading both rosters…', "Projecting every player's week…", 'Setting both best lineups…'], done: 1 - missing / wanted.ids.length }, { says: ["Waiting for Lineup Lab's projections…"], done: ready }]}
         />
       ) : (
         <>
@@ -528,7 +530,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
       )}
 
       <DropDock me={me} partner={partner} />
-      {card && (
+      {card && ready && (
         <PlayerSheet
           id={card}
           player={players.get(card)}

@@ -10,7 +10,7 @@ import {
 } from '../lib/power'
 import type { PowerJob, PowerNews } from '../lib/power.worker'
 import { makeScorer, weekLock, withLive, type ProjectionMode } from '../lib/scoring'
-import { isChopped, playoffWeeks, roundRobin } from '../lib/season'
+import { isChopped, LAST_NFL_WEEK, playoffWeeks, roundRobin, weeksAhead } from '../lib/season'
 import { availabilityOn, getAbsences, missedOf } from '../lib/useProjections'
 import { loadBrackets } from '../lib/settle'
 import { getMatchupRows, getPairings, getWeekProjections, startsDefenders } from '../lib/sleeper'
@@ -138,17 +138,18 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
   const chopped = isChopped(league)
   // Sleeper posts a week's results (records, points for) a little before it moves on to the
   // next week. Once it has, the week is in the standings already and isn't played again here.
-  const scored = Number(league.settings.last_scored_leg) || 0
-  const firstWeek = scored >= currentWeek ? currentWeek + 1 : currentWeek
-  const weeks = useMemo(() => range(firstWeek, Math.max(firstWeek, playoffs.end)), [firstWeek, playoffs.end])
+  const ahead = useMemo(() => weeksAhead(league.settings, currentWeek), [league.settings, currentWeek])
+  const { first: firstWeek, ask, played } = ahead
+  const weeks = useMemo(() => range(ahead.first, ahead.last), [ahead])
 
   // Always Lineup Lab's numbers, which know who'll be back when. Only the demo's replay has none.
   const lab = !league.replay
   const { lazer, settled, retry } = useLazer(refresh)
-  const gap = lab && settled ? lazerGap(lazer, league.season, range(currentWeek, weeks[weeks.length - 1])) : null
+  const gap = lab && settled ? lazerGap(lazer, league.season, ask) : null
 
   useEffect(() => {
-    if (!active || gap || (lab && !settled)) return
+    // A league with every game played needs its bracket, not projections.
+    if (!active || (gap && !played) || (lab && !settled)) return
     let live = true
     let worker: Worker | null = null
     const regular = chopped ? [] : weeks.filter((w) => w < playoffs.start)
@@ -156,7 +157,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
     const load = (brackets: Brackets | null) =>
       Promise.all([
         // This week's too once it's scored: what a backup is projected without the starter is read from it.
-        getWeekProjections(league.season, range(currentWeek, weeks[weeks.length - 1]), startsDefenders(league), true),
+        getWeekProjections(league.season, ask, startsDefenders(league), true),
         Promise.all(regular.map((w) => getPairings(league.league_id, w).catch(() => [] as [number, number][]))),
         brackets,
         // The round's weeks already scored: their points stand.
@@ -178,6 +179,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
         // A bracket that didn't load says nothing new.
         if (live && brackets) setOver(finished ? winners : null)
         if (finished) return null
+        if (gap || firstWeek > LAST_NFL_WEEK) throw new Error("The games are over, and the league's results aren't in yet.")
         return load(brackets)
       })
       .then(async (loaded) => {
@@ -187,7 +189,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
         for (const wk of prior) for (const r of wk) earlier[r.roster_id] = (earlier[r.roster_id] ?? 0) + (r.points ?? 0)
         if (!live) return
         const now = liveRef.current
-        const projections = lab ? withOpponents(theirs, lazer!, range(currentWeek, weeks[weeks.length - 1])) : theirs
+        const projections = lab ? withOpponents(theirs, lazer!, ask) : theirs
         const scorer = withLive(
           makeScorer(projections, league.scoring_settings, { lazer, players, lab }),
           now && now.week === currentWeek && now.season === league.season ? now : null,
@@ -296,7 +298,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
       live = false
       worker?.terminate()
     }
-  }, [league, teams, players, weeks, firstWeek, currentWeek, chopped, playoffs.start, playoffs.end, attempt, finals, haveLive, refresh, active, lab, lazer, gap, settled])
+  }, [league, teams, players, weeks, firstWeek, currentWeek, chopped, playoffs.start, playoffs.end, attempt, finals, haveLive, refresh, active, lab, lazer, gap, settled, ask, played])
 
   const arrived = useArrived(!!data || !!over)
   if (over && arrived)
@@ -306,7 +308,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
         <LongTermTeams teams={teams} players={players} meRosterId={meRosterId} />
       </div>
     )
-  if (gap) return <NoNumbers gap={gap} without="Power rankings only work with Lineup Lab's projections." retry={retry} sleeper={false} />
+  if (gap && !played) return <NoNumbers gap={gap} without="Power rankings only work with Lineup Lab's projections." retry={retry} sleeper={false} />
   if (error)
     return (
       <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">

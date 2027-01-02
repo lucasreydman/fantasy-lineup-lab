@@ -1,3 +1,4 @@
+import { gunzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import cases from '../../shared/lazer/cases.json'
 // @ts-expect-error plain JavaScript, kept as LAZER ships it
@@ -92,6 +93,21 @@ describe('who plays', () => {
     expect([...withLazer(all, l, 17).values()].map((p) => p.week)).toEqual([undefined, undefined])
     expect(withLazer(all, l, 16)).toBe(all)
   })
+  it("keeps this app's own word on a hurt defender LAZER has no health for", () => {
+    const out = { status: 'Out', fromReport: false, practice: null, cleared: false, plays: 0 }
+    const lb = (id: string, over: Partial<Player>) => player(id, { pos: 'LB', ...over })
+    const all = people(lb('a', { injury: 'Out', week: out }), lb('ir', { injury: 'IR' }), lb('well', {}), player('wr', { injury: 'Out', week: out }), lb('known', { injury: 'Out', week: out }), lb('played', { injury: 'Out', week: out }))
+    const d = (over: Partial<WeekPlayer> = {}) => row({ pos: 'LB', stats: { idp_sack: 2 }, steps: [], ...over })
+    const l = lazer({ a: d(), ir: d(), well: d(), wr: row(), known: d({ status: 'Questionable', plays: 0.73 }), played: d({ frozenAt: 1 }) })
+    const shown = withLazer(all, l, 17)
+    expect(shown.get('a')!.week).toEqual(out)
+    expect(shown.get('known')!.week).toMatchObject({ status: 'Questionable', plays: 0.73 })
+    // LAZER reads every source on an offensive player: no status there means he's fine.
+    expect(shown.get('wr')!.week).toMatchObject({ status: null, plays: 1 })
+    const s = makeScorer(new Map(), { ...PPR, idp_sack: 4 }, { lazer: l, players: shown, lab: true })
+    expect(['a', 'ir', 'well', 'played'].map((id) => s.points(id, 17))).toEqual([0, 0, 8, 8])
+    expect(s.detail('a', 17)!.steps.at(-1)).toMatchObject({ label: 'Ruled out', points: -8 })
+  })
   it('gives an opponent to someone only LAZER has a line on', () => {
     expect(withOpponents(new Map(), lazer({ a: row({ team: 'TB', opp: 'DAL' }), b: null }, { a: later() }), [17, 18]).get('a')).toEqual({ 17: { stats: {}, opponent: 'DAL', away: true }, 18: { stats: {}, opponent: 'NYG' } })
   })
@@ -131,17 +147,20 @@ describe('/api/lazer', () => {
   const saved = new Map<string, unknown>()
   let answer: (path: string) => Response | Promise<Response>
   const sha = async (s: string) => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))).toString('hex')
-  const serve = async () => {
-    const file = (name: string, more: object) => JSON.stringify({ contract: 1, snapshot: 's1', season: 2026, week: 17, ...more, name })
-    const files = { week: file('week', { games: [], players: {} }), ros: file('ros', { weeks: {} }) }
-    const m = manifest({ files: { week: { path: '', sha256: await sha(files.week) }, ros: { path: '', sha256: await sha(files.ros) } } })
-    return (path: string) => (path.includes('state/nfl') ? Response.json({ season: '2026', season_type: 'regular', week: 17, leg: 17 }) : path.includes('manifest') ? Response.json(m) : new Response(path.includes('/ros') ? files.ros : files.week))
+  /** LAZER on `week`, Sleeper still on 17. */
+  const serve = async (week = 17, later: object = {}) => {
+    const file = (name: string, more: object) => JSON.stringify({ contract: 1, snapshot: 's1', season: 2026, week, ...more, name })
+    const files = { week: file('week', { games: [], players: {} }), ros: file('ros', { weeks: later }) }
+    const m = manifest({ week, files: { week: { path: '', sha256: await sha(files.week) }, ros: { path: '', sha256: await sha(files.ros) } } })
+    return (path: string) => (path.includes('state/nfl') ? Response.json({ season: '2026', season_type: 'regular', week: 17, leg: 17 }) : path.includes('manifest') ? Response.json(m) : path.includes('?week=17') ? Response.json({ contract: 1, season: 2026, week: 17, games: [], players: {} }) : new Response(path.includes('/ros') ? files.ros : files.week))
   }
   const get = async () => {
     const { GET } = await import('../../api/lazer')
-    return async () => {
-      const r = await GET()
-      return { status: r.status, cache: r.headers.get('cache-control'), body: await r.json() }
+    return async (query = '') => {
+      const r = await GET(new Request(`https://app/api/lazer${query}`))
+      const sent = Buffer.from(await r.arrayBuffer())
+      const text = r.headers.get('content-encoding') === 'gzip' ? gunzipSync(sent).toString() : sent.toString()
+      return { status: r.status, cache: r.headers.get('cache-control'), body: JSON.parse(text), sent: sent.length, full: text.length }
     }
   }
   beforeEach(() => {
@@ -169,5 +188,51 @@ describe('/api/lazer', () => {
   it('is an error nobody caches when there has never been a copy', async () => {
     answer = () => Promise.reject(new Error('no route'))
     expect(await (await get())()).toMatchObject({ status: 503, cache: 'no-store', body: { copy: null, problem: 'no route' } })
+  })
+  it("never passes on an answer without the week Sleeper is still on, and keeps that week for the next instance", async () => {
+    const up = await serve(18)
+    const noBefore = (path: string) => (path.includes('?week=17') ? new Response('', { status: 500 }) : up(path))
+    answer = noBefore
+    expect(await (await get())()).toMatchObject({ status: 503, cache: 'no-store' })
+    answer = up
+    vi.resetModules()
+    expect(await (await get())()).toMatchObject({ status: 200, body: { copy: { manifest: { week: 18 } }, before: { week: 17 } } })
+    answer = noBefore
+    vi.resetModules()
+    expect(await (await get())()).toMatchObject({ status: 200, body: { before: { week: 17 } } })
+  })
+  it('fits in what a function may send in Week 1, with 17 weeks to come', async () => {
+    const stats = Object.fromEntries(Array.from({ length: 22 }, (_, i) => [`some_stat_${i}`, 1]))
+    let n = 1
+    const line = () => later({ stats: Object.fromEntries(Object.keys(stats).map((k) => [k, ((n = (n * 48271) % 2147483647) % 100000) / 10000])) })
+    const players = () => Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [String(i), line()]))
+    answer = await serve(17, Object.fromEntries(Array.from({ length: 17 }, (_, i) => [i + 2, players()])))
+    const r = await (await get())()
+    expect(r.full).toBeGreaterThan(6_000_000)
+    expect(r.sent).toBeLessThan(4_000_000)
+    expect(Object.keys(r.body.copy.ros.weeks)).toHaveLength(17)
+  })
+  it('turns away any other address before asking LAZER', async () => {
+    const asked = vi.fn(await serve())
+    answer = asked
+    expect(await (await get())('?x=1')).toMatchObject({ status: 400 })
+    expect(asked).not.toHaveBeenCalled()
+  })
+})
+
+describe('the copy in hand', () => {
+  afterEach(() => void vi.unstubAllGlobals())
+  it("keeps last week's numbers when a newer answer comes without them, until they're no longer the week before", async () => {
+    vi.resetModules()
+    const { loadLazer } = await import('./lazer')
+    const feed = (snapshot: string, week: number, checkedAt: number, before: object | null) => ({ copy: { manifest: manifest({ snapshot, week, checkedAt }), week: { season: 2026, week, games: [], players: {} }, ros: { season: 2026, week, weeks: {} } }, before, problem: null })
+    let next: object = feed('s1', 18, 1, { season: 2026, week: 17, games: [], players: {} })
+    vi.stubGlobal('fetch', async () => Response.json(next))
+    expect((await loadLazer(true)).before!.week).toBe(17)
+    next = feed('s2', 18, 2, null)
+    const kept = await loadLazer(true)
+    expect([kept.week.week, kept.before?.week]).toEqual([18, 17])
+    next = feed('s3', 19, 3, null)
+    expect((await loadLazer(true)).before).toBeNull()
   })
 })

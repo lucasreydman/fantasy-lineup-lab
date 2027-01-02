@@ -23,6 +23,17 @@ export function playoffWeeks(settings: Record<string, unknown>): { start: number
 }
 
 /**
+ * The weeks Power rankings plays out. Once Sleeper has posted this week's results it's in the standings, and they start
+ * at the next one. `ask`: the weeks to get projections for, never past the NFL's last. `played`: none of the league's are left.
+ */
+export function weeksAhead(settings: Record<string, unknown>, week: number): { first: number; last: number; ask: number[]; played: boolean } {
+  const { end } = playoffWeeks(settings)
+  const first = (Number(settings.last_scored_leg) || 0) >= week ? week + 1 : week
+  const last = Math.max(first, end)
+  return { first, last, ask: Array.from({ length: Math.min(LAST_NFL_WEEK, last) - week + 1 }, (_, i) => week + i), played: first > end }
+}
+
+/**
  * Can this league still trade in `week`? Sleeper's `trade_deadline` is the last week trades
  * go through (99 means no deadline); a commissioner can also switch trades off, and a
  * finished league trades no more.

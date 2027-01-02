@@ -48,8 +48,11 @@ export function loadLazer(now = false): Promise<Lazer> {
   asking = once()
     .catch(() => new Promise<LazerFeed>((done, fail) => setTimeout(() => once().then(done, fail), held.lazer ? 0 : 3_000)))
     .then(
-      ({ copy, before, problem }) => {
+      ({ copy, before: sent, problem }) => {
         if (!copy || !newer(held.manifest, copy.manifest)) return put({ ...held, problem: problem ?? held.problem, settled: true })
+        // An answer without last week doesn't take it away from a page that may still be on it.
+        const had = held.lazer?.before ?? held.lazer?.week
+        const before = sent ?? (had && had.season === copy.week.season && had.week === copy.week.week - 1 ? had : null)
         const same = held.manifest?.snapshot === copy.manifest.snapshot && !before === !held.lazer?.before
         put({ lazer: same ? held.lazer : { week: copy.week, ros: copy.ros, before }, manifest: copy.manifest, problem, settled: true })
       },
@@ -106,6 +109,13 @@ export const isCarried = (row: WeekPlayer) => row.carried ?? (SITTING.has(row.st
 
 const onIr = (p: Player) => p.status === 'Injured Reserve' || p.status === 'PUP' || p.injury === 'IR' || p.injury === 'PUP'
 
+const DEFENDERS = new Set(['DL', 'LB', 'DB'])
+/** LAZER says nothing about this defender's health, and this app knows he's hurt. On everyone else its silence means he's fine. */
+const healthMissing = (row: WeekPlayer, p: Player) =>
+  DEFENDERS.has(p.pos) && !row.frozenAt && !row.status && row.plays >= 1 && ((p.week?.plays ?? 1) < 1 || onIr(p) || SITTING.has(p.injury ?? ''))
+/** His row by this app's own word on him, until LAZER has one. */
+const withOwnHealth = (row: WeekPlayer, p: Player): WeekPlayer => ({ ...row, plays: p.week?.plays ?? (p.injury === 'Doubtful' ? 0.02 : 0), status: p.week?.status ?? p.injury })
+
 /**
  * Who plays this week by LAZER's word, laid over the players: his chance, his status and what playing hurt costs.
  * The practice days and the quote are LAZER's too once it sends them, and the reports' until then. A game that has started is left alone: what LAZER
@@ -117,7 +127,7 @@ export function withLazer(players: Map<string, Player>, lazer: Lazer, week: numb
   const out = new Map(players)
   for (const [id, row] of Object.entries(file.players)) {
     const p = players.get(id)
-    if (!row || !p || p.pos === 'DEF' || row.frozenAt || (!p.week && !row.status && row.plays >= 1 && row.hurt >= 1)) continue
+    if (!row || !p || p.pos === 'DEF' || row.frozenAt || healthMissing(row, p) || (!p.week && !row.status && row.plays >= 1 && row.hurt >= 1)) continue
     const { hurt: _hurt, carried: _carried, ...told } = p.week ?? { status: null, fromReport: false, practice: null, cleared: false, plays: 1 }
     const { part: _part, ...report } = row.report ?? {}
     const said = sends(file, 'report') ? { status: told.status, cleared: told.cleared, official: told.official, practice: null, ...report } : told
@@ -264,7 +274,11 @@ export const weatherAt = (lazer: Lazer | null, p: Player | undefined, week: numb
 /** What a Scorer needs, straight from LAZER. `propsOf`: the books' lines on him, until LAZER sends the ones it used. */
 export function lazerLines(lazer: Lazer, players: Map<string, Player>, projections: Map<string, PlayerProjections>, scoring: Record<string, number>, propsOf: (id: string, week: number) => Props | null) {
   const cache = new Map<string, Detail>()
-  const rowOf = (id: string, week: number) => rowsOf(lazer, week)?.[id]
+  const rowOf = (id: string, week: number) => {
+    const row = rowsOf(lazer, week)?.[id]
+    const p = players.get(id)
+    return row && p && 'hurt' in row && healthMissing(row, p) ? withOwnHealth(row, p) : row
+  }
   const detail = (id: string, week: number): Detail => {
     const key = `${id}:${week}`
     let d = cache.get(key)
