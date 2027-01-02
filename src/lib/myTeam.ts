@@ -369,7 +369,9 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
   // That part is the lineup's as it's set, so it counts with the swaps.
   const share = joined ? add!.ev.weeks[0].after.total - add!.ev.weeks[0].before.total : 0
   const his = joined?.swaps.find((x) => x.in === add!.id)
-  const addRest = his ? Math.round((his.gain - share) * 100) / 100 : 0
+  // Under a point with no other swap to make, it's a toss-up the bench had anyway: no gain to show.
+  const rest = his ? Math.round((his.gain - share) * 100) / 100 : 0
+  const addRest = rest < 1 && swaps.every((x) => x === his) ? 0 : rest
   const todo = {
     moves: list.moves,
     /** This week is final: the week the moves are for. */
