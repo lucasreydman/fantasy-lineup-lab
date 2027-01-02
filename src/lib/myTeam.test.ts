@@ -252,6 +252,16 @@ describe('a third tight end who beats the flex', () => {
     expect(run({ ...early, dropped: {}, states: ['pre', 'final'] }).todo.add).toMatchObject({ id: 'te5', drops: ['te2'] })
   })
 
+  it('carries all its points on its own line when the bench could hardly have done better than the one he replaces', () => {
+    // Set with rb3, a hair behind rb1: 1.1 of his 1.2 is the pickup's, and the rest is a toss-up.
+    const close = (rb3: number) => run({ ...week, slots: [...week.slots!, 'BN'], starters: ['te1', 'rb3'], active: [...week.active, 'rb3'], points: { ...week.points, rb3 } })
+    const { todo, line } = close(10.5)
+    expect(todo).toMatchObject({ add: { id: 'te5', net: 1.1 }, addRest: 0, gain: 0, moves: [{ swap: { in: 'te5', out: 'rb3' } }] })
+    expect(line.gain).toBe(1.1)
+    // A point or more left on the bench is a move of its own, and still shown.
+    expect(close(9.6).todo).toMatchObject({ addRest: 1, gain: 1 })
+  })
+
   it('stays out of the list while nobody knows who was dropped, and the lineup is still called', () => {
     const { todo, line } = run({ ...week, points: { ...week.points, rb2: 12, te5: 14 }, dropped: null })
     expect(todo).toMatchObject({ add: null, unread: true, claim: false, moves: [{ swap: { in: 'rb2', out: 'rb1' } }] })
