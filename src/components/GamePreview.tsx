@@ -12,7 +12,8 @@ import { Named, shortName } from './PlayerRow'
 import { CompareSwitch, VsSleeper } from './Compare'
 import { ProjectionNote } from './ProjectionNote'
 import { Sheet } from './Sheet'
-import { Dots, fmt1, InjuryTag, PlayerAvatar, plainError, PosText, SlotBadge, TeamAvatar } from './ui'
+import { plainError } from '../lib/links'
+import { Dots, fmt1, InjuryTag, PlayerAvatar, PosText, SlotBadge, TeamAvatar } from './ui'
 
 /** A bracket game still to come. */
 export interface PreviewGame {
@@ -79,7 +80,7 @@ export function GamePreview({
 
       {error ? (
         <div className="border-t border-line px-5 py-6 text-center">
-          <p className="text-[13px] text-down">Couldn't load the lineups: {plainError(error)}</p>
+          <p className="text-[13px] text-down">Couldn't load the lineups. {plainError(error)}</p>
           <button type="button" onClick={retry} className="mt-3 rounded-full bg-panel-3 px-4 py-2 text-[13px] font-semibold hover:bg-line">
             Try again
           </button>

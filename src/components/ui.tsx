@@ -45,13 +45,6 @@ export const signed = (n: number, digits = 2) =>
   `${n > 0.004 ? '+' : n < -0.004 ? '−' : '±'}${(Math.round(Math.abs(n) * 100) / 100).toFixed(digits)}`
 /** Points a move adds; a sliver still shows as one. */
 export const gainOf = (x: number) => (x > 0 && x < 0.05 ? '+<0.1' : signed(x, 1))
-/** A failed load in plain words: the browser's own ("Failed to fetch", "signal timed out") mean nothing to anyone. */
-export const plainError = (message: string) =>
-  /fetch|network|load failed|timed? ?out|abort/i.test(message)
-    ? 'no answer from Sleeper. Check your connection.'
-    : /failed \(\d+\)/.test(message)
-      ? 'Sleeper is having trouble right now.'
-      : message
 /** Spaces that never break: a time, or a number and its unit, stays on one line. */
 export const solid = (s: string) => s.replace(/\s/g, '\u00a0')
 export const kickLabel = (ms: number) => solid(new Date(ms).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }))

@@ -30,7 +30,7 @@ const MOVES: Term[] = [
   { word: '+3.7 pts', body: "What a move adds to your lineup, not what the player scores. If he's projected for 12 and the player he replaces for 9, that's +3. For a lineup swap that's this week. For a pickup it's every week left, added up." },
   { word: 'exp. pts', body: "Expected points: a pickup's points, with each week counted only as much as your chance of still being in the running by then." },
   { word: 'Locks', body: 'When the first player in the move starts his game. After that, Sleeper won\'t let you move him, so do the moves that lock first, first.' },
-  { word: 'Claim', body: "A request in Sleeper for a player on waivers. He isn't on your team until it goes through, and another team can get him instead. \"Claim by\" is the last time to put it in." },
+  { word: 'Claim', body: "A request in Sleeper for a player on waivers. He isn't on your team until it goes through, and another team can get him instead. \"Claim by\" is the last time to put it in. Sleeper doesn't show Lineup Lab your pending claims, so the claim stays on your list until it goes through." },
   { word: 'Toss-up', body: 'The two are so close that either is fine.' },
   { word: '+2.1 if you check', body: "The player might not play. That's what you gain by checking the news before kickoff and using the backup if he's out." },
 ]

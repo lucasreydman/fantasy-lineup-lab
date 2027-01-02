@@ -32,7 +32,8 @@ import { shortName } from './PlayerRow'
 import { CompareSwitch, VsSleeper } from './Compare'
 import { NoNumbers, PlainRoster } from './NoNumbers'
 import { ProjectionNote } from './ProjectionNote'
-import { Dots, fmt1, gainOf, glue, GradeChip, InjuryTag, kickLabel, PlayerAvatar, PosText, plainError, PracticeNote, signed, SlotBadge, solid, TeamAvatar, tierColor } from './ui'
+import { plainError } from '../lib/links'
+import { Dots, fmt1, gainOf, glue, GradeChip, InjuryTag, kickLabel, PlayerAvatar, PosText, PracticeNote, signed, SlotBadge, solid, TeamAvatar, tierColor } from './ui'
 
 interface Props {
   league: League
@@ -267,7 +268,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
   if (error)
     return (
       <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
-        <p className="text-[13px] text-down">Couldn't load your team: {plainError(error)}</p>
+        <p className="text-[13px] text-down">Couldn't load your team. {plainError(error)}</p>
         <button type="button" onClick={retry} className="mt-3 rounded-full bg-panel-3 px-4 py-2 text-[13px] font-semibold hover:bg-line">
           Try again
         </button>
@@ -640,6 +641,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
         {todo.claim && (
           <span className="block text-[11.5px] leading-snug text-muted">
             He isn't on your team yet. You only get him{pick.drops.length > 0 && ', and only drop anyone,'} if the claim goes through.
+            <span className="block">Already claimed him? Then this step is done: Sleeper doesn't show us pending claims.</span>
           </span>
         )}
         {pick.weeks.length > 0 && !todo.joined && (
