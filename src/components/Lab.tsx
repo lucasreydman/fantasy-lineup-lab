@@ -426,6 +426,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
       </div>
 
       <TradeBar
+        hint={!gap}
         myName={me.name}
         partnerName={partner.name}
         myPool={allPlayers(me)}

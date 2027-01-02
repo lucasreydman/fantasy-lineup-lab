@@ -184,6 +184,8 @@ function TradeSide({ title, subtitle, selected, pool, players, onAdd, onRemove, 
 }
 
 interface Props {
+  /** The rosters are on screen to drag from. */
+  hint: boolean
   myName: string
   partnerName: string
   myPool: string[]
@@ -251,7 +253,7 @@ export function TradeBar(props: Props) {
           span={props.span}
         />
       </div>
-      {empty && (
+      {empty && props.hint && (
         <p className="mt-3 text-[12px] text-faint">
           Drag players between the two rosters below (press and hold on a phone), tap a player for options, or add them
           here.

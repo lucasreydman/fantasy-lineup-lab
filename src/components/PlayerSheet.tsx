@@ -164,7 +164,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
                 <Line label={playing.state === 'final' ? 'Scored' : 'Scored so far'} value={fmt(playing.actual)} />
                 {playing.state === 'final' ? (
                   <>
-                    <Line label="Projected before kickoff" value={fmt(playing.before)} />
+                    <Line label={blend?.late ? 'Projected' : 'Projected before kickoff'} value={fmt(playing.before)} />
                     <Line strong label={playing.actual >= playing.before ? 'Beat it by' : 'Fell short by'} value={fmt(Math.abs(playing.actual - playing.before))} />
                   </>
                 ) : (
@@ -192,7 +192,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
           )}
 
           {steps.length > 0 && blend && (
-            <Block title={`Week ${week} projection${playing ? ' before kickoff' : ''}`}>
+            <Block title={`Week ${week} projection${playing && !blend.late ? ' before kickoff' : ''}`}>
               <Lines>
                 {steps.map((s, i) => (
                   <Line key={s.part} label={s.label} value={i ? signed(s.points) : fmt(s.points)} tone={!i ? '' : s.points > 0 ? 'text-up' : 'text-down'} />

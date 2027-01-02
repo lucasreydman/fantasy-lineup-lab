@@ -100,7 +100,7 @@ const code = (problem: string | null) => (/\((\d{3})\)/.exec(problem ?? '')?.[1]
 
 /** Why these numbers can't run a page about these weeks, or null. A week LAZER has nothing for would read as zeros for everyone. */
 export function lazerGap(lazer: Lazer | null, problem: string | null, season: string, weeks: number[]): string | null {
-  if (!lazer) return `Lineup Lab's projections can't be reached right now${code(problem)}. Nothing else is shown in their place.`
+  if (!lazer) return `Lineup Lab's projections can't be reached right now${code(problem)}. Try again in a few minutes.`
   if (String(lazer.week.season) !== season) return `Lineup Lab has no projections for the ${season} season yet.`
   const none = weeks.filter((w) => !Object.values(rowsOf(lazer, w) ?? {}).some(Boolean))
   return none.length ? `Lineup Lab has no projections for Week ${none.join(', ')} right now.` : null
@@ -178,6 +178,8 @@ export interface Detail {
   frozenAt?: number
   /** Something to know about his game's numbers. */
   caution?: string
+  /** Worked out after his game had started. */
+  late?: boolean
 }
 
 const LABEL: Record<string, string> = {
@@ -282,7 +284,7 @@ export function lazerLines(lazer: Lazer, players: Map<string, Player>, projectio
     const game = file && row ? gamesOf(file).get(row.team)?.game : undefined
     d = {
       ...pointsOf(row, scoring), sleeper: score(theirs ?? projections.get(id)?.[week]?.stats ?? {}, scoring), steps: row ? stepsOf(row, scoring) : [],
-      ...(row && { stats: row.stats }), ...(market && { market }), ...(row && 'reasons' in row && { reasons: row.reasons, frozenAt: row.frozenAt, moves: movesOf(row, scoring) }), ...(game && { caution: cautionOf(game) }),
+      ...(row && { stats: row.stats }), ...(market && { market }), ...(row && 'reasons' in row && { reasons: row.reasons, frozenAt: row.frozenAt, moves: movesOf(row, scoring) }), ...(game && { caution: cautionOf(game), late: !!game.late }),
     }
     cache.set(key, d)
     return d

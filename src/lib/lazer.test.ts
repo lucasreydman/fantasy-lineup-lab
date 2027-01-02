@@ -100,7 +100,7 @@ describe('who plays', () => {
 describe('when something is missing', () => {
   const copy = (m: Partial<Manifest>) => ({ manifest: manifest(m) }) as Copy
   it('no numbers, the wrong season or an empty week stop the page, in words', () => {
-    expect(lazerGap(null, '/api/lazer unavailable (503)', '2026', [17])).toBe("Lineup Lab's projections can't be reached right now (error 503). Nothing else is shown in their place.")
+    expect(lazerGap(null, '/api/lazer unavailable (503)', '2026', [17])).toBe("Lineup Lab's projections can't be reached right now (error 503). Try again in a few minutes.")
     expect(lazerGap(null, 'Failed to fetch', '2026', [17])).not.toContain('fetch')
     const l = lazer({ a: row() })
     expect(lazerGap(l, null, '2027', [1])).toContain('2027 season')

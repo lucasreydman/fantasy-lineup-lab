@@ -63,7 +63,7 @@ export function WeatherReport({ weather, pos, taken }: { weather: GameWeather; p
           <div className="mt-3">
             <Lines>
               <Line label={`${Group} in this`} value={cost ? `${cost}% fewer points` : 'No clear drop'} tone={cost ? 'text-down' : ''} />
-              {hurts && <Line label={taken ? 'Taken off, about half that' : 'Taken off his projection'} value={taken ? signed(taken) : 'Nothing'} />}
+              {hurts && <Line label={'Taken off his projection'} value={taken ? signed(taken) : 'Nothing'} />}
             </Lines>
           </div>
           <More label="How we know">
