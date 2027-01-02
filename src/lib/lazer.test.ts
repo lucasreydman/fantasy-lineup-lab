@@ -44,10 +44,22 @@ describe("LAZER's numbers in a league's scoring", () => {
   })
   it('name each step as Playcaller does, and leave out one that rounds to nothing', () => {
     const parts = ['sleeper', 'espn', 'books', 'game', 'weather'].map((part, i) => ({ part, delta: { rec_yd: part === 'game' ? 0.4 : 10 - i } }))
-    const labels = (pos: string, game = 0.4) => shownSteps(scorer(lazer({ a: row({ pos, stats: { rec_yd: 33 + game }, steps: parts.map((p) => (p.part === 'game' ? { ...p, delta: { rec_yd: game } } : p)) } as Partial<WeekPlayer>) })).detail('a', 17)!.steps).map((s) => s.label)
+    const labels = (pos: string, game = 0.4) => shownSteps(scorer(lazer({ a: row({ pos, stats: { rec_yd: 33 + game }, steps: parts.map((p) => (p.part === 'game' ? { ...p, delta: { rec_yd: game } } : p)) } as Partial<WeekPlayer>) })).detail('a', 17)!.steps, 3.3 + game / 10).map((s) => s.label)
     expect(labels('WR')).toEqual(['Starts from Sleeper', 'ESPN’s view', 'Betting lines', 'Weather'])
     expect(labels('WR', 5)).toEqual(['Starts from Sleeper', 'ESPN’s view', 'Betting lines', 'His team’s expected score', 'Weather'])
     expect(labels('DEF', 5)[3]).toBe('Opponent’s expected score')
+  })
+  it('add up at one decimal to the number shown, whatever the rounding leaves', () => {
+    let n = 7
+    const rnd = (max: number) => ((n = (n * 48271) % 2147483647) % 10000) / 10000 * max
+    for (let i = 0; i < 2000; i++) {
+      const steps = ['sleeper', 'espn', 'books', 'game', 'weather'].map((part, k) => ({ part, delta: { rec_yd: k ? rnd(30) - 15 : 100 + rnd(150), rec: k ? rnd(0.4) - 0.2 : 3 } }))
+      const stats = { rec_yd: 0, rec: 0 }
+      for (const s of steps) { stats.rec_yd += s.delta.rec_yd; stats.rec += s.delta.rec }
+      const d = scorer(lazer({ a: row({ stats, steps, plays: i % 3 ? 1 : 0.6, hurt: i % 2 ? 1 : 0.93 } as Partial<WeekPlayer>) })).detail('a', 17)!
+      const shown = shownSteps(d.steps, d.points).map((s) => Number(s.points.toFixed(1)))
+      expect(shown.reduce((t, x) => t + Math.round(x * 10), 0)).toBe(Math.round(Number(d.points.toFixed(1)) * 10))
+    }
   })
   it('say what the weather took, as a share of the number before it', () => {
     const steps = (weather: object) => scorer(lazer({ a: row({ steps: [{ part: 'sleeper', delta: { rec_yd: 200 } }, { part: 'weather', delta: weather }], stats: { rec_yd: 186 } } as Partial<WeekPlayer>) })).detail('a', 17)!.steps

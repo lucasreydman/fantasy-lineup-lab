@@ -102,7 +102,7 @@ function PointsCell({ blend, card, pos, children }: { blend: Detail | null; card
         <div ref={intoView} className="pop-in absolute top-full right-0 z-20 mt-1 w-72 scroll-mb-28 rounded-xl bg-panel-3 p-3 text-[12px] shadow-2xl ring-1 ring-line">
           {blend && <div className="mb-1.5 text-[12px] font-semibold text-muted">How we got here</div>}
           {!blend && <Line label="Sleeper's projection" value={fmt1(shown.sleeper)} />}
-          {shownSteps(blend?.steps ?? []).map((s, i) => (
+          {blend && shownSteps(blend.steps, blend.points).map((s, i) => (
             <Line key={s.part} label={s.label} value={i ? signed(s.points, 1) : fmt1(s.points)} tone={!i ? undefined : s.points > 0 ? 'up' : 'down'} />
           ))}
           {blend && !blend.steps.length && <div className="py-0.5 text-faint">Nothing is expected of him this week</div>}

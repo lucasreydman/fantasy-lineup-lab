@@ -99,7 +99,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
   const kickoff = live?.state === 'pre' && gameLabel(live.game)
   /** He's done and there was no number on him before kickoff: his score is all there is to show. */
   const scoreOnly = playing?.state === 'final' && (!!playing.late || playing.before <= 0)
-  const steps = scoreOnly ? [] : shownSteps(blend?.steps ?? []).filter((s) => !cleared || (s.part !== 'hurt' && s.part !== 'sits'))
+  const steps = scoreOnly || !blend ? [] : shownSteps(blend.steps.filter((s) => !cleared || (s.part !== 'hurt' && s.part !== 'sits')), cleared ? playing.before : blend.points)
   // The odds are about the week the books are pricing, and settled once he's playing.
   const doubt = !!player && !!shown?.market && !playing && inDoubt(player)
   const odds = player?.week?.plays ?? 1
