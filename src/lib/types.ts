@@ -24,6 +24,8 @@ export interface Player {
   practiceNote: string | null
   /** His tag was still this one at this time (ms), by Sleeper's own clock. Absent: not known. */
   injuryAt?: number
+  /** And was read no later than this (ms), give or take 10 minutes. */
+  injuryRead?: number
   /** When Sleeper last got news for this player (ms) */
   newsUpdated: number | null
   /** This week's game, from the injury reports (reports.ts); absent when nothing is reported. */
@@ -54,9 +56,9 @@ export interface ThisWeek {
   kind?: 'hamstring' | 'illness'
   /** Out or Doubtful, but for his last game: nobody has said about this one, so his odds of a return decide (availability.ts). */
   carried?: boolean
-  /** `status` is a Sleeper tag newer and worse than what the projections go by. Out and Doubtful count (`own`), Questionable is only shown. */
+  /** `status` is a Sleeper tag newer and worse than what the projections go by. Questionable is only shown, worse counts (`own`). */
   newer?: boolean
-  /** The projections don't know this about his health: `status` and `plays` are this app's own, and count in this week's number only. The week it is. */
+  /** The week in which Sleeper's Out or Doubtful counts over the projections' odds: `status` and `plays` go by it. */
   own?: number
 }
 

@@ -110,27 +110,29 @@ export const isCarried = (row: WeekPlayer) => row.carried ?? (SITTING.has(row.st
 
 const onIr = (p: Player) => p.status === 'Injured Reserve' || p.status === 'PUP' || p.injury === 'IR' || p.injury === 'PUP'
 
-const DEFENDERS = new Set(['DL', 'LB', 'DB'])
-/**
- * LAZER doesn't know this defender's health, and this app knows he's hurt. By LAZER's position: Sleeper's own are finer (CB, OLB).
- * On everyone else LAZER reads every source, so its silence means he's fine.
- */
-const healthMissing = (row: WeekPlayer, p: Player) =>
-  DEFENDERS.has(row.pos) && !row.tag && !row.status && row.plays >= 1 && ((p.week?.plays ?? 1) < 1 || onIr(p) || SITTING.has(p.injury ?? ''))
-
 /** How bad a tag is. From 4 it's a longer absence, never only his last game. */
 const BADNESS: Record<string, number> = { Questionable: 1, Doubtful: 2, Out: 3, IR: 4, PUP: 4, Sus: 4, NA: 4, DNR: 4, COV: 4 }
 const badness = (tag: string | null) => BADNESS[tag ?? ''] ?? 0
+/** LAZER's copy of Sleeper can be 20 minutes old when it reads it, and `injuryRead` is only kept to 10. */
+const LAG = 30 * 60_000
+
 /**
- * Sleeper's tag on him here is newer than the one LAZER read, and worse than what LAZER goes by. Earlier than 60 hours before kickoff
- * an Out or Doubtful can be about his last game and doesn't count, and a longer absence only does when LAZER hadn't seen one.
+ * The most chance to play Sleeper's tag on him here leaves him, or null when LAZER's odds stand. The same rule as Playcaller's
+ * `tagLeaves`, so both apps start the same people: change it in both. From 60 hours before kickoff, or when nobody knows when that is,
+ * Out is zero and Doubtful next to it, whatever LAZER knew. Earlier those two can be about his last game and don't count, and a longer
+ * absence does unless LAZER had seen one. A better tag LAZER surely read later ends it: an old Out here can't bench a man just cleared.
  */
-function newerTag(row: WeekPlayer, p: Player, kickoff: number | undefined, now: number): boolean {
-  if (!row.tag || !p.injury || p.injury === row.tag.is || (p.injuryAt ?? 0) <= row.tag.at) return false
-  if (badness(p.injury) <= badness(isCarried(row) ? 'Questionable' : row.status)) return false
-  const early = !!outIsOld('Out', undefined, kickoff, now)
-  return !early || badness(p.injury) === 1 || (badness(p.injury) > 3 && badness(row.tag.is) < 4)
+function tagLeaves(row: WeekPlayer, p: Player, kickoff: number | undefined, now: number): number | null {
+  const bad = badness(p.injury)
+  if (bad < 2) return null
+  if (row.tag && p.injuryRead !== undefined && row.tag.at - LAG > p.injuryRead && badness(row.tag.is) < bad) return null
+  if (outIsOld('Out', undefined, kickoff, now) && (bad < 4 || badness(row.tag ? row.tag.is : row.status) >= 4)) return null
+  const most = bad === 2 ? 0.02 : 0
+  return row.plays > most ? most : null
 }
+
+/** Sleeper's tag here is surely from after the one LAZER read, and another. */
+const isNewer = (row: WeekPlayer, p: Player) => !!row.tag && !!p.injury && p.injury !== row.tag.is && (p.injuryAt ?? 0) > row.tag.at
 
 /**
  * Who plays this week by LAZER's word, laid over the players: his chance, his status and what playing hurt costs.
@@ -145,21 +147,18 @@ export function withLazer(players: Map<string, Player>, lazer: Lazer, week: numb
   for (const [id, row] of Object.entries(file.players)) {
     const p = players.get(id)
     if (!row || !p || p.pos === 'DEF' || row.frozenAt) continue
-    if (healthMissing(row, p)) {
-      const plays = p.week?.plays ?? (p.injury === 'Doubtful' ? 0.02 : 0)
-      out.set(id, { ...p, week: { fromReport: false, practice: null, cleared: false, ...p.week, status: p.week?.status ?? p.injury ?? 'IR', plays, own: week } })
-      continue
-    }
     if (!p.week && !p.injury && !row.status && !row.report && row.plays >= 1 && row.hurt >= 1) continue
     const { hurt: _hurt, carried: _carried, ...told } = p.week ?? { status: null, fromReport: false, practice: null, cleared: false, plays: 1 }
     const { part: _part, ...report } = row.report ?? {}
     const said = sends(file, 'report') ? { status: told.status, cleared: told.cleared, official: told.official, practice: null, ...report } : told
-    const newer = newerTag(row, p, kickoffs.get(row.team), clock)
-    // LAZER's line stays as it is. Only his chance to play goes down, as in Playcaller, so nobody is told to start a man who's out.
-    const bad = newer ? badness(p.injury) : 0
+    // LAZER's line stays as it is. Only his chance to play goes down, so nobody is told to start a man who's out.
+    const most = tagLeaves(row, p, kickoffs.get(row.team), clock)
+    // A newer Questionable is only shown.
+    const shown = most !== null || (isNewer(row, p) && badness(p.injury) === 1 && !isCarried(row) && !row.status)
     const now: ThisWeek = {
-      ...said, status: newer ? p.injury : row.status, fromReport: !newer && !!row.status && row.status !== p.injury, plays: Math.min(row.plays, bad > 2 ? 0 : bad === 2 ? 0.02 : 1), ...(bad > 1 && { own: week }),
-      ...(row.hurt < 1 && { hurt: row.hurt }), ...(newer ? { newer } : isCarried(row) && { carried: true }),
+      ...said, status: shown ? p.injury : row.status, fromReport: !shown && !!row.status && row.status !== p.injury, plays: most ?? row.plays,
+      ...(most !== null && { own: week }), ...(shown && isNewer(row, p) && { newer: true }),
+      ...(row.hurt < 1 && { hurt: row.hurt }), ...(!shown && isCarried(row) && { carried: true }),
     }
     out.set(id, { ...p, week: now })
   }

@@ -131,17 +131,28 @@ const DAY = 24 * 3600 * 1000
 export function olderPlayers(): Map<string, Player> | null {
   if (cacheRead(PLAYERS_KEY, DAY)) return null
   const rows = cacheRead<PlayerRow[]>(PLAYERS_KEY, 14 * DAY)
-  return rows && playerMap(rows)
+  return rows && playerMap(rows, keptAt())
+}
+
+/** When the list on the device was made. */
+function keptAt(): number | undefined {
+  try {
+    return Number(/^\{"t":(\d+)/.exec(localStorage.getItem(PLAYERS_KEY) ?? '')?.[1]) || undefined
+  } catch {
+    return undefined
+  }
 }
 
 async function loadPlayers(): Promise<Map<string, Player>> {
   let rows = cacheRead<PlayerRow[]>(PLAYERS_KEY, DAY)
+  let at = keptAt()
   if (!rows) {
     const old = cacheRead<PlayerRow[]>(PLAYERS_KEY, Infinity)
     try {
       // A big download on a phone: with nothing to fall back on, give it time.
       const list = await downloadPlayers(old ? TIMEOUT : 60_000)
       rows = list.players
+      at = list.updatedAt
       // Kept from when Sleeper was asked: our copy can already be some hours old.
       cacheWrite(PLAYERS_KEY, rows, list.updatedAt)
     } catch (e) {
@@ -149,10 +160,10 @@ async function loadPlayers(): Promise<Map<string, Player>> {
       rows = old
     }
   }
-  return playerMap(rows)
+  return playerMap(rows, at)
 }
 
-const playerMap = (rows: PlayerRow[]): Map<string, Player> =>
+const playerMap = (rows: PlayerRow[], at?: number): Map<string, Player> =>
   new Map(
     rows.map(
       ([id, first, last, pos, positions, team, injury, status, practice, espnId, rank, bodyPart, injuryNotes, injuryStart, practiceNote, newsUpdated]) => [
@@ -160,6 +171,7 @@ const playerMap = (rows: PlayerRow[]): Map<string, Player> =>
         {
           id, first, last, pos, positions: positions.split(','), team, injury, status, practice,
           espnId: espnId ? Number(espnId) : null, rank, bodyPart, injuryNotes, injuryStart, practiceNote, newsUpdated,
+          ...(injury && at && { injuryRead: at }),
         },
       ],
     ),
@@ -416,6 +428,9 @@ export async function withLiveInjuries(players: Map<string, Player>, season: str
   let changed = false
   // However old a copy Sleeper, or this device, handed out, it isn't older than the newest news in it.
   const at = Math.min(Date.now(), rows.reduce((t, r) => Math.max(t, r.player?.news_updated ?? 0), 0))
+  // And no newer than now, or than a few hours past that news: with no connection this is the copy on the device.
+  const read = at ? Math.min(Date.now(), at + 6 * 3_600_000) : Date.now()
+  const moved = (now: number, then = 0) => now - then > 10 * 60_000
   for (const r of rows) {
     const p = out.get(r.player_id)
     const live = r.player
@@ -423,7 +438,7 @@ export async function withLiveInjuries(players: Map<string, Player>, season: str
     const injury = live.injury_status ?? null
     const team = live.team ?? p.team
     // The time alone is only worth a new map now and then.
-    if (injury === p.injury && team === p.team && !(injury && at - (p.injuryAt ?? 0) > 10 * 60_000)) continue
+    if (injury === p.injury && team === p.team && !(injury && (moved(at, p.injuryAt) || moved(read, p.injuryRead)))) continue
     // An older copy than the last one: what's known stands.
     if (at < (p.injuryAt ?? 0)) continue
     changed = true
@@ -432,6 +447,7 @@ export async function withLiveInjuries(players: Map<string, Player>, season: str
       team,
       injury,
       ...(at && { injuryAt: at }),
+      injuryRead: read,
       bodyPart: live.injury_body_part ?? null,
       injuryNotes: live.injury_notes ?? null,
       injuryStart: live.injury_start_date ?? null,

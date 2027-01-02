@@ -119,7 +119,15 @@ describe('when Sleeper is down', () => {
     expect(fresh.get('x')).toMatchObject({ injury: 'Out', injuryAt: 5_000_000 })
     expect(await copy(12, 'Questionable', 4_000_000)(fresh)).toBe(fresh)
     expect(await copy(13, 'Out', 5_060_000)(fresh)).toBe(fresh)
-    expect((await copy(14, 'Out', 6_000_000)(fresh)).get('x')).toMatchObject({ injury: 'Out', injuryAt: 6_000_000 })
+    expect((await copy(14, 'Out', 6_000_000)(fresh)).get('x')).toMatchObject({ injury: 'Out', injuryAt: 6_000_000, injuryRead: 6_000_000 + 6 * 3_600_000 })
+  })
+
+  it('knows a tag from the kept list is no newer than the list', async () => {
+    const t = Date.now() - 3_600_000
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ t, v: [['x', 'A', 'B', 'CB', 'CB', 'KC', 'Out'], ['y', 'A', 'C', 'CB', 'CB', 'KC', null]] }), setItem: () => undefined })
+    const { getPlayers } = await import('./sleeper')
+    const all = await getPlayers()
+    expect([all.get('x')!.injuryRead, all.get('y')!.injuryRead]).toEqual([t, undefined])
   })
 
   it('says so when there is no player list at all', async () => {

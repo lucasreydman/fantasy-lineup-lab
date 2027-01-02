@@ -49,7 +49,7 @@ export function PlayCard({ player, blend }: { player: Player; blend: Detail | nu
         <Lines>
           {injury && <Line label="Injury" value={injury} />}
           {!w.newer && !w.own && <Line label="Team’s game status" value={status} />}
-          {(w.newer || w.fromReport || (!w.official && !w.cleared && player.injury)) && <Line label="Sleeper’s tag" value={player.injury ?? 'None yet'} />}
+          {(w.newer || w.own || w.fromReport || (!w.official && !w.cleared && player.injury)) && <Line label="Sleeper’s tag" value={player.injury ?? 'None yet'} />}
           {days.length > 0 && player.pos !== 'K' && <Line label="Last game" value={w.missed ? 'Didn’t play' : 'Played'} tone={w.missed ? 'text-down' : ''} />}
           {blend && w.plays > 0 && w.plays < 1 && <Line label="Projected if he plays" value={fmt(blend.ifPlays)} />}
         </Lines>
