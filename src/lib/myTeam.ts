@@ -98,7 +98,9 @@ interface TeamCtx extends LeagueCtx {
   team: Team
   leagueView: ReturnType<typeof leagueNumbers>
   pairings: [number, number][]
-  week: Pick<LiveMatchups, 'rows' | 'roundWeeks' | 'earlier' | 'factorOf' | 'dropped'>
+  week: Pick<LiveMatchups, 'rows' | 'roundWeeks' | 'earlier' | 'factorOf'>
+  /** When each player was last let go (`recentDrops`). Null when that isn't known: the list then leaves the pickup out. */
+  dropped: Map<string, number> | null
   brackets: Brackets | null
   status: SeasonStatus | null
   seeds: Map<number, number> | null
@@ -115,7 +117,7 @@ interface TeamCtx extends LeagueCtx {
 }
 
 /** One team's week: what to do now, its best lineup, pickups, and where it stands. */
-export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, slots, bestBall, board, leagueView, pairings, week, brackets, status, seeds, noGame, live, chopped, field, keep, at = Date.now() }: TeamCtx) {
+export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, slots, bestBall, board, leagueView, pairings, week, brackets, status, seeds, noGame, live, chopped, field, keep, dropped, at = Date.now() }: TeamCtx) {
   const points = board.scorer.points
   const i = teams.indexOf(team)
   // Sleeper stays on a week for a while after its last game. The moves to make then are for the next one.
@@ -226,8 +228,8 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
    */
   const claim = (deadline: number | null, id: string) => {
     const run = claimBy(league.settings, deadline, at)
-    const dropped = week.dropped.get(id)
-    const clear = dropped === undefined ? 0 : clearsAt(league.settings, dropped)
+    const gone = dropped?.get(id)
+    const clear = gone === undefined ? 0 : clearsAt(league.settings, gone)
     if (clear <= at) return run
     return clear > (run === undefined ? (deadline ?? Infinity) : (run ?? 0)) ? null : (run ?? clear)
   }
@@ -355,6 +357,9 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
   const choices = pickups.filter((x) => !x.drops.some(forGood) && !x.noRun)
   let made = listWith(choices.shift())
   while (made.list.claim === null) made = listWith(choices.shift())
+  // A drop can only take a pickup away or hold him up, so when there's none with everyone free there's none at all.
+  const unread = !dropped && !!made.add
+  if (unread) made = listWith(undefined)
   const { add, before, joined, swaps, close, plans, steps, list } = made
   const waits = after && (!noGame || liveWeeks.some((w) => w > currentWeek)) ? (pickups.length ? after.anyway : withoutSpareIrCuts(team, after.anyway, env.irSlots)) : null
   // Too healthy for the IR slot he's in, and nothing on the page moves him: no add goes through until something does.
@@ -372,6 +377,8 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
     // What has to wait for this week's games.
     after: waits,
     add,
+    /** There's a pickup worth making, but not knowing who has to clear waivers, it's not in the list. */
+    unread,
     addBy: list.addBy,
     /** He's on waivers: `addBy` is the last run he can be claimed at. */
     claim: !!list.claim,

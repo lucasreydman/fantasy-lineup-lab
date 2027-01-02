@@ -1,7 +1,7 @@
 import { lineupAt, SLOT_ELIGIBILITY, type Lineup } from './lineup'
 import { edgeReliability } from './playerRanks'
 import { scoreStats } from './scoring'
-import { getWeekRows } from './sleeper'
+import { getMoves, getWeekRows } from './sleeper'
 import type { EvalContext } from './trade'
 import type { Player, RawTrade } from './types'
 
@@ -98,6 +98,17 @@ export function recentDrops(moves: Pick<RawTrade, 'status' | 'created' | 'status
     for (const id of Object.keys(t.adds ?? {})) added.set(id, at(t))
   }
   return out
+}
+
+const DROPS_WAIT = 8_000
+
+/** `recentDrops` in a league, asked for twice at most. Null when it can't be read: nobody knows who has to clear waivers. */
+export async function readDrops(leagueId: string, week: number): Promise<Map<string, number> | null> {
+  for (let tries = 0; tries < 2; tries++) {
+    const moves = await Promise.race([getMoves(leagueId, week).catch(() => null), new Promise<null>((done) => setTimeout(done, DROPS_WAIT, null))])
+    if (moves) return recentDrops(moves)
+  }
+  return null
 }
 
 /** When claims for a dropped player go through: an hour short of the league's days on waivers (README: how it was measured). */

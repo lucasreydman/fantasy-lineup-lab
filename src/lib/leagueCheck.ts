@@ -17,8 +17,8 @@ import { firstLock, leagueNumbers, sitsOut, teamNow, tooClose, type Todo } from 
 import { withCurrentInjuries } from './reports'
 import { makeScorer, withLive, type ProjectionMode } from './scoring'
 import { isChopped, playoffWeeks, weekFor } from './season'
-import { buildTeams, carryPairs, getMatchupRows, getMoves, getPlayers, getState, getWeekProjections, pairRows, startsDefenders } from './sleeper'
-import { recentDrops } from './waivers'
+import { buildTeams, carryPairs, getMatchupRows, getPlayers, getState, getWeekProjections, pairRows, startsDefenders } from './sleeper'
+import { readDrops } from './waivers'
 import type { League, LeagueUser, MatchupRow, NflState, Player, PlayerProjections, Roster, Team } from './types'
 import { hurtInGame, pointsSoFar, roundWeeksOf } from './useLiveWeek'
 import { loadBrackets, pairFromBracket } from './settle'
@@ -46,6 +46,8 @@ export interface LeagueLine {
   claim: boolean
   /** This week is final: the week the list is for. */
   forWeek: number | null
+  /** A pickup may be worth making, but the league's recent moves couldn't be read, so it isn't here. */
+  unread?: boolean
 }
 
 /** This week's game: the score and the win chance the league's Matchup tab shows. */
@@ -82,7 +84,7 @@ export interface LeagueCheck {
 
 /** My team's list, cut down to a line. */
 export function lineOf(
-  todo: Omit<Todo, 'add' | 'joined' | 'close'> & { add: Pick<NonNullable<Todo['add']>, 'id' | 'net' | 'drops' | 'toIr'> | null },
+  todo: Omit<Todo, 'add' | 'joined' | 'close' | 'unread'> & { unread?: boolean } & { add: Pick<NonNullable<Todo['add']>, 'id' | 'net' | 'drops' | 'toIr'> | null },
   weighted: boolean,
 ): LeagueLine {
   const { moves, after, add, noLineup } = todo
@@ -113,6 +115,7 @@ export function lineOf(
     lock: firstLock(todo),
     claim: todo.claim && firstLock(todo) === todo.addBy,
     forWeek: todo.forWeek,
+    unread: todo.unread || undefined,
   }
 }
 
@@ -146,8 +149,8 @@ interface LeagueData {
   factors: Map<string, number>
   /** Auto-subs picked by hand, which the worker can't read for itself. */
   subs?: SubPicks
-  /** When each player was last let go (`recentDrops`). */
-  dropped: Map<string, number>
+  /** When each player was last let go (`recentDrops`); null when not read. */
+  dropped: Map<string, number> | null
   /** Dynasty leagues: what everyone is worth for the years ahead; null if that couldn't be read. */
   values?: DynastySnapshot | null
 }
@@ -179,7 +182,7 @@ export function checkLeague({ season, week, players, absences, lazer }: Shared, 
   const rosWeeks = range(week, lastWeekOf(league, week))
   const ctx = { league, teams, players, currentWeek: week, rosWeeks, slots: starterSlots(league.roster_positions), bestBall: league.settings.best_ball === 1, board }
   const pairings = pairRows(data.rows)
-  const weekNow = { rows: data.rows, roundWeeks: roundWeeksOf(league.settings, week), earlier, factorOf: (id: string) => factors.get(id) ?? 1, dropped: data.dropped }
+  const weekNow = { rows: data.rows, roundWeeks: roundWeeksOf(league.settings, week), earlier, factorOf: (id: string) => factors.get(id) ?? 1 }
   const game = { ...weekNow, league, players, week, board, games: clocksFrom(live), subs: data.subs }
   const chop = chopped ? chopFor(everyone, game) : null
   const mine = chop?.teams.find((x) => x.side.team === team)
@@ -189,6 +192,7 @@ export function checkLeague({ season, week, players, absences, lazer }: Shared, 
     leagueView: leagueNumbers({ ...ctx, rankWeeks: rosWeeks }),
     pairings,
     week: weekNow,
+    dropped: data.dropped,
     brackets,
     status,
     seeds: brackets ? playoffSeeds(brackets.winners, standingOrder(teams)) : null,
@@ -229,6 +233,13 @@ export function checkDesk(reply: (r: CheckReply) => void): (m: CheckMessage) => 
       reply({ id: m.id, check })
     }
   }
+}
+
+/** A league checked without its recent moves, which are read only when a pickup is in play. If they can't be, the rest of the advice stands. */
+export async function withDrops(ask: (dropped: Map<string, number> | null) => Promise<LeagueCheck>, read: () => Promise<Map<string, number> | null>): Promise<LeagueCheck> {
+  const check = await ask(null)
+  const dropped = check.line.unread ? await read() : null
+  return dropped ? ask(dropped) : check
 }
 
 export interface LeagueChecker {
@@ -320,23 +331,23 @@ export function leagueChecker(state: NflState, mode: ProjectionMode): LeagueChec
       const me = teams.find((t) => t.ownerIds.includes(userId))
       if (!me) throw new Error('No team in this league')
       const roundWeeks = roundWeeksOf(league.settings, week)
-      const [{ players }, { key, live }, got, brackets, before, values, moves] = await Promise.all([
+      const [{ players }, { key, live }, got, brackets, before, values] = await Promise.all([
         shared,
         weeksFor(league),
         getMatchupRows(id, week).then((rows) => ({ rows, at: Date.now() })),
         roundOfWeek(league.settings, week) > 0 ? loadBrackets(league, week) : null,
         Promise.all(roundWeeks.filter((w) => w < week).map((w) => getMatchupRows(id, w))),
         isDynasty(league) ? getValues().catch(() => null) : null,
-        getMoves(id, week),
       ])
       const rows = pairFromBracket(carryPairs(got.rows, before[before.length - 1]), brackets, league.settings, week)
       const factors = live.anyLive
         ? await hurtInGame(rows, pairRows(rows).find((p) => p.includes(me.rosterId)) ?? [me.rosterId], clocksFrom(live), (x) => players.get(x)?.team)
         : new Map<string, number>()
-      return new Promise((resolve, reject) => {
+      const ask = (dropped: Map<string, number> | null) => new Promise<LeagueCheck>((resolve, reject) => {
         waiting.set(++next, { resolve, reject })
-        send({ id: next, key, data: { league, teams, rosterId: me.rosterId, rows, at: got.at, brackets, earlier: pointsSoFar(before), factors, subs: subPicks(id, week), dropped: recentDrops(moves), values } })
+        send({ id: next, key, data: { league, teams, rosterId: me.rosterId, rows, at: got.at, brackets, earlier: pointsSoFar(before), factors, subs: subPicks(id, week), dropped, values } })
       })
+      return withDrops(ask, () => readDrops(id, week))
     },
   }
 }

@@ -18,7 +18,7 @@ import { weekNumbers, withNews, type ProjectionMode } from '../lib/scoring'
 import { isChopped, playoffWeeks, tradesOpen } from '../lib/season'
 import { carryPairs, getMatchupRows, pairRows } from '../lib/sleeper'
 import type { League, MatchupRow, Player, Team } from '../lib/types'
-import { pointsSoFar, roundWeeksOf, useLiveWeek } from '../lib/useLiveWeek'
+import { pointsSoFar, roundWeeksOf, useDrops, useLiveWeek } from '../lib/useLiveWeek'
 import { useLeagueBoard } from '../lib/useProjections'
 import type { SharedPickups } from '../lib/trade'
 import { BEST_BALL_LOW, Card, Empty, LostForGood, WeekNav, Who } from './bits'
@@ -103,6 +103,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
     [shownId],
   )
   const week = useLiveWeek(league, currentWeek, active, focusOf, teamOf, live)
+  const { dropped, failed: dropsFailed } = useDrops(league.league_id, currentWeek, week.updated)
   const subs = useSubPicks(league.league_id, currentWeek)
   // The lineups everyone has set, as the Matchup tab reads them.
   const teams = useMemo(() => withLineups(rostered, week.rows), [rostered, week.rows])
@@ -140,9 +141,9 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
   const mine = useMemo(
     () =>
       board && leagueView && future.settled
-        ? teamNow({ league, team, teams, players, currentWeek, rosWeeks, slots, bestBall, board, leagueView, pairings, week, brackets, status, seeds, noGame, live, chopped, field, keep })
+        ? teamNow({ league, team, teams, players, currentWeek, rosWeeks, slots, bestBall, board, leagueView, pairings, week, brackets, status, seeds, noGame, live, chopped, field, keep, dropped })
         : null,
-    [board, leagueView, team, teams, players, currentWeek, rosWeeks, slots, league, pairings, week, brackets, status, seeds, noGame, live, bestBall, chopped, field, keep, future.settled],
+    [board, leagueView, team, teams, players, currentWeek, rosWeeks, slots, league, pairings, week, brackets, status, seeds, noGame, live, bestBall, chopped, field, keep, dropped, future.settled],
   )
 
   // Once the week is final the page opens on the next one.
@@ -721,6 +722,11 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
           {todo.add && blocked}
           {todo.add && addStep(todo.add)}
           {listed.slice(todo.addAt)}
+          {todo.unread && (
+            <p className={`border-b border-line/60 px-4 py-2.5 text-[12.5px] last:border-b-0 ${dropsFailed ? 'text-warn' : 'text-muted'}`}>
+              {dropsFailed ? "Couldn't read this league's recent moves, so no pickup is listed here: someone just dropped would have to clear waivers first." : 'Checking who has to clear waivers before a pickup is listed here…'}
+            </p>
+          )}
           {todo.noLineup && <Empty>No lineup set in Sleeper yet. The best one is below.</Empty>}
           {todo.forWeek && (
             <p className="border-b border-line/60 px-4 py-2.5 text-[12.5px] text-muted last:border-b-0">

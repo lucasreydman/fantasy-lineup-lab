@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkDesk, lineOf, type CheckMessage, type CheckReply, type LeagueChop, type LeagueScore } from './leagueCheck'
+import { checkDesk, lineOf, withDrops, type CheckMessage, type CheckReply, type LeagueCheck, type LeagueChop, type LeagueScore } from './leagueCheck'
 import { buildLive } from './live'
 import type { League, MatchupRow, Player, Team } from './types'
 
@@ -67,6 +67,26 @@ describe('a league in one line', () => {
     expect(lineOf({ ...todo, after: none }, false).later).toBe(false)
     expect(lineOf({ ...todo, after: { ...none, drops: ['a'] } }, false)).toMatchObject({ first: null, later: true })
     expect(lineOf({ ...todo, noLineup: true, add }, false)).toMatchObject({ first: ['No lineup set in Sleeper yet'], count: 2 })
+  })
+})
+
+describe('who was dropped', () => {
+  const answer = (unread: boolean) => ({ line: { unread: unread || undefined }, score: null }) as unknown as LeagueCheck
+  const dropped = new Map([['fa', 1]])
+
+  it('is read only when a pickup is in play, and then the league is checked again with it', async () => {
+    const asked: unknown[] = []
+    let reads = 0
+    const read = async () => (reads++, dropped)
+    expect(await withDrops(async (d) => (asked.push(d), answer(false)), read)).toEqual(answer(false))
+    expect([asked, reads]).toEqual([[null], 0])
+    asked.length = 0
+    expect(await withDrops(async (d) => (asked.push(d), answer(!d)), read)).toEqual(answer(false))
+    expect([asked, reads]).toEqual([[null, dropped], 1])
+  })
+
+  it('leaves the lineup advice standing when it can’t be read', async () => {
+    expect(await withDrops(async (d) => answer(!d), async () => null)).toEqual(answer(true))
   })
 })
 

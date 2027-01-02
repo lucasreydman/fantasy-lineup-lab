@@ -417,7 +417,7 @@ function WeekLines({ line, last, week, players }: { line: LeagueLine | 'failed' 
   const game = 'chance' in score ? <ChopLine s={score} old={old} /> : <ScoreLine s={score} old={old} />
   if (!line || typeof line === 'string' || line.first) return <>{todo}{game}</>
   // Under a result, "Nothing to do" goes without saying.
-  return <>{game}{(!score.over || line.later) && todo}</>
+  return <>{game}{(!score.over || line.later || line.unread) && todo}</>
 }
 
 /** This week's game: the projected final, the score once there is one, then the result. `old`: a newer look failed, so it says when this one was. */
@@ -459,6 +459,8 @@ function TodoLine({ line, players }: { line: LeagueLine | 'failed' | 'no project
   if (!line) return <div className={said}>Checking your lineup…</div>
   if (line === 'no projections') return <div className="mt-1.5 text-[12px] text-warn">Couldn't check your lineup: Sleeper's projections are missing or incomplete</div>
   if (line === 'failed') return <div className="mt-1.5 text-[12px] text-warn">Couldn't check your lineup</div>
+  const unread = <span key="unread" className="text-warn">couldn't check pickups</span>
+  if (!line.first && line.unread) return <Dots className={said}>{'Lineup is fine'}{unread}</Dots>
   if (!line.first) return <div className={said}>{line.later ? "Nothing to do until this week's games are over" : line.forWeek ? `Nothing to do for Week ${line.forWeek} yet` : 'Nothing to do'}</div>
   const notes = [
     line.count > 1 && `${line.count} moves`,
@@ -469,6 +471,7 @@ function TodoLine({ line, players }: { line: LeagueLine | 'failed' | 'no project
     ),
     line.forWeek && `for Week ${line.forWeek}`,
     line.lock && `${line.claim ? 'claim by' : 'first lock'} ${kickLabel(line.lock)}`,
+    line.unread && unread,
   ].filter(Boolean)
   return (
     <div className="mt-1.5 text-[12.5px] leading-6">

@@ -25,6 +25,29 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
+describe('who was dropped in a league', () => {
+  const move = { status: 'complete', created: 5, status_updated: 5, adds: null, drops: { fa: 1 } }
+
+  it('is asked for once more when it fails, then left unknown, never thrown', async () => {
+    const { readDrops } = await import('./waivers')
+    let fails = 1
+    reply = (url) => (url.includes('/transactions/17') ? (fails-- > 0 ? down(500) : [move]) : [])
+    expect([...(await readDrops('L', 17))!]).toEqual([['fa', 5]])
+    reply = () => down(500)
+    expect(await readDrops('L', 17)).toBeNull()
+  })
+
+  it('is given up on when it hangs', async () => {
+    const { readDrops } = await import('./waivers')
+    reply = () => new Promise(() => undefined)
+    vi.useFakeTimers()
+    const got = readDrops('L', 17)
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(await got).toBeNull()
+    vi.useRealTimers()
+  })
+})
+
 describe('when Sleeper is down', () => {
   const HOUR = 3_600_000
   /** The device's trimmed player list, saved this long ago. */

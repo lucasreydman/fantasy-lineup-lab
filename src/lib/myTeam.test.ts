@@ -43,7 +43,7 @@ interface Setup {
   field?: number
   starters?: string[]
   /** When someone let a free agent go (ms). */
-  dropped?: Record<string, number>
+  dropped?: Record<string, number> | null
 }
 
 /** Roster 1's week in a four-team league: semifinals in Week 16, the final in Week 17. */
@@ -71,7 +71,7 @@ function run({ points, active, reserve = [], week = 16, later, states = ['final'
   const rows = teams.map((t, i) => ({ roster_id: t.rosterId, matchup_id: i < 2 ? 1 : 2, points: score[i] ?? 80 })) as unknown as MatchupRow[]
   const now = teamNow({
     ...ctx, team: teams[0], leagueView: leagueNumbers({ ...ctx, rankWeeks: rosWeeks, live }), pairings: pairRows(rows),
-    week: { rows, roundWeeks: [week], earlier: new Map(), factorOf: () => 1, dropped: new Map(Object.entries(dropped)) },
+    week: { rows, roundWeeks: [week], earlier: new Map(), factorOf: () => 1 }, dropped: dropped && new Map(Object.entries(dropped)),
     brackets, status, seeds: null, noGame: sitsOut(status), live, chopped, field, at,
   })
   return { ...now, line: lineOf(now.todo, now.weighted), final: weekFinal(live, week, projections) }
@@ -250,6 +250,15 @@ describe('a third tight end who beats the flex', () => {
     const early = { ...week, active: ['te1', 'rb1', 'te2', 'rb9'], points: { te1: 14, rb1: 10.6, te2: 8, rb9: 2, te5: 11.7 }, kickoff: sat }
     expect(run(early).todo.add).toMatchObject({ id: 'te5', drops: ['te2'] })
     expect(run({ ...early, dropped: {}, states: ['pre', 'final'] }).todo.add).toMatchObject({ id: 'te5', drops: ['te2'] })
+  })
+
+  it('stays out of the list while nobody knows who was dropped, and the lineup is still called', () => {
+    const { todo, line } = run({ ...week, points: { ...week.points, rb2: 12, te5: 14 }, dropped: null })
+    expect(todo).toMatchObject({ add: null, unread: true, claim: false, moves: [{ swap: { in: 'rb2', out: 'rb1' } }] })
+    expect(line).toMatchObject({ first: ['Start', { id: 'rb2' }, 'over', { id: 'rb1' }], unread: true })
+    // With no pickup worth a move there's nothing to find out.
+    expect(run({ ...week, points: { ...week.points, te5: 11 }, dropped: null }).todo.unread).toBe(false)
+    expect(run(week).todo.unread).toBe(false)
   })
 
   it('is no use once his own game is over, in best ball too', () => {
