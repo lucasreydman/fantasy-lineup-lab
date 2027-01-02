@@ -4,7 +4,7 @@ import { introOn, setIntro } from '../intro/when'
 import { still } from '../lib/arrive'
 import { refreshAll, refreshedAt } from '../lib/refresh'
 import { calledName, saveNickname, type Account } from '../lib/account'
-import { HOW_MADE } from '../lib/lazer'
+import { HowMade } from './HowMade'
 import type { ProjectionMode } from '../lib/scoring'
 import { leagueAvatar } from '../lib/sleeper'
 import { pickedTheme, THEMES } from '../lib/themes'
@@ -118,7 +118,7 @@ export function Settings({ account, league, team, mode, onMode, onColors, onLeag
               ))}
             </div>
             <p className="mt-2 text-[12px] text-muted">
-              {mode === 'lab' ? `${HOW_MADE} Injuries and the weather count too.` : 'The same numbers you see in Sleeper.'}{' '}
+              {mode === 'lab' ? <><HowMade /> Injuries and the weather count too.</> : 'The same numbers you see in Sleeper.'}{' '}
               <button type="button" onClick={() => setOver('how')} className="relative font-semibold text-brand after:absolute after:-inset-x-2 after:-inset-y-3 after:content-[''] hover:underline">
                 How LAZER's work
               </button>

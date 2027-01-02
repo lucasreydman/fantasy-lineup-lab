@@ -4,10 +4,10 @@ import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from
 import { edge } from '../lib/compare'
 import { useLongTerm } from '../lib/useLongTerm'
 import {
-  adviceOn, bestLineup, comparable, gapOf, headsOf, leans, otherThanList, rangeOf, reasons, seasonRead, seatOf, stillOpen, tooCloseTo, topChance, pts, weekRead,
+  adviceOn, bestLineup, comparable, gapOf, headsOf, leans, noLineYet, otherThanList, rangeOf, reasons, rowOf, seasonRead, seatOf, START, startOf, STARTS, stillOpen, tooCloseTo, topChance, pts, weekRead,
   type Advice, type Head, type Reason, type Say, type Seat,
 } from '../lib/headToHead'
-import { HOW_MADE } from '../lib/lazer'
+import { HowMade } from './HowMade'
 import { ordinal, bookNames, bookText, spreadText, statRows } from '../lib/lines'
 import { SLOT_LABEL, starterSlots } from '../lib/lineup'
 import { gameLabel, type LiveWeek } from '../lib/live'
@@ -354,7 +354,7 @@ function AdviceLine({ x, say, full, nameOf }: { x: Advice; say: (x: Say) => Reac
 function inWords(list: Reason[], most = 3) {
   const top = list.length > most + 1 ? list.slice(0, most) : list
   const rest = list.slice(top.length).reduce((s, r) => s + r.gap, 0)
-  const words = top.map((r) => `${/^(Sleeper|ESPN)/.test(r.label) ? r.label : r.label[0].toLowerCase() + r.label.slice(1)}\u00a0${plusOf(r.gap)}`)
+  const words = top.map((r) => `${/^(Sleeper|ESPN|LAZER)/.test(r.label) ? r.label : r.label[0].toLowerCase() + r.label.slice(1)}\u00a0${plusOf(r.gap)}`)
   return words.join(', ') + (list.length > top.length ? `, the rest\u00a0${plusOf(rest)}` : '')
 }
 
@@ -421,7 +421,7 @@ function Why({ a, b, scoring, who, nameOf }: { a: Head; b: Head; scoring: Record
 function Reasons({ title, of, list, a, b, gap, nameOf }: { title: string; of: 'steps' | 'from'; list: Reason[]; a: Head; b: Head; gap: number; nameOf: (id: string) => string }) {
   const most = Math.max(...list.map((r) => Math.abs(r.gap)))
   const same = Math.round(a[of].reduce((s, x) => s + x.tenths, 0) - list.reduce((s, r) => s + (r.a ?? 0), 0))
-  const val = (h: Head, x: number | null, r: Reason) => (x === null ? (r.part === 'books' && h.priced === false && h.state === 'pre' ? 'no line yet' : '–') : t1(x))
+  const val = (h: Head, x: number | null, r: Reason) => (x === null ? (r.part === 'books' && noLineYet(h) ? 'no line yet' : '–') : r.label === STARTS ? `${t1(x)} (${startOf(h)})` : t1(x))
   return (
     <section>
       <h4 className="font-sans text-[13px] font-semibold">{title}</h4>
@@ -556,20 +556,23 @@ function Grid({ heads, rows, nameOf }: { heads: Head[]; rows: Row[]; nameOf: (id
   )
 }
 
-const ORDER = ['sleeper', 'covering', 'espn', 'books', 'game', 'weather', 'hurt', 'sits', 'played']
+const ORDER = [START, 'own', 'sleeper', 'covering', 'espn', 'books', 'game', 'team', 'weather', 'alone', 'hurt', 'sits', 'played']
+/** One this version doesn't know goes after the ones it does, before his chance to play. */
+const placeOf = (part: string) => (ORDER.includes(part) ? ORDER.indexOf(part) : ORDER.indexOf('hurt') - 0.5)
 const none = (text: string): Cell => ({ value: <span className="text-[11.5px] font-normal text-faint">{text}</span> })
 
 /** LAZER's working for everyone at once, adding up to each number. */
 function StepTable({ heads, nameOf }: { heads: Head[]; nameOf: (id: string) => string }) {
   const [a] = heads
   const has = heads.some((h) => h.steps.length)
-  const parts = [...new Map(heads.flatMap((h) => h.steps.map((s) => [s.part, s.label] as const)))].sort(([x], [y]) => (ORDER.indexOf(x) + 99) % 99 - (ORDER.indexOf(y) + 99) % 99)
-  const rows: Row[] = parts.map(([part, label], i) => ({
-    label,
+  const parts = [...new Map(heads.flatMap((h) => h.steps.map((s) => [rowOf(s), s.label] as const)))].sort(([x], [y]) => placeOf(x) - placeOf(y))
+  const mixed = new Set(heads.flatMap((h) => startOf(h) ?? [])).size > 1
+  const rows: Row[] = parts.map(([part, label]) => ({
+    label: mixed && part === START ? STARTS : label,
     cells: heads.map((h) => {
-      const s = h.steps.find((x) => x.part === part)
-      if (!s) return h.steps.length && part === 'books' && h.priced === false && h.state === 'pre' ? none('no line yet') : none('–')
-      return { value: i === 0 && part === 'sleeper' ? t1(s.tenths) : <span className={s.tenths > 0 ? 'text-up' : 'text-down'}>{plusOf(s.tenths)}</span> }
+      const s = h.steps.find((x) => rowOf(x) === part)
+      if (!s) return h.steps.length && part === 'books' && noLineYet(h) ? none('no line yet') : none('–')
+      return s.first ? { value: t1(s.tenths), sub: mixed ? startOf(h) : undefined } : { value: <span className={s.tenths > 0 ? 'text-up' : 'text-down'}>{plusOf(s.tenths)}</span> }
     }),
   }))
   rows.push({ label: heads.some((h) => h.state === 'live' || h.state === 'final') ? 'Projection, pace or score' : 'Projection', strong: true, cells: heads.map((h) => ({ value: fmt1(h.points) })) })
@@ -581,7 +584,7 @@ function StepTable({ heads, nameOf }: { heads: Head[]; nameOf: (id: string) => s
             <Grid heads={heads} rows={rows} nameOf={nameOf} />
             <div className="px-2 sm:px-0">
               <More label="What the steps are">
-                <p>{HOW_MADE}</p>
+                <p><HowMade /></p>
                 <p>Each step is in your league’s points, and they add up to the projection.</p>
               </More>
             </div>
