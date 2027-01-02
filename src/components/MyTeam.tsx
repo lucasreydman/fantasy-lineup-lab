@@ -286,6 +286,8 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
   const n = teams.length
   const { restWeeks } = leagueView
   const weeksLabel = restWeeks.length > 1 ? `Weeks ${restWeeks[0]}–${restWeeks[restWeeks.length - 1]}` : `Week ${restWeeks[0]}`
+  /** This week is all that's left, so the rest of the season would only repeat it. */
+  const lastOne = restWeeks.length === 1 && restWeeks[0] === currentWeek
   const rankTone = (rank: number) => (rank <= Math.max(1, Math.round(n / 3)) ? 'text-up' : rank > n - Math.max(1, Math.round(n / 3)) ? 'text-warn' : 'text-ink')
   const playedThisSeason = team.record.wins + team.record.losses + team.record.ties > 0
   const [us, them] = game?.sides ?? []
@@ -759,20 +761,22 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
         </Card>
       )}
 
-      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-3">
+      <div className={`grid grid-cols-2 gap-2.5 ${lastOne ? 'lg:grid-cols-2' : 'lg:grid-cols-3'}`}>
         {noGame ? (
           <Tile
+            wide={lastOne}
             label={`Week ${currentWeek} ${weekDone ? 'final' : mine.now.started ? 'so far' : 'projection'}`}
             value={fmt1(mine.now.started ? mine.now.scored : mine.lineup.total)}
             note={`${ordinal(mine.weekRank)} of ${n} · no game this week, doesn't count`}
             tone="text-muted"
           />
         ) : !mine.now.started ? (
-          <Tile label={`Week ${currentWeek} projection`} value={fmt1(mine.lineup.total)} unit={notAsSet ? 'with the best lineup' : undefined} note={`${ordinal(mine.weekRank)} of ${n} this week`} tone={rankTone(mine.weekRank)} />
+          <Tile wide={lastOne} label={`Week ${currentWeek} projection`} value={fmt1(mine.lineup.total)} unit={notAsSet ? 'with the best lineup' : undefined} note={`${ordinal(mine.weekRank)} of ${n} this week`} tone={rankTone(mine.weekRank)} />
         ) : weekDone ? (
-          <Tile label={`Week ${currentWeek} final`} value={fmt1(mine.now.scored)} note={`${ordinal(mine.weekRank)} of ${n} this week`} tone={rankTone(mine.weekRank)} />
+          <Tile wide={lastOne} label={`Week ${currentWeek} final`} value={fmt1(mine.now.scored)} note={`${ordinal(mine.weekRank)} of ${n} this week`} tone={rankTone(mine.weekRank)} />
         ) : (
           <Tile
+            wide={lastOne}
             label={`Week ${currentWeek} so far`}
             value={fmt1(mine.now.scored)}
             unit={`on pace for ${fmt1(mine.lineup.total)}${notAsSet ? ' with the best lineup' : ''}`}
@@ -780,13 +784,13 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
             tone={rankTone(mine.weekRank)}
           />
         )}
-        <Tile
+        {!lastOne && <Tile
           label="Rest of season"
           value={fmt1(mine.rosAvg)}
           unit="projected a week"
           note={`${ordinal(mine.rosRank)} of ${n} · ${weeksLabel}`}
           tone={rankTone(mine.rosRank)}
-        />
+        />}
         {status && noGame && statusText ? (
           <Tile
             wide
