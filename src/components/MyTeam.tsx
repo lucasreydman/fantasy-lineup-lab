@@ -568,7 +568,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
             {x && !plan?.sitsNow && x.in !== todo.add?.id && (
               <span className={`tabular text-[14px] font-bold ${x.tossUp ? 'text-muted' : x.gain < 0 ? 'text-down' : 'text-up'}`}>
                 {gainOf(x.gain)}
-                {x.tossUp && <span className="text-[11px] font-medium"> toss-up</span>}
+                {x.tossUp && x.gain >= 1 && <span className="text-[11px] font-medium"> kickers vary a lot</span>}
               </span>
             )}
             {x && x.in === todo.add?.id && todo.addRest > 0.05 && <span className="tabular text-[14px] font-bold text-up">{gainOf(todo.addRest)}</span>}
