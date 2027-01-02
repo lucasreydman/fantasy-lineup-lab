@@ -1,4 +1,6 @@
-// GET /api/market — everything the Blend needs for the week being priced, in one
+// KEPT FOR LAZER: its recorder reads this address in production. The app only shows the lines on a player's card, and no longer projects from them.
+// Don't remove or change it until LAZER reads the sources itself.
+// GET /api/market — what the books and ESPN have on the week being priced, in one
 // call: game lines (Pinnacle, ESPN backup), consensus player props (Pinnacle +
 // Underdog) and ESPN's projections. Sources are independent; one failing never
 // blanks the others.

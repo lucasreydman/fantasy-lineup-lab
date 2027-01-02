@@ -1,6 +1,7 @@
 import { lastLeague, readAccount } from './account'
 import { DEMO_ID } from './demoId'
-import { loadBlendFeeds } from './market'
+import { loadLazer } from './lazer'
+import { loadMarket } from './market'
 import { loadReports } from './reports'
 import { getLeague, getLeagueUsers, getPlayers, getRosters, getState, getUser } from './sleeper'
 
@@ -36,7 +37,8 @@ export function startEarly() {
   }
   if (id) {
     getPlayers().catch(() => undefined)
-    loadBlendFeeds().catch(() => undefined)
+    loadLazer().catch(() => undefined)
+    loadMarket().catch(() => undefined)
     loadReports().catch(() => undefined)
   }
   const account = readAccount()

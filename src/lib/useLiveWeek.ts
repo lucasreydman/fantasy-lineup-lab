@@ -6,6 +6,7 @@ import { playoffRounds } from './power'
 import { carryPairs, getMatchupRows, getPlayerNews } from './sleeper'
 import { loadBrackets, pairFromBracket } from './settle'
 import type { League, MatchupRow } from './types'
+import { readDrops } from './waivers'
 
 const MINUTE = 60_000
 /** A copy this fresh isn't fetched again just because the tab came back to the front. */
@@ -185,4 +186,21 @@ export function useLiveWeek(
     }),
     [rows, games, brackets, anyLive, roundWeeks, earlier, factors, updated, error],
   )
+}
+
+/**
+ * When each player was last let go in this league (`recentDrops`), read again with every refresh of the scores
+ * (`updated`) but never holding them up. A failed read keeps the last good copy; `failed` is when there's none.
+ */
+export function useDrops(leagueId: string, week: number, updated: number | null): { dropped: Map<string, number> | null; failed: boolean } {
+  const [got, setGot] = useState<{ week: number; dropped: Map<string, number> | null } | null>(null)
+  const asked = useRef(0)
+  useEffect(() => {
+    if (Date.now() - asked.current < FRESH) return
+    asked.current = Date.now()
+    // A newer read isn't worth dropping this one for, so nothing is cancelled: the page is one league's.
+    void readDrops(leagueId, week).then((dropped) => setGot((old) => (dropped || old?.week !== week ? { week, dropped } : old)))
+  }, [leagueId, week, updated])
+  const now = got?.week === week ? got : null
+  return useMemo(() => ({ dropped: now?.dropped ?? null, failed: !!now && !now.dropped }), [now])
 }

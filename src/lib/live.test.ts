@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { LiveGame } from '../../shared/live'
 import { lineupAt } from './lineup'
 import { buildLive, gameLabel, nextPoll } from './live'
-import { bestNote, clocksFrom, gameFor, lastPlayers, subsFor, withLineups, type LiveLine } from './liveMatchup'
+import { clocksFrom, gameFor, lastPlayers, subsFor, withLineups, type LiveLine } from './liveMatchup'
 import { powerRankings, type PowerInput } from './power'
 import { makeScorer, weekLock, weekNumbers, withLive, withNews } from './scoring'
 import type { League, MatchupRow, Player, PlayerProjections, Team } from './types'
@@ -78,6 +78,14 @@ describe('live scoring', () => {
     expect(shown('later')).toEqual({ main: scorer.proj('later', WEEK), note: 'proj' })
     expect(shown('half')).toEqual({ main: 7, note: 'pace\u00a012.0' })
     expect(shown('done')).toEqual({ main: 22.2, note: 'proj\u00a010.0' })
+  })
+
+  it('gives no projection beside a final score when it was only worked out after kickoff', () => {
+    const base = makeScorer(projections, SCORING)
+    const late = withLive({ ...base, detail: (id, w) => ({ ...base.detail(id, w)!, late: true }) }, live, PLAYERS, SCORING)
+    const shown = (id: string) => weekNumbers(late.live(id)!.state, late.live(id)!)
+    expect(shown('done')).toEqual({ main: 22.2, note: '' })
+    expect(shown('half')).toEqual({ main: 7, note: 'pace\u00a012.0' })
   })
 
   it('cuts the rest of his game by the news from it, and leaves other games alone', () => {
@@ -177,18 +185,18 @@ describe('the week\'s game, as My team and Matchup both show it', () => {
       players: PLAYERS, week: WEEK, board: { scorer, projections }, rows, games: clocksFrom(live), roundWeeks: [WEEK], earlier: new Map(), factorOf: () => 1,
     })
 
-  it('goes by the lineups as set, and says what it would be if both set their best', () => {
+  it('goes by the lineups as set, and gives each side its chance if it alone sets its best', () => {
     // Team 2 has a man on bye in its one spot, with a better one on the bench.
     const g = play([row(1, ['later'], ['later']), row(2, ['bye'], ['bye', 'later2'])])
     expect(g.sides.map((s) => s.total.live)).toEqual([10, 0])
     expect(g.win).toBeGreaterThan(0.75)
-    expect(g.bestWin).toBeCloseTo(0.5)
-    expect(bestNote(g)).toBe('50% if both set their best')
+    // Yours is set; theirs is ten points short, and yours doesn't move with it.
+    expect(g.ifBest).toEqual([null, expect.closeTo(0.5)])
     expect(g.over).toBe(false)
   })
 
   it("keeps quiet about the best lineups when they're the ones set", () => {
-    expect(bestNote(play([row(1, ['later'], ['later']), row(2, ['later2'], ['bye', 'later2'])]))).toBeNull()
+    expect(play([row(1, ['later'], ['later']), row(2, ['later2'], ['bye', 'later2'])]).ifBest).toEqual([null, null])
   })
 
   it('counts a healthy player on IR in the best lineup, not in the one set', () => {
@@ -199,7 +207,7 @@ describe('the week\'s game, as My team and Matchup both show it', () => {
       players: PLAYERS, week: WEEK, board: { scorer, projections }, rows, games: clocksFrom(live), roundWeeks: [WEEK], earlier: new Map(), factorOf: () => 1,
     })
     expect(g.win).toBeLessThan(0.25)
-    expect(g.bestWin).toBeCloseTo(0.5)
+    expect(g.ifBest).toEqual([expect.closeTo(0.5), null])
   })
 
   it('is over once everyone in both lineups has played, whoever sat', () => {
@@ -219,7 +227,7 @@ describe('the week\'s game, as My team and Matchup both show it', () => {
     // His lineup is final for now, but the man on the bench could still beat it.
     expect(g.sides[0].total.yetToPlay).toBe(1)
     expect(g.over).toBe(false)
-    expect(bestNote(g)).toBeNull()
+    expect(g.ifBest).toEqual([null, null])
   })
 })
 

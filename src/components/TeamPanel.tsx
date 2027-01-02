@@ -1,5 +1,5 @@
 import { type ReactNode } from 'react'
-import type { BlendResult } from '../lib/blend'
+import type { Detail } from '../lib/lazer'
 import type { Flag } from '../lib/flags'
 import type { PlayerLive } from '../lib/scoring'
 import { moveTags, type TeamEval } from '../lib/trade'
@@ -25,9 +25,9 @@ interface Props {
   players: Map<string, Player>
   projections: Map<string, PlayerProjections>
   points: (id: string, week: number) => number
-  detail: (id: string, week: number) => BlendResult | null
+  detail: (id: string, week: number) => Detail | null
   /** His stats and betting lines in Sleeper mode (`Scorer.card`). */
-  card?: (id: string, week: number) => BlendResult | null
+  card?: (id: string, week: number) => Detail | null
   /** Where a player's game stands, when the week on screen is the one in progress. */
   liveOf: (id: string) => PlayerLive | null
   horizonPoints: (id: string) => number

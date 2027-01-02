@@ -132,8 +132,29 @@ export default defineConfig({
             options: { cacheName: 'lineuplab-dynasty', expiration: { maxEntries: 200, maxAgeSeconds: 30 * 86400, purgeOnQuotaError: true } },
           },
           {
-            // Our market feeds: fresh when online, last good copy when not. Not the player list: the app keeps its own copy.
-            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/api/') && url.pathname !== '/api/players',
+            // The projections. Kept apart so nothing pushes them out, and for two weeks: the app says how old they are.
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname === '/api/lazer',
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'lineuplab-lazer',
+              networkTimeoutSeconds: 12,
+              expiration: { maxEntries: 1, maxAgeSeconds: 14 * 86400 },
+              plugins: [
+                {
+                  // An error page counts as no answer, so the copy on the device is used. Copied into the worker as text.
+                  fetchDidSucceed: async ({ response }) => {
+                    if (!response.ok) throw new Error(String(response.status))
+                    return response
+                  },
+                  // An answer that may lack a week is shown, but never replaces the copy on the device.
+                  cacheWillUpdate: async ({ response }) => (response.ok && !/no-store/.test(response.headers.get('cache-control') ?? '') ? response : null),
+                },
+              ],
+            },
+          },
+          {
+            // Our other feeds: fresh when online, last good copy when not. Not the player list: the app keeps its own copy.
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/api/') && url.pathname !== '/api/players' && url.pathname !== '/api/lazer',
             handler: 'NetworkFirst',
             options: { cacheName: 'lineuplab-api', networkTimeoutSeconds: 8, expiration: { maxEntries: 10, maxAgeSeconds: 86400 } },
           },
@@ -165,6 +186,9 @@ export default defineConfig({
                 {
                   cacheKeyWillBeUsed: async ({ request, mode }) =>
                     mode === 'read' && /[?&]fresh=\d+$/.test(request.url) ? request : request.url.replace(/[?&](fresh|since)=\d+$/, ''),
+                  // Marked as kept, so the app knows its injury tags may be old (src/lib/sleeper.ts).
+                  cachedResponseWillBeUsed: async ({ cachedResponse }) =>
+                    cachedResponse && new Response(cachedResponse.body, { headers: { 'content-type': 'application/json', 'x-kept': '1' } }),
                 },
               ],
             },

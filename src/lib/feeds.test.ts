@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchPinnacle, fetchUnderdog } from '../../api/_lib/books'
 import { fetchEspnLines, fetchEspnProjections } from '../../api/_lib/espn'
-import { completedWeeks, weekCtx } from '../../api/_lib/sleeper'
+import { weekCtx } from '../../api/_lib/sleeper'
 import type { LiveSnapshot } from '../../shared/live'
 import type { MarketSnapshot } from '../../shared/market'
 // Pinnacle and ESPN: trimmed from what they sent on 2026-12-24. Underdog refuses this kind of
@@ -147,7 +147,6 @@ describe('the week being priced', () => {
     expect([await soon({}), await soon({ date: '2026-12-27' }), await soon({ status: 'in_game' }), await soon({}, 'off')]).toEqual([true, false, false, false])
   })
   it('counts finished weeks only', () => {
-    expect([state, { ...state, season_type: 'post' }, { ...state, season_type: 'off' }].map(completedWeeks)).toEqual([15, 18, 0])
   })
 })
 

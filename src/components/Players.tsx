@@ -5,12 +5,13 @@ import {
   chanceToPlay, edgeReliability, liveReliability, rankPlayers, returnOdds, type PlayerRank, type PlayerRankings, type PositionMath, type ReturnOdds,
 } from '../lib/playerRanks'
 import { gameLabel, type LiveWeek } from '../lib/live'
-import type { ProjectionMode } from '../lib/scoring'
+import { weekNumbers, type ProjectionMode } from '../lib/scoring'
 import { playoffWeeks, tradesOpen } from '../lib/season'
 import type { League, Player, Team } from '../lib/types'
 import { useLeagueBoard, type LeagueBoard } from '../lib/useProjections'
 import type { SharedPickups } from '../lib/trade'
-import { BoardSheet, opponentOf, weatherOf } from './BoardSheet'
+import { weatherAt } from '../lib/lazer'
+import { BoardSheet, opponentOf } from './BoardSheet'
 import { WeatherMark } from './Weather'
 import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
@@ -20,6 +21,7 @@ import { LongTermPlayers } from './LongTerm'
 import { useCompare } from '../lib/compare'
 import { CompareSwitch, VsSleeper } from './Compare'
 import { ValueTrends } from './ValueTrends'
+import { NoNumbers } from './NoNumbers'
 import { ProjectionNote } from './ProjectionNote'
 import { LostForGood, Who } from './bits'
 import { Dots, fmt1, gainOf, GradeChip, InjuryTag, PlayerAvatar, plainError, posColor, PosText, PracticeNote, signed, solid, TeamAvatar } from './ui'
@@ -185,7 +187,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, li
   // Rankings rate everyone on the same games (see rankPlayers' `left`): a rate per game from what's
   // still to be played, over every game from this week on.
   const rankWeeks = rosWeeks
-  const { board, error, retry } = useLeagueBoard(league, players, currentWeek, lastWeek, mode, live, refresh)
+  const { board, error, gap, retry } = useLeagueBoard(league, players, currentWeek, lastWeek, mode, live, refresh)
   // Ranked in the background, a step behind the feeds, for the same reason.
   const { scorer, projections } = useScored(board, rankWeeks) ?? {}
 
@@ -227,6 +229,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, li
   const pickups = shared?.rosterId === meRosterId ? shared.list : null
 
   const arrived = useArrived(!!board && !!rankings)
+  if (gap) return <NoNumbers gap={gap} without="Rankings, values and pickups need projections." retry={retry} />
   if (error)
     return (
       <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
@@ -311,7 +314,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, li
             What's Value?
           </button>
         </div>
-        <ProjectionNote mode={mode} blend={board.blend} />
+        <ProjectionNote mode={mode} replay={league.replay} />
       </div>
 
       {help && <Help rankings={rankings} unit={unit} />}
@@ -705,7 +708,7 @@ function RankList({
                     {opp && (
                       <span className="text-faint">
                         {opp === 'BYE' ? 'bye' : opp}
-                        {opp !== 'BYE' && (!lv || lv.state === 'pre') && <WeatherMark weather={weatherOf(board, p, currentWeek)} pos={r.pos} />}
+                        {opp !== 'BYE' && (!lv || lv.state === 'pre') && <WeatherMark weather={weatherAt(board.lazer, p, currentWeek)} pos={r.pos} />}
                       </span>
                     )}
                     {lv && lv.state !== 'pre' && (
@@ -745,9 +748,9 @@ function RankList({
                 <span className={`tabular w-14 text-right lg:w-11 text-[13.5px] font-semibold ${r.value < 0 ? 'text-muted' : ''}`}>
                   {signed(r.value, 1)}
                   <span className="block text-[10.5px] font-normal whitespace-nowrap text-muted lg:hidden">
-                    {win === 'week' ? (lv?.state === 'final' ? `proj ${fmt1(lv.before)}` : `${lv?.state === 'live' ? 'pace' : 'proj'} ${fmt1(r.total)}`) : `${fmt1(r.ppg)}/g`}
+                    {win === 'week' ? (lv?.state === 'final' ? weekNumbers('final', lv).note : `${lv?.state === 'live' ? 'pace' : 'proj'} ${fmt1(r.total)}`) : `${fmt1(r.ppg)}/g`}
                   </span>
-                  <VsSleeper ours={win !== 'week' ? r.ppg : lv?.state === 'live' ? null : lv?.state === 'final' ? lv.before : r.total} sleeper={sleeperOf(r.id)} />
+                  <VsSleeper ours={win !== 'week' ? r.ppg : lv?.state === 'live' ? null : lv?.state === 'final' ? (lv.late ? null : lv.before) : r.total} sleeper={sleeperOf(r.id)} />
                 </span>
               </span>
             </button>

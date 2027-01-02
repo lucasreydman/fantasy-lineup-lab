@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { blendLabel, type BlendPart, type BlendResult } from '../lib/blend'
+import { shownSteps, type Detail } from '../lib/lazer'
 import { gameLabel } from '../lib/live'
 import { weekNumbers, type PlayerLive } from '../lib/scoring'
 import type { Player, PlayerProjections } from '../lib/types'
@@ -10,7 +10,7 @@ import { GameOdds, hasStats, StatLines } from './Lines'
 import { PlayerSheet } from './PlayerSheet'
 import { WeatherMark } from './Weather'
 import { PhoneAction, RowActionsInline, type RowAction } from './RowActions'
-import { Dots, fmt, InjuryTag, PlayerAvatar, PosText, PracticeNote, signed, SlotBadge, solid, tierColor, TIER_HINT } from './ui'
+import { Dots, fmt, fmt1, InjuryTag, PlayerAvatar, PosText, PracticeNote, signed, SlotBadge, solid, tierColor, TIER_HINT } from './ui'
 
 export type RowTag =
   | 'acquired' | 'elevated' | 'benched' | 'drop' | 'autodrop' | 'traded'
@@ -67,9 +67,9 @@ const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'neares
 
 /**
  * The points column, a button: tap (or click) for his projected stats beside the betting lines and,
- * with Lineup Lab projections on, how Sleeper's number was adjusted.
+ * with LAZER projections on, how Sleeper's number was adjusted.
  */
-function PointsCell({ blend, card, pos, children }: { blend: BlendResult | null; card: BlendResult | null; pos: string; children: ReactNode }) {
+function PointsCell({ blend, card, pos, children }: { blend: Detail | null; card: Detail | null; pos: string; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -87,7 +87,6 @@ function PointsCell({ blend, card, pos, children }: { blend: BlendResult | null;
         {children}
       </div>
     )
-  const parts = Object.entries(shown.contrib) as [BlendPart, number][]
   return (
     <div ref={ref} className="relative w-14 shrink-0 sm:w-16">
       <button
@@ -102,14 +101,14 @@ function PointsCell({ blend, card, pos, children }: { blend: BlendResult | null;
       {open && (
         <div ref={intoView} className="pop-in absolute top-full right-0 z-20 mt-1 w-72 scroll-mb-28 rounded-xl bg-panel-3 p-3 text-[12px] shadow-2xl ring-1 ring-line">
           {blend && <div className="mb-1.5 text-[12px] font-semibold text-muted">How we got here</div>}
-          <Line label="Sleeper's projection" value={fmt(shown.sleeper)} />
-          {parts.map(([k, v]) => (
-            <Line key={k} label={blendLabel(k, v)} value={signed(v)} tone={v > 0 ? 'up' : 'down'} />
+          {!blend && <Line label="Sleeper's projection" value={fmt1(shown.sleeper)} />}
+          {blend && shownSteps(blend.steps, blend.points).map((s, i) => (
+            <Line key={s.part} label={s.label} value={i ? signed(s.points, 1) : fmt1(s.points)} tone={!i ? undefined : s.points > 0 ? 'up' : 'down'} />
           ))}
-          {blend && !parts.length && <div className="py-0.5 text-faint">No adjustments this week</div>}
+          {blend && !blend.steps.length && <div className="py-0.5 text-faint">Nothing is expected of him this week</div>}
           {blend && (
             <div className="mt-1.5 border-t border-line pt-1.5">
-              <Line label="Lineup Lab" value={fmt(blend.points)} strong />
+              <Line label="LAZER" value={fmt1(blend.points)} strong />
             </div>
           )}
           {hasStats(shown, pos) && (
@@ -150,9 +149,9 @@ interface Props {
   dragData?: string
   draggable?: boolean
   dimmed?: boolean
-  blend?: BlendResult | null
+  blend?: Detail | null
   /** His stats and betting lines when there's no `blend`, in Sleeper mode. */
-  card?: BlendResult | null
+  card?: Detail | null
   note?: ReactNode
   actions?: RowAction[]
   /** Injury / status / news flags, shown as icons here and in full on the player card */
@@ -270,7 +269,7 @@ export function PlayerRow({
             </div>
           )
         )}
-        {!bye && <VsSleeper ours={!playing ? points : playing.state === 'final' ? playing.before : null} sleeper={blend?.sleeper} />}
+        {!bye && <VsSleeper ours={!playing ? points : playing.state === 'final' && !playing.late ? playing.before : null} sleeper={blend?.sleeper} />}
       </PointsCell>
       {sheet && (
         <PlayerSheet

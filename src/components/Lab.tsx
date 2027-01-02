@@ -1,7 +1,7 @@
 import { Arrow, Picker } from './Picker'
 import { teamChoice } from './teamChoice'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { BlendResult } from '../lib/blend'
+import { lazerGap, useLazer, withOpponents } from '../lib/lazer'
 import { irEligible, rosterLimit, starterSlots } from '../lib/lineup'
 import { tradesClosed } from '../lib/labWords'
 import type { LiveWeek } from '../lib/live'
@@ -10,14 +10,15 @@ import { LAST_NFL_WEEK, playoffWeeks } from '../lib/season'
 import { getProjectionsFor, preloadProjections } from '../lib/sleeper'
 import { emptyPlan, evaluateTeam, type EvalContext, type TeamEnv, type TeamPlan } from '../lib/trade'
 import type { League, Player, PlayerProjections, Team } from '../lib/types'
-import { freeAgentShortlist } from '../lib/waivers'
+import { freeAgentShortlist, positionLimit } from '../lib/waivers'
 import { HorizonPicker, Impact, type Horizon } from './Impact'
-import { availabilityOn, useAbsences, useBlend } from '../lib/useProjections'
+import { useAbsences, useOdds, withOdds } from '../lib/useProjections'
 import { playerFlags, type Flag } from '../lib/flags'
 import { DropDock } from './DropDock'
 import { opponentLabel } from './PlayerRow'
 import { PlayerSheet } from './PlayerSheet'
 import { CompareSwitch } from './Compare'
+import { NoNumbers, PlainRoster } from './NoNumbers'
 import { ProjectionNote } from './ProjectionNote'
 import { TradeAlerts } from './TradeAlerts'
 import { useArrived } from '../lib/arrive'
@@ -79,7 +80,15 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
   const [fetched, setProjections] = useState<Map<string, PlayerProjections>>(new Map())
   /** Everyone's weeks still to play, as every other tab has them: a backup's points depend on teammates nobody here has. */
   const [everyone, setEveryone] = useState<Map<string, PlayerProjections> | null>(null)
-  const blend = useBlend(players, refresh)
+  const { lazer, settled, retry } = useLazer(refresh)
+  const odds = useOdds(players, refresh)
+  const lab = mode === 'lab'
+  const gap = useMemo(
+    () => (lab && settled ? lazerGap(lazer, league.season, range(currentWeek, Math.max(currentWeek, playoffWeeks(league.settings).end))) : null),
+    [lab, settled, lazer, league, currentWeek],
+  )
+  /** The numbers picked are in. Until then nothing is counted or shown with Sleeper's in their place. */
+  const ready = !lab || (!!lazer && !gap)
   const [freeAgents, setFreeAgents] = useState<string[] | null>(null)
 
   const me = teams.find((t) => t.rosterId === meId) ?? teams[0]
@@ -156,7 +165,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
   // The per-player feed has no line both for a bye and for a player it doesn't project
   // (hurt, usually). This week's slate settles which: if his team has a game, it's no bye.
   const slateKey = liveNow ? [...liveNow.games.entries()].map(([team, g]) => `${team}:${g.home}`).sort().join() : ''
-  const projections = useMemo(() => {
+  const sleepers = useMemo(() => {
     const all = everyone ? new Map(everyone) : fetched
     if (everyone) {
       // A week the shared copy covers is its word alone: no line there means he isn't expected to play.
@@ -179,25 +188,19 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
     return out ?? all
   }, [fetched, everyone, slateKey, players, currentWeek, league.settings])
 
-  // The projection model is rebuilt only when its inputs change; the live week is a thin layer on top.
+  const projections = useMemo(() => (lab && lazer ? withOpponents(sleepers, lazer, range(currentWeek, LAST_NFL_WEEK)) : sleepers), [sleepers, lab, lazer, currentWeek])
+
+  // Scored again only when its inputs change; the live week is a thin layer on top.
   const base = useMemo(
-    () => makeScorer(projections, league.scoring_settings, mode === 'lab' && blend.ctx ? { ctx: blend.ctx, players, current: currentWeek } : null, blend.ctx && { ctx: blend.ctx, players }),
-    [projections, league.scoring_settings, mode, blend.ctx, players, currentWeek],
+    // Before LAZER's numbers are in, `ready` keeps these off the screen.
+    () => makeScorer(projections, league.scoring_settings, { lazer, players, odds, lab: lab && !!lazer }),
+    [projections, league.scoring_settings, lab, lazer, odds, players],
   )
   const absences = useAbsences(league.season, currentWeek, refresh)
   const scorer = useMemo(
-    () => availabilityOn(withLive(base, liveNow, players, league.scoring_settings), players, currentWeek, absences, liveNow),
-    [base, liveNow, players, league.scoring_settings, currentWeek, absences],
+    () => withOdds(withLive(base, liveNow, players, league.scoring_settings), lab, players, currentWeek, absences, liveNow),
+    [base, lab, liveNow, players, league.scoring_settings, currentWeek, absences],
   )
-  // In a later week the points count the odds he (or the starter ahead of him) sits; the
-  // breakdown has to end on the same number.
-  const detail = (id: string, week: number): BlendResult | null => {
-    const d = scorer.detail(id, week)
-    if (!d || week <= currentWeek) return d
-    const points = scorer.points(id, week)
-    const odds = Math.round((points - d.points) * 100) / 100
-    return odds ? { ...d, points, contrib: { ...d.contrib, health: odds } } : d
-  }
   const bestBall = league.settings.best_ball === 1
 
   const view: EvalContext = useMemo(
@@ -234,7 +237,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
   // by the team trading for him.
   const env = (pool: string[] | null, team: Team): TeamEnv => {
     const lock = weekLock(scorer, team, bestBall)
-    return { view: { ...view, lock }, decide: { ...decide, lock }, irSlots, irEligible: isIrEligible, pool, posOf }
+    return { view: { ...view, lock }, decide: { ...decide, lock }, irSlots, irEligible: isIrEligible, pool, posOf, positionLimit: positionLimit(league.settings) }
   }
 
   // You first, then your partner from whatever free agents you didn't take.
@@ -286,8 +289,8 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
 
   const horizonPoints = (id: string) => view.weeks.reduce((s, w) => s + scorer.points(id, w), 0)
   const pickerPoints = useCallback(
-    (id: string) => (projections.has(id) ? view.weeks.reduce((s, w) => s + scorer.points(id, w), 0) : null),
-    [projections, view.weeks, scorer],
+    (id: string) => (ready && projections.has(id) ? view.weeks.reduce((s, w) => s + scorer.points(id, w), 0) : null),
+    [ready, projections, view.weeks, scorer],
   )
 
   // Injury / status / news flags, judged on the rest of the season like the roster moves.
@@ -370,7 +373,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
     else if (owns(partner, id)) setReceive((r) => toggle(r, id, !r.includes(id)))
   }
 
-  const arrived = useArrived(missing === 0)
+  const arrived = useArrived(ready && missing === 0)
   const closed = tradesClosed(league, currentWeek)
   const weekIdx = view.weeks.indexOf(viewWeek)
 
@@ -380,7 +383,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
     players,
     projections,
     points: scorer.points,
-    detail,
+    detail: scorer.detail,
     card: scorer.card,
     liveOf: (id: string) => (viewWeek === scorer.liveWeek ? scorer.live(id) : null),
     horizonPoints,
@@ -426,6 +429,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
       </div>
 
       <TradeBar
+        hint={!gap}
         myName={me.name}
         partnerName={partner.name}
         myPool={allPlayers(me)}
@@ -457,10 +461,19 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
           value={horizon}
           onChange={setHorizon}
         />
-        <ProjectionNote mode={mode} blend={blend} />
+        <ProjectionNote mode={mode} replay={league.replay} />
       </div>
 
-      {missing > 0 && tried === wanted ? (
+      {gap ? (
+        <>
+          <NoNumbers gap={gap} without="A trade can't be judged without projections. Both rosters are below." retry={retry} />
+          <div className="grid items-start gap-4 md:grid-cols-2">
+            {[me, partner].map((t) => (
+              <PlainRoster key={t.rosterId} league={league} team={t} players={players} live={live} />
+            ))}
+          </div>
+        </>
+      ) : missing > 0 && tried === wanted ? (
         <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
           <p className="text-[13px] text-down">
             Couldn't load every player's projection, so there are no lineups to show.
@@ -476,9 +489,9 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
       ) : !arrived ? (
         <Loader
           id="trade"
-          done={missing === 0}
+          done={ready && missing === 0}
           bones={5}
-          steps={[{ says: ['Reading both rosters…', "Projecting every player's week…", 'Setting both best lineups…'], done: 1 - missing / wanted.ids.length }]}
+          steps={[{ says: ['Reading both rosters…', "Projecting every player's week…", 'Setting both best lineups…'], done: 1 - missing / wanted.ids.length }, { says: ["Waiting for LAZER's projections…"], done: ready }]}
         />
       ) : (
         <>
@@ -508,7 +521,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
             )}
           </div>
 
-          <CompareSwitch lab={mode === 'lab' && !!blend.ctx} className="rounded-xl bg-panel px-4" />
+          <CompareSwitch lab={lab} className="rounded-xl bg-panel px-4" />
           <div className="grid items-start gap-4 xl:grid-cols-2">
             <TeamPanel {...panelFor(me, 'me')} label="You" team={me} otherTeamName={partner.name} ev={meEval} />
             <TeamPanel {...panelFor(partner, 'partner')} label="Trade partner" team={partner} otherTeamName={me.name} ev={partnerEval} />
@@ -517,7 +530,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
       )}
 
       <DropDock me={me} partner={partner} />
-      {card && (
+      {card && ready && (
         <PlayerSheet
           id={card}
           player={players.get(card)}
@@ -525,7 +538,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
           week={viewWeek}
           opponent={opponentLabel(projections.get(card), viewWeek)}
           points={scorer.points(card, viewWeek)}
-          blend={detail(card, viewWeek)}
+          blend={scorer.detail(card, viewWeek)}
           card={scorer.card?.(card, viewWeek)}
           live={viewWeek === scorer.liveWeek ? scorer.live(card) : null}
           onClose={closeCard}

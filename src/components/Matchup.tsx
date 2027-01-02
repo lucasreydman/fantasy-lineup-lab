@@ -4,7 +4,7 @@ import { describeStatus, matchName, playoffSeeds, roundOfWeek, seasonStatus, sid
 import { chopFor, chopLabel, chopTone, type Chop } from '../lib/chopped'
 import { pickSub, useSubPicks } from '../lib/autoSubs'
 import type { GameWeather } from '../../shared/weather'
-import { allPlayed, bestNote, gameFor, lastPlayers, winLabel, type AutoSub, type LastPlayers, type LiveLine, type Side, type Starter } from '../lib/liveMatchup'
+import { allPlayed, gameFor, lastPlayers, winLabel, type AutoSub, type LastPlayers, type LiveLine, type Side, type Starter } from '../lib/liveMatchup'
 import { playoffRounds } from '../lib/power'
 import { weekNumbers, type ProjectionMode } from '../lib/scoring'
 import { isChopped } from '../lib/season'
@@ -14,7 +14,8 @@ import { useLeagueBoard } from '../lib/useProjections'
 import { NumberKeyButton } from './NumberKey'
 import { useLiveWeek } from '../lib/useLiveWeek'
 import type { LiveWeek } from '../lib/live'
-import { BoardSheet, opponentOf, weatherOf } from './BoardSheet'
+import { weatherAt } from '../lib/lazer'
+import { BoardSheet, opponentOf } from './BoardSheet'
 import { WeatherMark } from './Weather'
 import { BEST_BALL_LOW } from './bits'
 import { useArrived } from '../lib/arrive'
@@ -22,6 +23,7 @@ import { Loader } from './Loader'
 import { Arrow, Picker } from './Picker'
 import { nameWrap, shortName } from './PlayerRow'
 import { CompareSwitch, VsSleeper } from './Compare'
+import { NoNumbers, PlainRoster } from './NoNumbers'
 import { ProjectionNote } from './ProjectionNote'
 import { Dots, fmt1, glue, InjuryTag, PlayerAvatar, PosText, plainError, PracticeNote, SlotBadge, solid, TeamAvatar } from './ui'
 
@@ -51,7 +53,7 @@ const isTitle = (label: string) => label !== 'Consolation' && !label.includes('p
 export function Matchup({ league, teams, players, currentWeek, over: seasonOver = false, meRosterId, mode, active, pick, onPick, live: appLive, refresh }: Props) {
   const round = roundOfWeek(league.settings, currentWeek)
   const lastRoundWeek = Math.max(currentWeek, ...(round > 0 ? (playoffRounds(league.settings)[round - 1] ?? []) : []))
-  const { board, error, retry } = useLeagueBoard(league, players, currentWeek, lastRoundWeek, mode, appLive, refresh)
+  const { board, error, gap, retry } = useLeagueBoard(league, players, currentWeek, lastRoundWeek, mode, appLive, refresh)
   const [showBench, setShowBench] = useState(false)
   const [card, setCard] = useState<string | null>(null)
   const closeCard = useCallback(() => setCard(null), [])
@@ -140,6 +142,84 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
   )
 
   const arrived = useArrived(!!board && !!rows)
+  const pointsIn = (id: number) => (rows?.find((r) => r.roster_id === id)?.points ?? 0) + (live.earlier.get(id) ?? 0)
+  const myStatus = status ? describeStatus(status, nameOf, brackets ?? undefined) : null
+  const header = (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 className="text-xl font-bold">
+          Week {currentWeek} {seasonOver ? 'results' : chopped ? 'survival' : 'matchup'}
+          {!seasonOver && myStatus && status?.kind !== 'regular' && (
+            <span className={`ml-2 align-middle rounded-full px-2.5 py-0.5 text-[11px] font-bold ${TONE_CLASS[myStatus.tone]}`}>{myStatus.pill}</span>
+          )}
+        </h2>
+        {!seasonOver && <Dots className="mt-0.5 text-[12.5px] text-muted">
+          Live from Sleeper
+          {updated && <span>updated {solid(new Date(updated).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))}</span>}
+          {live.error ? <span className="text-down">couldn't refresh</span> : anyLive && active && <span>refreshes every minute while games are on</span>}
+          <button type="button" onClick={live.refresh} className="relative font-semibold text-brand after:absolute after:-inset-3 after:content-[''] hover:underline">
+            Refresh
+          </button>
+        </Dots>}
+        {!seasonOver && myStatus?.unofficial && <p className="mt-0.5 text-[12px] text-muted">{unofficialNote(myStatus.unofficial)}</p>}
+      </div>
+      {!seasonOver && <ProjectionNote mode={mode} replay={league.replay} />}
+    </div>
+  )
+  // Runs to the screen's edges, so a card cut off there reads as more to scroll to.
+  const games = rows && (
+    <div className="-mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 py-1" role="tablist" aria-label="Games this week">
+      {pairings.map((p) => {
+        const on = !!selected && pairKey(p) === pairKey(selected)
+        const mine = p.includes(meRosterId)
+        const lead = pointsIn(p[0]) === pointsIn(p[1]) ? null : pointsIn(p[0]) > pointsIn(p[1]) ? p[0] : p[1]
+        return (
+          <button
+            key={pairKey(p)}
+            type="button"
+            role="tab"
+            aria-selected={on}
+            onClick={() => onPick(pairKey(p))}
+            className={`w-52 shrink-0 snap-start rounded-xl px-3 py-2 text-left transition ${
+              on ? 'bg-panel-2 ring-2 ring-brand' : 'bg-panel ring-1 ring-transparent hover:bg-panel-2'
+            }`}
+          >
+            <Dots className={`mb-1.5 text-[10.5px] font-semibold ${mine ? 'text-brand' : 'text-muted'}`}>
+              {mine ? `Your game · ${labelOf(p)}` : labelOf(p)}
+            </Dots>
+            {p.map((id) => (
+              <div key={id} className="flex items-center gap-2 py-0.5">
+                <TeamAvatar url={byId.get(id)?.avatarUrl ?? null} name={nameOf(id)} size={18} />
+                <span
+                  className={`min-w-0 flex-1 break-words text-[12.5px] ${id === lead ? 'font-semibold text-ink' : 'text-muted'} ${
+                    id === meRosterId ? 'text-brand' : ''
+                  }`}
+                >
+                  {nameOf(id)}
+                </span>
+                <span className={`tabular shrink-0 text-[12.5px] ${id === lead ? 'font-bold text-ink' : 'text-muted'}`}>{fmt1(pointsIn(id))}</span>
+              </div>
+            ))}
+          </button>
+        )
+      })}
+    </div>
+  )
+  if (gap && rows) {
+    const shown = selected ?? [...teams].filter((t) => t.eliminated === undefined).sort((a, b) => pointsIn(a.rosterId) - pointsIn(b.rosterId)).map((t) => t.rosterId)
+    return (
+      <div className="space-y-4">
+        {header}
+        <NoNumbers gap={gap} without={`${chopped ? 'Each team’s chance of going out needs' : 'Win chances and projected scores need'} projections. Lineups and live scores are below.`} retry={retry} />
+        {pairings.length > 0 && games}
+        <div className="grid items-start gap-4 md:grid-cols-2">
+          {shown.map((id) => (
+            <PlainRoster key={id} league={league} team={byId.get(id)!} players={players} live={appLive} row={rows.find((r) => r.roster_id === id)} earlier={live.earlier.get(id)} me={id === meRosterId} />
+          ))}
+        </div>
+      </div>
+    )
+  }
   if (error || loadError)
     return (
       <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
@@ -169,16 +249,16 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
       />
     )
 
-  const myStatus = status ? describeStatus(status, nameOf, brackets ?? undefined) : null
   const playing = !!pairings.find((p) => p.includes(meRosterId))
   const win = game?.win ?? 0.5
   const over = !!game?.over
-  const best = game && bestNote(game)
+  const mySide = game ? game.sides.findIndex((s) => s.team.rosterId === meRosterId) : -1
+  const best = over ? null : (game?.ifBest[mySide] ?? null)
   const last = game && lastPlayers(game, league.settings.best_ball === 1)
 
   const sleeperOf = (id: string) => board.scorer.detail(id, currentWeek)?.sleeper
   const opponent = (id: string) => opponentOf(board.projections.get(id), currentWeek)
-  const weather = (id: string) => weatherOf(board, players.get(id), currentWeek)
+  const weather = (id: string) => weatherAt(board.lazer, players.get(id), currentWeek)
   const starterCell = (s: Starter | undefined, right = false) => (
     <div className="min-w-0">
       <PlayerCell line={s?.line ?? null} players={players} sleeper={sleeperOf} opponent={opponent} weather={weather} onOpen={seasonOver ? undefined : setCard} right={right} />
@@ -190,26 +270,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold">
-            Week {currentWeek} {seasonOver ? 'results' : chop ? 'survival' : 'matchup'}
-            {!seasonOver && myStatus && status?.kind !== 'regular' && (
-              <span className={`ml-2 align-middle rounded-full px-2.5 py-0.5 text-[11px] font-bold ${TONE_CLASS[myStatus.tone]}`}>{myStatus.pill}</span>
-            )}
-          </h2>
-          {!seasonOver && <Dots className="mt-0.5 text-[12.5px] text-muted">
-            Live from Sleeper
-            {updated && <span>updated {solid(new Date(updated).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))}</span>}
-            {live.error ? <span className="text-down">couldn't refresh</span> : anyLive && active && <span>refreshes every minute while games are on</span>}
-            <button type="button" onClick={live.refresh} className="relative font-semibold text-brand after:absolute after:-inset-3 after:content-[''] hover:underline">
-              Refresh
-            </button>
-          </Dots>}
-          {!seasonOver && myStatus?.unofficial && <p className="mt-0.5 text-[12px] text-muted">{unofficialNote(myStatus.unofficial)}</p>}
-        </div>
-        {!seasonOver && <ProjectionNote mode={mode} blend={board.blend} />}
-      </div>
+      {header}
 
       {!seasonOver && status && status.kind !== 'regular' && !playing && myStatus && (
         <div className={`rounded-2xl px-4 py-3 text-[13px] ring-1 ${status.kind === 'bye' ? 'bg-brand/[0.07] ring-brand/30' : 'bg-panel ring-line'}`}>
@@ -242,44 +303,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
         </div>
       ) : (
         <>
-          {/* Runs to the screen's edges, so a card cut off there reads as more to scroll to. */}
-          <div className="-mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 py-1" role="tablist" aria-label="Games this week">
-            {pairings.map((p) => {
-              const on = !!selected && pairKey(p) === pairKey(selected)
-              const mine = p.includes(meRosterId)
-              const pts = (id: number) => (rows.find((r) => r.roster_id === id)?.points ?? 0) + (live.earlier.get(id) ?? 0)
-              const lead = pts(p[0]) === pts(p[1]) ? null : pts(p[0]) > pts(p[1]) ? p[0] : p[1]
-              return (
-                <button
-                  key={pairKey(p)}
-                  type="button"
-                  role="tab"
-                  aria-selected={on}
-                  onClick={() => onPick(pairKey(p))}
-                  className={`w-52 shrink-0 snap-start rounded-xl px-3 py-2 text-left transition ${
-                    on ? 'bg-panel-2 ring-2 ring-brand' : 'bg-panel ring-1 ring-transparent hover:bg-panel-2'
-                  }`}
-                >
-                  <Dots className={`mb-1.5 text-[10.5px] font-semibold ${mine ? 'text-brand' : 'text-muted'}`}>
-                    {mine ? `Your game · ${labelOf(p)}` : labelOf(p)}
-                  </Dots>
-                  {p.map((id) => (
-                    <div key={id} className="flex items-center gap-2 py-0.5">
-                      <TeamAvatar url={byId.get(id)?.avatarUrl ?? null} name={nameOf(id)} size={18} />
-                      <span
-                        className={`min-w-0 flex-1 break-words text-[12.5px] ${id === lead ? 'font-semibold text-ink' : 'text-muted'} ${
-                          id === meRosterId ? 'text-brand' : ''
-                        }`}
-                      >
-                        {nameOf(id)}
-                      </span>
-                      <span className={`tabular shrink-0 text-[12.5px] ${id === lead ? 'font-bold text-ink' : 'text-muted'}`}>{fmt1(pts(id))}</span>
-                    </div>
-                  ))}
-                </button>
-              )
-            })}
-          </div>
+          {games}
 
           {sides && (
             <>
@@ -310,7 +334,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                     </>
                   )}
                   {last && <LastWord last={last} sides={game.sides} me={meRosterId} players={players} />}
-                  {best && <p className="tabular mt-1 text-[11.5px] text-muted">With the lineups set in Sleeper now. {best}.</p>}
+                  {best !== null && <p className="tabular mt-1 text-[11.5px] text-muted">With the lineups set in Sleeper now. {winLabel(best)} if you set your best one.</p>}
                   {league.settings.best_ball === 1 && !over && <p className="mt-1 text-[11.5px] text-muted">{BEST_BALL_LOW}</p>}
                 </div>}
               </section>
@@ -454,7 +478,7 @@ function Score({ side, me, right, seed, played, bestBall }: { side: Side; me: bo
   const playing = [...side.starters.map((s) => s.line), ...(bestBall ? side.bench : [])].filter((l) => l?.game?.state === 'in' && l.remaining > 0 && l.proj > 0).length
   const toPlay = total.yetToPlay - playing
   const left = [playing ? `${playing} playing` : '', toPlay ? `${toPlay} to play` : ''].filter(Boolean).join(', ')
-  const proj = done ? (bestBall ? null : total.before) : total.live
+  const proj = done ? (bestBall || side.starters.some((s) => s.line?.late) ? null : total.before) : total.live
   return (
     <div className={`flex min-w-0 flex-col gap-2 ${right ? 'items-end text-right' : 'items-start'}`}>
       {/* A phone's half is too narrow for a name beside the picture. */}
@@ -550,7 +574,7 @@ function PlayerCell({
   )
   const vs = onOpen && !line.bye && opponent(line.id) ? <span>{solid(opponent(line.id))}{(!g || g.state === 'pre') && <WeatherMark weather={weather(line.id)} pos={pos} />}</span> : null
   const when = onOpen && status ? <span className={statusTone}>{status}</span> : null
-  const practice = onOpen && !line.bye && (!g || g.state === 'pre') && (p?.week?.carried || p?.week?.status === 'Questionable') ? <PracticeNote player={p} plays={line.plays} /> : null
+  const practice = onOpen && !line.bye && (!g || g.state === 'pre') && (p?.week?.carried || p?.week?.newer || p?.week?.status === 'Questionable') ? <PracticeNote player={p} plays={line.plays} /> : null
   return (
     <button
       type="button"
@@ -592,7 +616,7 @@ function PlayerCell({
           <span className={`tabular block text-[14px] font-bold max-sm:leading-tight ${onOpen && (line.bye || state === 'pre') ? 'text-muted' : ''}`}>{onOpen && line.bye ? '–' : fmt1(main)}</span>
           {onOpen && <span className="tabular block text-[10.5px] whitespace-nowrap text-muted max-sm:leading-tight">{line.bye ? 'bye' : note}</span>}
         </span>
-        {onOpen && !line.bye && <VsSleeper ours={state === 'pre' ? main : state === 'final' ? line.before : null} sleeper={sleeper(line.id)} right={!right} />}
+        {onOpen && !line.bye && <VsSleeper ours={state === 'pre' ? main : state === 'final' && !line.late ? line.before : null} sleeper={sleeper(line.id)} right={!right} />}
       </span>
     </button>
   )

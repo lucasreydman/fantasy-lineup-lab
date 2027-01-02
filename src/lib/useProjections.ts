@@ -1,72 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { buildBlendCtx, type BlendCtx } from './blend'
-import { loadBlendFeeds } from './market'
+import { lazerGap, useLazer, withOpponents, type Lazer } from './lazer'
+import { loadMarket } from './market'
+import { buildOddsCtx, type OddsCtx } from './odds'
 import { missedGames, withAvailability } from './availability'
 import type { LiveWeek } from './live'
 import { makeScorer, scoreStats, withLive, type ProjectionMode, type Scorer } from './scoring'
 import { getTeamWeeks, getWeekProjections, getWeekStats, startsDefenders } from './sleeper'
 import type { League, Player, PlayerProjections } from './types'
 
-export interface BlendState {
-  ctx: BlendCtx | null
-  error: string | null
-  retry: () => void
-}
-
-/**
- * Market feeds for Lineup Lab projections: one quiet retry on failure, then a visible error
- * with a Retry button. When `refresh` changes the feeds are fetched again in the background
- * and swapped in once they arrive, so the numbers on screen never blank. Loaded in Sleeper mode too, where they only
- * put the betting lines on a player's card.
- */
-export function useBlend(players: Map<string, Player>, refresh = 0): BlendState {
-  const [blend, setBlend] = useState<{ ctx: BlendCtx | null; error: string | null }>({ ctx: null, error: null })
-  const [attempt, setAttempt] = useState(0)
-
+/** The books' lines on players, for their cards. Nothing waits for them: without them a card says so. */
+export function useOdds(players: Map<string, Player>, refresh = 0): OddsCtx | null {
+  const [odds, setOdds] = useState<OddsCtx | null>(null)
   useEffect(() => {
-    if (blend.ctx || blend.error) return
-    let live = true
-    let timer = 0
-    loadBlendFeeds()
-      .then(([market, dvp]) => buildBlendCtx(market, dvp, players))
-      .then(
-        (ctx) => live && setBlend({ ctx, error: null }),
-        (e: Error) => {
-          if (!live) return
-          if (attempt === 0) timer = window.setTimeout(() => setAttempt(1), 3000)
-          else setBlend({ ctx: null, error: e.message || 'unknown error' })
-        },
-      )
+    let on = true
+    loadMarket().then(
+      (m) => on && setOdds(buildOddsCtx(m, players)),
+      () => undefined,
+    )
     return () => {
-      live = false
-      window.clearTimeout(timer)
+      on = false
     }
-  }, [blend.ctx, blend.error, attempt, players])
-
-  const have = !!blend.ctx
-  useEffect(() => {
-    if (!have || refresh === 0) return
-    let live = true
-    loadBlendFeeds()
-      .then(([market, dvp]) => buildBlendCtx(market, dvp, players))
-      .then(
-        (ctx) => live && setBlend({ ctx, error: null }),
-        () => undefined, // the copy on screen stands
-      )
-    return () => {
-      live = false
-    }
-    // `players` changes with an injury update, which the model reads directly; the matching here doesn't depend on it.
+    // `players` changes with an injury update; the matching by name doesn't depend on it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refresh, have])
-
-  return {
-    ...blend,
-    retry: () => {
-      setBlend({ ctx: null, error: null })
-      setAttempt((a) => a + 1)
-    },
-  }
+  }, [refresh])
+  return odds
 }
 
 const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
@@ -77,8 +34,8 @@ export interface LeagueBoard {
   scorer: Scorer
   /** What each player has averaged in the games he's played this season (league scoring, finished games of the current week included), and the last week he played. */
   actual: (id: string) => { avg: number; games: number; last: number } | null
-  blend: BlendState
-  /** Lineup Lab numbers are in use (asked for, and the market data arrived). */
+  lazer: Lazer | null
+  /** The numbers are Lineup Lab's (LAZER's), not Sleeper's. */
   lab: boolean
 }
 
@@ -96,12 +53,13 @@ export function useLeagueBoard(
   live?: LiveWeek | null,
   /** Changes when projections and market feeds should be fetched again. */
   refresh = 0,
-): { board: LeagueBoard | null; error: string | null; retry: () => void } {
+): { board: LeagueBoard | null; error: string | null; /** Why Lineup Lab's numbers can't be used, when they're the ones picked. */ gap: string | null; retry: () => Promise<unknown> } {
   const [projections, setProjections] = useState<Map<string, PlayerProjections> | null>(null)
   const [stats, setStats] = useState<Map<string, Record<number, Record<string, number>>> | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const blend = useBlend(players, refresh)
+  const { lazer, settled, retry } = useLazer(refresh)
+  const odds = useOdds(players, refresh)
   const loaded = useRef(false)
   const defenders = startsDefenders(league)
 
@@ -127,18 +85,21 @@ export function useLeagueBoard(
     }
   }, [league.season, from, to, attempt, refresh, defenders])
 
-  const lab = mode === 'lab' && !!blend.ctx
+  const lab = mode === 'lab'
+  const gap = useMemo(() => (lab && settled ? lazerGap(lazer, league.season, range(from, to)) : null), [lab, settled, lazer, league.season, from, to])
+  const ours = lab && !gap && settled
+  const shown = useMemo(() => (projections && ours ? withOpponents(projections, lazer!, range(from, to)) : projections), [projections, ours, lazer, from, to])
   // The projection model is rebuilt only when its inputs change; the live week is a thin layer on top.
   const base = useMemo(
-    () => (projections ? makeScorer(projections, league.scoring_settings, lab ? { ctx: blend.ctx!, players, current: from } : null, blend.ctx && { ctx: blend.ctx, players }) : null),
-    [projections, league.scoring_settings, lab, blend.ctx, players, from],
+    () => (shown && lab === ours ? makeScorer(shown, league.scoring_settings, { lazer, players, odds, lab }) : null),
+    [shown, league.scoring_settings, lab, ours, lazer, odds, players],
   )
   const liveNow = live && live.week === from && live.season === league.season ? live : null
   // How long anyone hurt has been out (games, not weeks: byes don't count).
   const absences = useAbsences(league.season, from, refresh)
   const scorer = useMemo(
-    () => (base ? availabilityOn(withLive(base, liveNow, players, league.scoring_settings), players, from, absences, liveNow) : null),
-    [base, liveNow, players, league.scoring_settings, from, absences],
+    () => base && withOdds(withLive(base, liveNow, players, league.scoring_settings), lab, players, from, absences, liveNow),
+    [base, lab, liveNow, players, league.scoring_settings, from, absences],
   )
   // Finished games of the current week join the season numbers the moment they're final.
   const finals = liveNow?.finals ?? 0
@@ -162,15 +123,14 @@ export function useLeagueBoard(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stats, league.scoring_settings, finals, ready])
 
-  // Hold the page until Lineup Lab's numbers are in (or have failed), so it doesn't
-  // render Sleeper's ranks and then reshuffle a second later.
-  const waiting = mode === 'lab' && !blend.ctx && !blend.error
   return {
-    board: projections && scorer && !waiting ? { projections, scorer, actual, blend, lab } : null,
+    board: shown && scorer ? { projections: shown, scorer, actual, lazer, lab } : null,
     error,
+    gap,
     retry: () => {
       setError(null)
       setAttempt((a) => a + 1)
+      return gap ? retry() : Promise.resolve()
     },
   }
 }
@@ -204,6 +164,10 @@ export function missedOf(absences: Absences | null, players: Map<string, Player>
     return missedGames(absences.last.get(id) ?? null, p?.team ? absences.teamWeeks.get(p.team) : undefined, p?.week?.carried ? week - 1 : week)
   }
 }
+
+/** The odds of a return, for Sleeper's numbers. LAZER's have them already, so they're never counted twice. */
+export const withOdds = (scorer: Scorer, lab: boolean, ...rest: [players: Map<string, Player>, week: number, absences: Absences | null, live: LiveWeek | null | undefined]): Scorer =>
+  lab ? scorer : availabilityOn(scorer, ...rest)
 
 /** Later weeks scaled for who's hurt now (see availability.ts). */
 export function availabilityOn(

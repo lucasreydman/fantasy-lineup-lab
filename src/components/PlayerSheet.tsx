@@ -7,17 +7,17 @@ import { Overlay } from './Overlay'
 import { inDoubt, PlayCard } from './PlayCard'
 import { timeAgo } from './time'
 import { WeatherReport } from './Weather'
-import { blendLabel, type BlendPart, type BlendResult } from '../lib/blend'
-import { newsVsTag, type Flag, type FlagLevel } from '../lib/flags'
-import { percentOf } from '../lib/percent'
+import { ageText, useAge, useLazer, shownSteps, weatherTook, type Detail } from '../lib/lazer'
+import { newsVsTag, tagOf, type Flag, type FlagLevel } from '../lib/flags'
 import { opening } from '../lib/labWords'
+import { percentOf } from '../lib/percent'
 import { gameLabel } from '../lib/live'
 import { inGameFactor } from '../lib/liveMatchup'
 import { withNews, type PlayerLive } from '../lib/scoring'
 import { getPlayerNews } from '../lib/sleeper'
 import type { NewsItem, Player } from '../lib/types'
 import type { RowAction } from './RowActions'
-import { Dots, fmt, InjuryTag, PlayerAvatar, PosText, signed, solid } from './ui'
+import { Dots, fmt, fmt1, InjuryTag, PlayerAvatar, PosText, signed, solid } from './ui'
 
 const FLAG_STYLE: Record<FlagLevel, string> = {
   danger: 'bg-down/12 text-down ring-down/30',
@@ -59,9 +59,9 @@ interface Props {
   week: number
   opponent: string
   points: number
-  blend: BlendResult | null
+  blend: Detail | null
   /** His stats and betting lines when there's no `blend`, in Sleeper mode. */
-  card?: BlendResult | null
+  card?: Detail | null
   /** Where his game stands, when `week` is the week in progress. */
   live?: PlayerLive | null
   actions?: RowAction[]
@@ -97,10 +97,15 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
   const cleared = !!playing && !!blend && playing.before !== blend.points
   const shown = blend ?? card
   const kickoff = live?.state === 'pre' && gameLabel(live.game)
-  const parts = blend ? (Object.entries(blend.contrib) as [BlendPart, number][]).filter(([k]) => !cleared || k !== 'health') : []
+  /** He's done and there was no number on him before kickoff: his score is all there is to show. */
+  const scoreOnly = playing?.state === 'final' && (!!playing.late || playing.before <= 0)
+  const steps = scoreOnly || !blend ? [] : shownSteps(blend.steps.filter((s) => !cleared || (s.part !== 'hurt' && s.part !== 'sits')), cleared ? playing.before : blend.points)
   // The odds are about the week the books are pricing, and settled once he's playing.
   const doubt = !!player && !!shown?.market && !playing && inDoubt(player)
-  const also = flags.filter((f) => !NOISE.has(f.label) && !(doubt && f.about))
+  const odds = player?.week?.plays ?? 1
+  /** Why there's no number, for someone who probably won't play. */
+  const unlikely = odds > 0 && odds < 0.5 ? `${tagOf(player) ?? 'Unlikely'}, ${percentOf(odds)} to play, so no projection.` : undefined
+  const also = flags.filter((f) => !NOISE.has(f.label) && !((doubt || playing?.state === 'final') && f.about))
 
   return (
     <Overlay onClose={onClose} aria-label={name} className="flex h-[86dvh] max-w-lg flex-col sm:h-[min(86dvh,46rem)]">
@@ -122,7 +127,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
             </Dots>
           </div>
           <div className="shrink-0 text-right">
-            <div className="tabular text-[20px] font-semibold">{fmt(playing ? playing.actual : points)}</div>
+            <div className="tabular text-[20px] font-semibold">{playing ? fmt(playing.actual) : fmt1(points)}</div>
             <div className="text-[11px] text-muted">{playing ? (playing.state === 'final' ? 'points' : 'points so far') : 'projected'}</div>
           </div>
           <button
@@ -162,7 +167,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
             <Block title={`Week ${week} ${playing.state === 'final' ? 'result' : 'so far'}`}>
               <Lines>
                 <Line label={playing.state === 'final' ? 'Scored' : 'Scored so far'} value={fmt(playing.actual)} />
-                {playing.state === 'final' ? (
+                {scoreOnly ? null : playing.state === 'final' ? (
                   <>
                     <Line label="Projected before kickoff" value={fmt(playing.before)} />
                     <Line strong label={playing.actual >= playing.before ? 'Beat it by' : 'Fell short by'} value={fmt(Math.abs(playing.actual - playing.before))} />
@@ -178,25 +183,55 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
             </Block>
           )}
 
-          {!playing && !parts.length && points > 0 && (
+          {!playing && !blend && points > 0 && (
             <Block title={`Week ${week} projection`}>
               <p className="text-[13px] text-muted">Sleeper's projection, in your league's scoring.</p>
             </Block>
           )}
 
-          {parts.length > 0 && blend && (
-            <Block title={`Week ${week} projection${playing ? ' before kickoff' : ''}`}>
+          {blend && !steps.length && !playing && opponent !== 'Bye' && opponent !== 'BYE' && (
+            <Block title={`Week ${week} projection`}>
+              <p className="text-[13px] text-muted">{blend.left ?? unlikely ?? 'LAZER expects nothing from him this week.'}</p>
+              <Checked blend={blend} />
+            </Block>
+          )}
+
+          {steps.length > 0 && blend && (
+            <Block title={`Week ${week} projection${playing && !blend.late ? ' before kickoff' : ''}`}>
               <Lines>
-                <Line label="Sleeper’s projection" value={fmt(blend.sleeper)} />
-                {parts.flatMap(([k, v]) => stepRows(k, v, blend, doubt ? player.week : undefined)).map((r) => (
-                  <Line key={r.label} label={r.label} value={signed(r.value)} tone={r.value > 0 ? 'text-up' : 'text-down'} />
+                {steps.map((s, i) => (
+                  <Line key={s.part} label={s.label} value={i ? signed(s.points, 1) : fmt1(s.points)} tone={!i ? '' : s.points > 0 ? 'text-up' : 'text-down'} />
                 ))}
-                <Line strong label="Lineup Lab projection" value={fmt(cleared ? playing.before : blend.points)} />
+                <Line strong label="LAZER projection" value={fmt1(cleared ? playing.before : blend.points)} />
+              </Lines>
+              {!!blend.reasons?.length && (
+                <ul className="mt-2.5 space-y-1 text-[12.5px] leading-relaxed text-pretty">
+                  {blend.reasons.map((r) => (
+                    <li key={r}>{r}.</li>
+                  ))}
+                </ul>
+              )}
+              {blend.espnZero && <p className="mt-2 text-[12px] leading-relaxed text-muted">ESPN lists him and projects nothing for him.</p>}
+              <Checked blend={blend} />
+            </Block>
+          )}
+
+          {!scoreOnly && !!blend?.moves?.length && (
+            <Block title="What moved it this week">
+              <Lines>
+                {blend.moves.map((m, i) => (
+                  <Line
+                    key={i}
+                    label={`${m.label}, ${timeAgo(m.at)}`}
+                    value={m.plays ? `${percentOf(m.plays[0])} → ${percentOf(m.plays[1])} to play` : m.hurt ? `${percentOf(m.hurt[0])} → ${percentOf(m.hurt[1])} if he plays` : signed(m.points, 1)}
+                    tone={(m.plays ? m.plays[1] - m.plays[0] : m.hurt ? m.hurt[1] - m.hurt[0] : m.points) > 0 ? 'text-up' : 'text-down'}
+                  />
+                ))}
               </Lines>
             </Block>
           )}
 
-          {shown && hasStats(shown, pos) && (shown.ifPlays > 0 || playing) && (
+          {!scoreOnly && shown && hasStats(shown, pos) && (shown.ifPlays > 0 || playing) && (
             <Block title={hasLines(shown, pos) ? 'Projected stats and betting lines' : 'Projected stats'}>
               <StatLines blend={shown} pos={pos} lab={!!blend} />
             </Block>
@@ -210,7 +245,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
 
           {shown?.market?.weather && live?.state !== 'final' && (
             <Block title="Weather">
-              <WeatherReport weather={shown.market.weather} pos={pos} taken={blend?.contrib.weather} />
+              <WeatherReport weather={shown.market.weather} pos={pos} taken={blend ? weatherTook(blend.steps) : undefined} />
             </Block>
           )}
 
@@ -295,16 +330,15 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
 /** News is further down the card, so a note that there is some says nothing. */
 const NOISE = new Set(['News in the last 3 days'])
 
-/** One step of the projection, in a row or two. His health is split into the odds he sits and what playing hurt costs. */
-function stepRows(part: BlendPart, change: number, blend: BlendResult, week: Player['week']): { label: string; value: number }[] {
-  if (part === 'consensus' && !blend.sleeper) return [{ label: 'ESPN’s projection', value: change }]
-  if (part !== 'health' || !week || change > 0) return [{ label: blendLabel(part, change), value: change }]
-  const hurt = blend.ifPlays > 0 ? blend.ifPlays - blend.healthy : 0
-  const sits = change - hurt
-  return [
-    ...(hurt < -0.005 ? [{ label: 'Playing hurt', value: hurt }] : []),
-    ...(sits < -0.005 ? [{ label: week.plays > 0 ? `Only ${percentOf(week.plays)} to play` : 'Ruled out', value: sits }] : []),
-  ]
+/** When the number was last looked at, or fixed, and anything odd about it. */
+function Checked({ blend }: { blend: Detail }) {
+  const { age, state } = useAge(useLazer())
+  const at = blend.frozenAt && new Date(blend.frozenAt).toLocaleTimeString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+  return (
+    <p className={`mt-2 text-[12px] leading-relaxed ${blend.caution || (state === 'stale' && !at) ? 'text-warn' : 'text-muted'}`}>
+      {blend.caution ?? (at ? `Final since kickoff (${at}).` : age !== null && `Last checked ${ageText(age)} ago.`)}
+    </p>
+  )
 }
 
 const ACTION_TONE = {

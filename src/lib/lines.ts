@@ -1,5 +1,5 @@
 import type { PropLine, PropMarket } from '../../shared/market'
-import type { BlendResult } from './blend'
+import type { Detail } from './lazer'
 
 /** One stat on a player's card: what he's projected for, and the book's line on it. */
 export interface StatRow {
@@ -32,7 +32,7 @@ const DEFS = {
   rec: stat('Receptions', 'rec', 'rec'),
   rec_yd: stat('Receiving yards', 'rec_yd', 'rec_yds'),
   both: { label: 'Rush + rec yards', of: (s) => (s.rush_yd ?? 0) + (s.rec_yd ?? 0), market: 'rush_rec_yds' },
-  // Expected touchdowns to the chance of at least one, the way the blend reads the book's price.
+  // Expected touchdowns to the chance of at least one, the way LAZER reads the book's price.
   atd: { label: 'Anytime TD', of: (s) => 1 - Math.exp(-((s.rush_td ?? 0) + (s.rec_td ?? 0))), market: 'atd', chance: true },
   fgm: stat('Field goals', 'fgm'),
   xpm: stat('Extra points', 'xpm'),
@@ -56,13 +56,13 @@ const ORDER: Record<string, Key[]> = {
 const SIDE = new Set<Key>(['rush_att', 'rush_yd', 'both'])
 
 /** The stats that matter at his position, each with the book's line when there is one. */
-export function statRows(blend: BlendResult, pos: string): StatRow[] {
+export function statRows(blend: Detail, pos: string): StatRow[] {
   const stats = blend.stats
   if (!stats) return []
   const receiver = pos === 'WR' || pos === 'TE'
   return (ORDER[pos] ?? []).flatMap((key) => {
     const def: Def = DEFS[key]
-    const line = def.market && blend.market?.props[def.market]
+    const line = def.market && blend.market?.props?.[def.market]
     const proj = def.of(stats)
     if (!line && (proj < 0.005 || (receiver && SIDE.has(key) && (stats.rush_yd ?? 0) < 3))) return []
     return [{ key, label: def.label, proj, chance: def.chance, line }]
@@ -99,5 +99,5 @@ export function rankText({ at, of }: { at: number; of: number }): string {
   return n === 1 ? `the ${end}` : `${ordinal(n)} ${end}`
 }
 
-const BOOK: Record<string, string> = { pinnacle: 'Pinnacle', underdog: 'Underdog', espn: 'DraftKings' }
+const BOOK: Record<string, string> = { pinnacle: 'Pinnacle', underdog: 'Underdog', espn: 'DraftKings', draftkings: 'DraftKings', bovada: 'Bovada', kambi: 'Kambi' }
 export const bookNames = (sources: string[]) => [...new Set(sources)].map((s) => BOOK[s] ?? s).join(' and ')

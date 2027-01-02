@@ -1,18 +1,23 @@
 import type { ReactNode } from 'react'
+import { HOW_MADE } from '../lib/lazer'
 import { Overlay } from './Overlay'
 
 const STEPS: { title: string; body: ReactNode }[] = [
   {
-    title: 'Sportsbooks lead',
-    body: 'Player props from Pinnacle (the sharpest book) and Underdog: passing, rushing and receiving yards, receptions, attempts, anytime TD. Real money moves these lines, so wherever a book has a price, it carries 70–85% of the weight on that stat.',
+    title: 'Sleeper and ESPN',
+    body: 'Their two projections averaged, so neither site alone decides it. Where the books have no price (most bench and waiver players, kickers, defenses, fumbles and bonuses), that’s most of the number.',
   },
   {
-    title: 'Sleeper + ESPN fill the gaps',
-    body: 'Books only price some stats for some players, and only this week. Everything else (bench and waiver players, kickers, defenses, fumbles, bonuses, future weeks) comes from Sleeper’s and ESPN’s projections averaged, so neither site alone decides it.',
+    title: 'The betting line',
+    body: 'Player props from Pinnacle (the sharpest book) and Underdog: passing, rushing and receiving yards, receptions, attempts, anytime TD. Real money moves these lines, so wherever a book has a price, it carries 70–85% of the weight on that stat.',
   },
   {
     title: 'Game script',
     body: "Each team's implied point total and the spread, applied to the stats the books didn't price. A team expected to score 30 gets more touchdowns than one expected to score 17; big favorites run more, big underdogs throw more.",
+  },
+  {
+    title: 'Weather',
+    body: 'Bad weather takes a little off passing, catching and kicking. His card shows how much.',
   },
   {
     title: 'Health',
@@ -20,7 +25,7 @@ const STEPS: { title: string; body: ReactNode }[] = [
   },
   {
     title: 'During games',
-    body: 'A game in progress counts the points scored so far plus the projection for the time left; a finished game counts what was actually scored. Lineups are the best projected one for each week, but a player whose game has kicked off stays where his manager had him.',
+    body: 'A projection is fixed at kickoff. A game in progress counts the points scored so far plus the projection for the time left; a finished game counts what was actually scored. Lineups are the best projected one for each week, but a player whose game has kicked off stays where his manager had him.',
   },
 ]
 
@@ -33,11 +38,10 @@ export function LabProjectionsIntro({ onClose }: { onClose: () => void }) {
         <div className="px-6 pt-6 pb-2">
           <div className="text-[12px] font-semibold text-brand">Projections</div>
           <h2 id="lab-intro-title" className="mt-1 text-[22px] font-bold">
-            What are Lineup Lab projections?
+            What are LAZER projections?
           </h2>
           <p className="mt-2 text-[14px] leading-relaxed text-muted">
-            What the betting market expects, with projections filling in what it doesn't price. Every number is scored
-            with your league's exact settings.
+            LAZER is the projection engine behind Lineup Lab: it works out what every player should score each week. {HOW_MADE} Every number is scored with your league's exact settings.
           </p>
         </div>
         <ol className="space-y-3 px-6 py-3">
@@ -54,8 +58,8 @@ export function LabProjectionsIntro({ onClose }: { onClose: () => void }) {
           ))}
         </ol>
         <div className="mx-6 rounded-xl bg-panel-2 px-4 py-3 text-[12.5px] leading-relaxed text-muted">
-          Books only price the current week, so later weeks use Sleeper's projection. Tap a
-          player's points to see how each step moved them; the small number underneath is Sleeper's.
+          The numbers are worked out again all week as lines, reports and forecasts change. Later weeks are Sleeper's
+          projection with the chance a hurt player is back. Tap a player to see each step, and when it was last checked.
         </div>
         </div>
         <div className="shrink-0 border-t border-line px-6 pt-4 pb-5">

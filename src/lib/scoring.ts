@@ -1,6 +1,7 @@
-import { blendPlayer, playerMarket, type BlendCtx, type BlendResult } from './blend'
+import { gameFacts, lazerLines, propsFor, type Detail, type Lazer } from './lazer'
 import { gameFor, type GameState, type LiveGame, type LiveWeek } from './live'
 import type { WeekLock } from './lineup'
+import type { OddsCtx } from './odds'
 import type { Player, PlayerProjections, Team } from './types'
 
 /**
@@ -34,6 +35,8 @@ export interface PlayerLive {
   proj: number
   /** What he was projected for before kickoff, whatever has happened to him since. */
   before: number
+  /** `before` was only worked out after kickoff, so once he's done there's nothing to hold his score against. */
+  late?: true
   /** Points still expected from the part of the game left to play. */
   ahead: number
   /** Where the week is expected to end: scored so far plus what's still to come. */
@@ -55,14 +58,14 @@ export interface Scorer {
   ifPlays: PointsFn
   /** Points still to come: the same as `points`, minus whatever is already on the board this week. */
   ahead: PointsFn
-  /** Chance he plays a later week and the share he keeps if he does, when the availability layer is on. */
+  /** Chance he plays a later week and the share he keeps if he does: LAZER's own, or on Sleeper's numbers the availability layer's. */
   availability?: (playerId: string, week: number) => { plays: number; kept: number }
   /** The points a later week adds for covering a hurt starter, when the availability layer is on; already in its `points`. */
   covers?: (playerId: string, week: number) => number
-  /** Blend breakdown for one player-week; null in Sleeper mode. */
-  detail: (playerId: string, week: number) => BlendResult | null
+  /** How one player-week came about; null in Sleeper mode. */
+  detail: (playerId: string, week: number) => Detail | null
   /** In Sleeper mode, what `detail` leaves out: his stat line and the betting lines on it, for his card. */
-  card?: (playerId: string, week: number) => BlendResult | null
+  card?: (playerId: string, week: number) => Detail | null
   /** The current week for a player whose team plays in it; null without live data or on a bye. */
   live: (playerId: string) => PlayerLive | null
   /** Share of a player's game still to be played in a week: 1 unless it's the live week and he's kicked off. */
@@ -73,47 +76,46 @@ export interface Scorer {
   liveWeek: number | null
 }
 
-const plain = (x: number): BlendResult => ({ points: x, sleeper: x, ifPlays: x, healthy: x, contrib: {} })
+const plain = (x: number): Detail => ({ points: x, sleeper: x, ifPlays: x, healthy: x, steps: [] })
 
-export function makeScorer(
-  projections: Map<string, PlayerProjections>,
-  scoring: Record<string, number>,
-  /** `current`: the week in progress, which injury tags are about. */
-  blend?: { ctx: BlendCtx; players: Map<string, Player>; current: number } | null,
-  /** The books' lines when they're only for show, in Sleeper mode: no number here depends on them. */
-  odds?: { ctx: BlendCtx; players: Map<string, Player> } | null,
-): Scorer {
-  const cache = new Map<string, BlendResult>()
-  const detail = (id: string, week: number): BlendResult => {
-    const key = `${id}:${week}`
-    let r = cache.get(key)
-    if (!r) {
-      const wk = projections.get(id)?.[week]
-      r = blend
-        ? blendPlayer(blend.ctx, id, blend.players.get(id), week, wk, scoring, undefined, blend.current)
-        : plain(wk ? scoreStats(wk.stats, scoring) : 0)
-      cache.set(key, r)
-    }
-    return r
+/** LAZER, and what goes beside it. */
+export interface Source {
+  lazer: Lazer | null
+  players: Map<string, Player>
+  /** The books' lines on players, for show: no number here depends on them. */
+  odds?: OddsCtx | null
+  /** The numbers are LAZER's. Without it they're Sleeper's, and LAZER only says what the books and the forecast have on his game. */
+  lab: boolean
+}
+
+export function makeScorer(projections: Map<string, PlayerProjections>, scoring: Record<string, number>, source?: Source): Scorer {
+  const propsOf = (id: string, week: number) => (source?.odds?.week === week ? (source.odds.propsById.get(id) ?? {}) : null)
+  const flat = { live: () => null, left: () => 1, liveWeek: null }
+  if (source?.lab) {
+    if (!source.lazer) throw new Error("LAZER's projections aren't in")
+    const { detail, availability, priced } = lazerLines(source.lazer, source.players, projections, scoring, propsOf)
+    const points: PointsFn = (id, week) => detail(id, week).points
+    return { points, proj: points, ahead: points, ifPlays: (id, week) => detail(id, week).ifPlays, detail, availability, priced, ...flat }
   }
-  const points: PointsFn = (id, week) => detail(id, week).points
+  const cache = new Map<string, number>()
+  const points: PointsFn = (id, week) => {
+    const key = `${id}:${week}`
+    let x = cache.get(key)
+    if (x === undefined) {
+      const wk = projections.get(id)?.[week]
+      cache.set(key, (x = wk ? scoreStats(wk.stats, scoring) : 0))
+    }
+    return x
+  }
   return {
-    points,
-    proj: points,
-    ifPlays: (id, week) => detail(id, week).ifPlays,
-    ahead: points,
-    detail: (id, week) => (blend ? detail(id, week) : null),
+    points, proj: points, ifPlays: points, ahead: points, ...flat,
+    detail: () => null,
     card: (id, week) => {
       const wk = projections.get(id)?.[week]
-      if (blend || !wk) return null
-      const p = odds?.players.get(id)
-      const market = odds && p && week === odds.ctx.week ? playerMarket(odds.ctx, id, p.team, p.pos) : undefined
-      return { ...detail(id, week), stats: wk.stats, ...(market && { market }) }
+      if (!wk) return null
+      const market = source && gameFacts(source.lazer, source.players.get(id), week, propsFor(source.lazer, id, week, propsOf))
+      return { ...plain(points(id, week)), stats: wk.stats, ...(market && { market }) }
     },
-    priced: (id, week) => !!blend && week === blend.ctx.week && Object.keys(blend.ctx.propsById.get(id) ?? {}).some((m) => m !== 'atd'),
-    live: () => null,
-    left: () => 1,
-    liveWeek: null,
   }
 }
 
@@ -145,9 +147,9 @@ export const withNews = (lv: PlayerLive, factor: number): PlayerLive =>
  * The two numbers a player's week shows, by where his game stands. Before: his projection.
  * During: his points, and where he's headed. After: his points, and what he'd been projected for.
  */
-export function weekNumbers(state: GameState, x: { actual: number; before: number; total: number }): { main: number; note: string } {
+export function weekNumbers(state: GameState, x: { actual: number; before: number; total: number; late?: true }): { main: number; note: string } {
   if (state === 'pre') return { main: x.total, note: 'proj' }
-  return { main: x.actual, note: state === 'live' ? `pace\u00a0${x.total.toFixed(1)}` : `proj\u00a0${x.before.toFixed(1)}` }
+  return { main: x.actual, note: state === 'live' ? `pace\u00a0${x.total.toFixed(1)}` : x.late ? '' : `proj\u00a0${x.before.toFixed(1)}` }
 }
 
 /**
@@ -180,7 +182,9 @@ export function withLive(
       const left = game.state === 'pre' ? 1 : game.state === 'final' ? 0 : game.left
       const ahead = r2(proj * left)
       const total = game.state === 'pre' ? proj : r2(onPace(actual, proj, left, p?.pos))
-      hit = { state: game.state, game, actual, proj, before, ahead, total }
+      // His tag is about his last game: the odds he's back for this one are in the number.
+      const plays = game.state === 'pre' ? (base.availability?.(id, live.week).plays ?? 1) : 1
+      hit = { state: game.state, game, actual, proj, before, ahead, total, ...(plays < 1 && { plays }), ...(base.detail(id, live.week)?.late && { late: true }) }
     }
     cache.set(id, hit)
     return hit

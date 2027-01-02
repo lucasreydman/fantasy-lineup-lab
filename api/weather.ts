@@ -1,3 +1,5 @@
+// KEPT FOR LAZER: its recorder reads this address in production. The app no longer calls it: LAZER's games come with their forecast.
+// Don't remove or change it until LAZER reads the sources itself.
 // GET /api/weather — roof or forecast for every game of the week being priced. Apart from
 // /api/market, so a slow forecast never holds up the lines.
 

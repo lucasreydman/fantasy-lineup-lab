@@ -11,10 +11,6 @@ export function opponentOf(proj: PlayerProjections | undefined, week: number): s
   return wk?.opponent ? `${wk.away === undefined ? '' : wk.away ? '@\u00a0' : 'vs\u00a0'}${wk.opponent}` : ''
 }
 
-/** The weather at his game, in the week the books are pricing. */
-export const weatherOf = ({ blend: { ctx } }: LeagueBoard, p: Player | undefined, week: number) =>
-  (p?.team && ctx?.week === week && ctx.weatherByTeam.get(p.team)) || undefined
-
 /** The player card, fed from a league-wide board (My team, Player rankings). */
 export function BoardSheet({
   id, board, players, currentWeek, rosWeeks, tradeLink, note, onTrend, onClose,

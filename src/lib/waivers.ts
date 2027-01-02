@@ -1,9 +1,9 @@
-import { lineupAt, SLOT_ELIGIBILITY } from './lineup'
+import { lineupAt, SLOT_ELIGIBILITY, type Lineup } from './lineup'
 import { edgeReliability } from './playerRanks'
 import { scoreStats } from './scoring'
-import { getWeekRows } from './sleeper'
+import { getMoves, getWeekRows } from './sleeper'
 import type { EvalContext } from './trade'
-import type { Player } from './types'
+import type { Player, RawTrade } from './types'
 
 /**
  * Shortlist free agents worth evaluating: the best few unrostered players at each
@@ -68,8 +68,6 @@ export interface Pickup {
   /** Raw projected points over the horizon. */
   total: number
   reason: string
-  /** His position is full: the player there who makes way for him. */
-  swap: string | null
 }
 
 /**
@@ -83,6 +81,39 @@ export function swapKept(ctx: EvalContext, pos: string, id: string, out: string 
 }
 
 const HOUR = 3_600_000
+
+/**
+ * When each player was last let go (ms), for those that put on waivers: one dropped within the hour of being added is
+ * a free agent again at once.
+ */
+export function recentDrops(moves: Pick<RawTrade, 'status' | 'created' | 'status_updated' | 'adds' | 'drops'>[]): Map<string, number> {
+  const out = new Map<string, number>()
+  const added = new Map<string, number>()
+  const at = (t: (typeof moves)[number]) => t.status_updated || t.created
+  for (const t of moves.filter((m) => m.status === 'complete').sort((a, b) => at(a) - at(b))) {
+    for (const id of Object.keys(t.drops ?? {})) {
+      if (at(t) - (added.get(id) ?? -Infinity) < HOUR) out.delete(id)
+      else out.set(id, at(t))
+    }
+    for (const id of Object.keys(t.adds ?? {})) added.set(id, at(t))
+  }
+  return out
+}
+
+const DROPS_WAIT = 8_000
+
+/** `recentDrops` in a league, asked for twice at most. Null when it can't be read: nobody knows who has to clear waivers. */
+export async function readDrops(leagueId: string, week: number): Promise<Map<string, number> | null> {
+  for (let tries = 0; tries < 2; tries++) {
+    const moves = await Promise.race([getMoves(leagueId, week).catch(() => null), new Promise<null>((done) => setTimeout(done, DROPS_WAIT, null))])
+    if (moves) return recentDrops(moves)
+  }
+  return null
+}
+
+/** When claims for a dropped player go through: an hour short of the league's days on waivers (README: how it was measured). */
+export const clearsAt = (settings: Record<string, unknown>, droppedAt: number) =>
+  droppedAt + (typeof settings.waiver_clear_days === 'number' ? settings.waiver_clear_days : 2) * 24 * HOUR - HOUR
 const PACIFIC = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', weekday: 'short', hour: 'numeric', hourCycle: 'h23' })
 const pacific = (ms: number) => {
   const parts = PACIFIC.formatToParts(ms)
@@ -106,16 +137,18 @@ export function claimBy(settings: Record<string, unknown>, deadline: number | nu
   return run > now && !none.includes(pacific(run).day) ? run : null
 }
 
-/** How many of a position a roster can usefully hold before the next one is dead weight. */
-export function positionCaps(slots: string[]): Record<string, number> {
-  const count = (pred: (s: string) => boolean) => slots.filter(pred).length
-  const sf = count((s) => s === 'SUPER_FLEX')
-  return {
-    QB: count((s) => s === 'QB') + sf + 1,
-    TE: count((s) => s === 'TE') + 1,
-    K: count((s) => s === 'K'),
-    DEF: count((s) => s === 'DEF'),
-  }
+/** The most players a league lets a team hold at a position, where its settings say so. */
+export const positionLimit = (settings: Record<string, unknown>) => (pos: string) => {
+  const most = settings[`position_limit_${pos.toLowerCase()}`]
+  return typeof most === 'number' && most > 0 ? most : Infinity
+}
+
+/** Where pure depth stops being worth a spot. Only for filling spots: whoever adds points to a lineup isn't held to it. */
+function depthAt(slots: string[], pos: string): number {
+  const count = (of: string) => slots.filter((s) => s === of).length
+  if (pos === 'K' || pos === 'DEF') return count(pos)
+  if (pos === 'QB') return count('QB') + count('SUPER_FLEX') + 1
+  return pos === 'TE' ? count('TE') + 1 : Infinity
 }
 
 /** Starting demand per position: fixed slots, plus an even share of each flex it fits. */
@@ -128,13 +161,21 @@ export function demand(slots: string[], pos: string): number {
   return d
 }
 
+/** Points a pickup adds to a week's lineup, and how many of them count (`swapKept`, against the one he starts over at his position). */
+export function weekGain(ctx: EvalContext, posOf: (id: string) => string, id: string, week: number, before: Lineup, after: Lineup): { raw: number; kept: number } {
+  const pos = posOf(id)
+  const stays = new Set(after.slots.map((s) => s.playerId))
+  const over = before.slots.find((s) => s.playerId && posOf(s.playerId) === pos && !stays.has(s.playerId))?.playerId ?? null
+  return { raw: after.total - before.total, kept: swapKept(ctx, pos, id, over, week) }
+}
+
 /**
  * Rank pickups for a roster by what they actually add to its optimal lineups over the
- * horizon. That's positionally aware by construction: a third QB never starts in a
- * one-QB league, so he adds nothing however many points he's projected. Ties (pure
+ * horizon, with no limit on how many it holds at a position. That's positionally aware by
+ * construction: a third QB who never starts in a one-QB league adds nothing however many
+ * points he's projected, and one who does start counts like anyone else. Ties (pure
  * depth adds) go to the position the roster is thinnest at relative to what it starts.
- * At a full position `canSwap` allows, he's judged as a straight swap for
- * whoever there is best replaced, over every week: better this week and worse next can lose.
+ * `full` leaves out the positions where the league itself allows no more.
  */
 export function rankPickups(
   roster: string[],
@@ -142,55 +183,33 @@ export function rankPickups(
   ctx: EvalContext,
   posOf: (id: string) => string,
   limit = 6,
-  canSwap: (pos: string) => boolean = () => false,
+  full: (pos: string, have: number) => boolean = () => false,
 ): Pickup[] {
-  const caps = positionCaps(ctx.slots)
   const counts = new Map<string, number>()
   for (const id of roster) counts.set(posOf(id), (counts.get(posOf(id)) ?? 0) + 1)
+  const base = ctx.weeks.map((w) => lineupAt(roster, w, ctx))
 
-  const base = ctx.weeks.map((w) =>
-    lineupAt(roster, w, ctx).total,
-  )
-
-  const totalOf = (id: string) => ctx.weeks.reduce((s, w) => s + ctx.points(id, w), 0)
   const out: (Pickup & { need: number })[] = []
   for (const id of candidates) {
     if (roster.includes(id)) continue
     const pos = posOf(id)
     const have = counts.get(pos) ?? 0
-    const cap = caps[pos]
-    // Hard cap at QB/TE/K/DEF: two QBs (one-QB league) means no third, however well
-    // he projects. Upgrading a position that's full is a swap, not a pickup.
-    const full = cap !== undefined && have >= cap
-    if (full && !canSwap(pos)) continue
+    if (full(pos, have)) continue
     const dem = demand(ctx.slots, pos)
     if (dem === 0) continue
-    const total = totalOf(id)
-    const playOut = (swap: string | null) => {
-      const ids = [...roster.filter((x) => x !== swap), id]
-      const startWeeks: number[] = []
-      let gain = 0
-      ctx.weeks.forEach((w, i) => {
-        if (!swap && ctx.points(id, w) <= 0) return
-        const d = lineupAt(ids, w, ctx).total - base[i]
-        if (d > 0.005) startWeeks.push(w)
-        gain += d * swapKept(ctx, pos, id, swap, w)
-      })
-      return { swap, gain, startWeeks }
-    }
-    // Whoever is best replaced; a tie (neither would start) goes to the lower projection.
-    const { swap, gain, startWeeks } = full
-      ? roster
-          .filter((x) => posOf(x) === pos)
-          .sort((a, b) => totalOf(a) - totalOf(b))
-          .map(playOut)
-          .reduce((a, b) => (b.gain > a.gain + 1e-6 ? b : a))
-      : playOut(null)
+    const total = ctx.weeks.reduce((s, w) => s + ctx.points(id, w), 0)
+    const startWeeks: number[] = []
+    let gain = 0
+    ctx.weeks.forEach((w, i) => {
+      if (ctx.points(id, w) <= 0) return
+      const { raw, kept } = weekGain(ctx, posOf, id, w, base[i], lineupAt([...roster, id], w, ctx))
+      if (raw > 0.005) startWeeks.push(w)
+      gain += raw * kept
+    })
     const starts = gain > 0.05
-    if (full && !starts) continue
     // Depth target: the position's share of the starting lineup, scaled up to the whole
-    // roster, never past the cap. Shortfall against it is what a depth add should fix.
-    const target = Math.min(cap ?? Infinity, (dem * ctx.limit) / ctx.slots.length)
+    // roster, up to where depth stops helping. Shortfall against it is what a depth add should fix.
+    const target = Math.min(depthAt(ctx.slots, pos), (dem * ctx.limit) / ctx.slots.length)
     const need = target - have
     if (!starts && need <= 0) continue
     const reason = starts
@@ -200,7 +219,7 @@ export function rankPickups(
           ? `Starts Wk ${startWeeks.join(', ')} · +${gain.toFixed(1)} pts`
           : `Starts ${startWeeks.length} of ${ctx.weeks.length} wks · +${gain.toFixed(1)} pts`
       : `${pos} depth · you have ${have}`
-    out.push({ id, gain: starts ? Math.round(gain * 100) / 100 : 0, startWeeks, total: Math.round(total * 10) / 10, reason, swap, need })
+    out.push({ id, gain: starts ? Math.round(gain * 100) / 100 : 0, startWeeks, total: Math.round(total * 10) / 10, reason, need })
   }
   // Real lineup gains first; then depth at the thinnest position; no more than two per position.
   out.sort((a, b) => b.gain - a.gain || b.need - a.need || b.total - a.total)

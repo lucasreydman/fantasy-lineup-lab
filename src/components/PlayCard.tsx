@@ -1,9 +1,10 @@
-import type { BlendResult } from '../lib/blend'
+import { INJURY } from '../lib/flags'
+import type { Detail } from '../lib/lazer'
 import { DAY_WORD, oddsReason, practiceDays, type DayMark } from '../lib/playOdds'
 import { percentOf } from '../lib/percent'
 import type { Player } from '../lib/types'
 import { Block, Columns, Line, Lines, More } from './Card'
-import { fmt } from './ui'
+import { fmt1 } from './ui'
 import { timeAgo } from './time'
 
 const TONE: Record<DayMark, string> = { missed: 'text-down', limited: 'text-warn', practiced: 'text-up', full: 'text-up', off: 'text-muted', unknown: 'text-faint', ahead: 'text-faint' }
@@ -12,7 +13,7 @@ const TONE: Record<DayMark, string> = { missed: 'text-down', limited: 'text-warn
 export const inDoubt = (p: Player | undefined) => !!p?.week && !p.week.carried && (!!p.week.status || /[NLP]/.test(p.week.days ?? ''))
 
 /** His chance of playing this week, and everything it comes from. */
-export function PlayCard({ player, blend }: { player: Player; blend: BlendResult | null }) {
+export function PlayCard({ player, blend }: { player: Player; blend: Detail | null }) {
   const w = player.week!
   const days = practiceDays(player)
   const sure = w.plays >= 1
@@ -21,6 +22,9 @@ export function PlayCard({ player, blend }: { player: Player; blend: BlendResult
   const status = w.cleared ? 'None, cleared' : w.official || (w.status && w.status !== 'Questionable') ? w.status : 'Not given yet'
   return (
     <Block title="Will he play?">
+      {w.newer ? (
+        <div className="display text-[34px] leading-none text-down">{INJURY[w.status!]?.label ?? w.status}</div>
+      ) : (
       <div className="flex items-center gap-4">
         <div className={`whitespace-nowrap ${tone}`}>
           <span className="display text-[34px] leading-none">{sure ? 'Yes' : percentOf(w.plays)}</span>
@@ -32,6 +36,7 @@ export function PlayCard({ player, blend }: { player: Player; blend: BlendResult
           </div>
         )}
       </div>
+      )}
       <p className="mt-2 text-[13px] leading-relaxed text-pretty text-muted">{oddsReason(player)}</p>
 
       {days.length > 0 && (
@@ -43,10 +48,10 @@ export function PlayCard({ player, blend }: { player: Player; blend: BlendResult
       <div className={days.length ? '' : 'mt-3'}>
         <Lines>
           {injury && <Line label="Injury" value={injury} />}
-          <Line label="Team’s game status" value={status} />
-          {(w.fromReport || (!w.official && !w.cleared && player.injury)) && <Line label="Sleeper’s tag" value={player.injury ?? 'None yet'} />}
+          {!w.newer && !w.own && <Line label="Team’s game status" value={status} />}
+          {(w.newer || w.own || w.fromReport || (!w.official && !w.cleared && player.injury)) && <Line label="Sleeper’s tag" value={player.injury ?? 'None yet'} />}
           {days.length > 0 && player.pos !== 'K' && <Line label="Last game" value={w.missed ? 'Didn’t play' : 'Played'} tone={w.missed ? 'text-down' : ''} />}
-          {blend && w.plays > 0 && w.plays < 1 && <Line label="Projected if he plays" value={fmt(blend.ifPlays)} />}
+          {blend && blend.ifPlays > 0 && w.plays > 0 && w.plays < 1 && <Line label="Projected if he plays" value={fmt1(blend.ifPlays)} />}
         </Lines>
       </div>
 

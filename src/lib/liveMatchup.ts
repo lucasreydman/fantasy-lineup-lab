@@ -107,6 +107,8 @@ export interface LiveLine {
   bye: boolean
   /** See `PlayerLive.plays`. */
   plays?: number
+  /** See `PlayerLive.late`. */
+  late?: true
 }
 
 /**
@@ -271,8 +273,8 @@ export interface WeekGame {
   sides: [Side, Side]
   /** Chance the first side wins with both lineups as they're set in Sleeper. */
   win: number
-  /** The same if both managers still set their best lineup. */
-  bestWin: number
+  /** Each side's own chance if it sets its best lineup and the other stays as it is; null when that's under a point better. */
+  ifBest: [number | null, number | null]
   /** Everyone has played: the result is in. */
   over: boolean
 }
@@ -410,6 +412,7 @@ export function sideFor(team: Team, ctx: WeekCtx): { side: Side; best: LiveTotal
       scorer.live(id)?.before,
     ),
     plays: scorer.live(id)?.plays,
+    late: scorer.live(id)?.late,
   })
   const asPicked = slots.map((slot, i): Starter => {
     const id = set[i]
@@ -450,20 +453,17 @@ export const allPlayed = (sides: Side[]) =>
  */
 export function gameFor(pair: [Team, Team], ctx: WeekCtx): WeekGame {
   const [a, b] = pair.map((t) => sideFor(t, ctx))
+  const ifBest = (me: typeof a, them: typeof a) => (me.best.live - me.side.total.live < 0.995 ? null : liveWinChance(me.best, them.side.total))
   return {
     sides: [a.side, b.side],
     win: liveWinChance(a.side.total, b.side.total),
-    bestWin: liveWinChance(a.best, b.best),
+    ifBest: [ifBest(a, b), ifBest(b, a)],
     over: allPlayed([a.side, b.side]),
   }
 }
 
 /** A win chance in words: never 0% or 100% while there's football left to play. */
 export const winLabel = (x: number, over = false) => (!over && x >= 0.995 ? '>99%' : !over && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
-
-/** "53% if both set their best", when that isn't what the lineups as set already say. */
-export const bestNote = (g: WeekGame) =>
-  g.over || winLabel(g.bestWin) === winLabel(g.win) ? null : `${winLabel(g.bestWin)} if both set their best`
 
 /** The end of a game: each side's last player still to finish (null: nobody), and the first side's lead. */
 export interface LastPlayers {

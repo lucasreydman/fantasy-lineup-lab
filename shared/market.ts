@@ -1,8 +1,6 @@
-// Wire format of /api/market and /api/dvp, shared by the Vercel functions (api/) and
+// Wire format of /api/market, shared by the Vercel functions (api/) and
 // the client (src/). Every upstream is free and keyless: Pinnacle's guest API,
-// Underdog's pick'em feed, ESPN's scoreboard + fantasy projections, Sleeper actuals.
-
-import type { GameWeather } from './weather.js'
+// Underdog's pick'em feed, ESPN's scoreboard + fantasy projections.
 
 export type PropMarket =
   | 'pass_yds'
@@ -15,7 +13,7 @@ export type PropMarket =
   | 'rec'
   | 'rec_yds'
   | 'rec_tgt'
-  | 'rush_rec_yds' // shown on the player card only: its two halves already set the projection
+  | 'rush_rec_yds' // shown on the player card only: its two halves set the projection
   | 'atd' // anytime touchdown (rush + rec), priced as a probability
   | 'kick_pts'
 
@@ -73,31 +71,10 @@ export interface SourceState {
 export interface MarketSnapshot {
   updatedAt: number
   season: string
-  /** The one week the books are pricing; the Blend only exists for this week. */
+  /** The one week the books are pricing. */
   week: number
   games: GameLine[]
   props: PropLine[]
   espn: ExtProj[]
-  /** From /api/weather, added by the app once it's in. */
-  weather?: GameWeather[]
   sources: Record<'pinnacle' | 'underdog' | 'espnLines' | 'espnProj', SourceState>
 }
-
-/** Raw stat totals a defense allowed to a position, and in how many games. */
-export interface DvpCell {
-  games: number
-  stats: Record<string, number>
-}
-/** defense abbr -> position -> cell */
-export type DvpAgg = Record<string, Record<string, DvpCell>>
-
-export interface DvpSnapshot {
-  updatedAt: number
-  season: string
-  /** Last completed regular-season week included (0 before Week 1 is over). */
-  throughWeek: number
-  current: DvpAgg
-  prior: { season: string; agg: DvpAgg } | null
-}
-
-export const DVP_POSITIONS = ['QB', 'RB', 'WR', 'TE', 'K'] as const

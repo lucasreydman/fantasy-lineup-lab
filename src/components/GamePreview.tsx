@@ -108,7 +108,7 @@ export function GamePreview({
             </section>
           ))}
           <div className="space-y-2 px-4 py-3 text-[11.5px] leading-relaxed text-faint">
-            <ProjectionNote mode={mode} blend={board.blend} />
+            <ProjectionNote mode={mode} replay={league.replay} />
             {pair.map((t, i) => (
               <Changes key={t.rosterId} name={t.rosterId === meRosterId ? 'You' : t.name} ahead={sides[i][sides[i].length - 1]} players={players} />
             ))}

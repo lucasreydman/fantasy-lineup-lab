@@ -1,13 +1,14 @@
-import type { BlendResult, PlayerMarket } from '../lib/blend'
+import { HOW_MADE, type Detail } from '../lib/lazer'
+import type { PlayerMarket } from '../lib/odds'
 import { bookNames, bookText, rankText, spreadText, statRows } from '../lib/lines'
 import { More } from './Card'
 import { fmt1, PlayerAvatar } from './ui'
 
-export const hasStats = (blend: BlendResult, pos: string) => statRows(blend, pos).length > 0
-export const hasLines = (blend: BlendResult, pos: string) => statRows(blend, pos).some((r) => r.line)
+export const hasStats = (blend: Detail, pos: string) => statRows(blend, pos).length > 0
+export const hasLines = (blend: Detail, pos: string) => statRows(blend, pos).some((r) => r.line)
 
-/** What he's projected for, stat by stat, with the sportsbook line on each beside it. `lab`: the projection is Lineup Lab's, not Sleeper's. */
-export function StatLines({ blend, pos, lab, compact }: { blend: BlendResult; pos: string; lab: boolean; compact?: boolean }) {
+/** What he's projected for, stat by stat, with the sportsbook line on each beside it. `lab`: the projection is LAZER's, not Sleeper's. */
+export function StatLines({ blend, pos, lab, compact }: { blend: Detail; pos: string; lab: boolean; compact?: boolean }) {
   const rows = statRows(blend, pos)
   const lines = rows.flatMap((r) => r.line ?? [])
   const lean = rows.some((r) => !r.chance && bookText(r)?.note)
@@ -19,7 +20,7 @@ export function StatLines({ blend, pos, lab, compact }: { blend: BlendResult; po
         <thead>
           <tr className="text-[11px] text-faint">
             <th scope="col" className="pb-1 text-left font-medium">{doubt ? 'If he plays' : <span className="sr-only">Stat</span>}</th>
-            <th scope="col" className="pb-1 pl-2 text-right font-medium whitespace-nowrap">{lab ? 'Lineup Lab' : 'Sleeper'}</th>
+            <th scope="col" className="pb-1 pl-2 text-right font-medium whitespace-nowrap">{lab ? 'LAZER' : 'Sleeper'}</th>
             {lines.length > 0 && <th scope="col" className="pb-1 pl-3 text-right font-medium">Sportsbook</th>}
           </tr>
         </thead>
@@ -43,12 +44,12 @@ export function StatLines({ blend, pos, lab, compact }: { blend: BlendResult; po
       </table>
       {!compact && lines.length > 0 && (
         <More label="How to read this">
-          <p>Live lines from {bookNames(lines.flatMap((l) => l.sources))}. {lab && 'Our number is built mostly from them, with some of Sleeper and ESPN mixed in.'}</p>
+          <p>Lines from {bookNames(lines.flatMap((l) => l.sources))}. {lab && HOW_MADE}</p>
           {yards && <p>It’s normal for a projection to sit a little above a yardage line: the line is his middle game, the projection his average, and big games pull an average up.</p>}
           {lean && <p>“55% over” means the book’s price makes the over 55% likely.</p>}
         </More>
       )}
-      {!compact && blend.market && !lines.length && pos !== 'DEF' && <p className="mt-2 text-[11.5px] text-faint">No betting lines on him right now.</p>}
+      {!compact && blend.market && !lines.length && pos !== 'DEF' && <p className="mt-2 text-[11.5px] text-faint">{blend.steps.some((s) => s.part === 'books') ? 'Betting lines are in his projection, but the lines themselves couldn’t be loaded to show here.' : blend.market.props ? 'No betting lines on him right now.' : 'The betting lines on him couldn’t be loaded.'}</p>}
     </>
   )
 }

@@ -1,4 +1,3 @@
-import type { Held } from './held'
 import type { Practice } from '../../shared/whoPlays'
 
 export interface Player {
@@ -23,6 +22,10 @@ export interface Player {
   injuryStart: string | null
   /** Practice report detail, when Sleeper has one */
   practiceNote: string | null
+  /** His tag was still this one at this time (ms), by Sleeper's own clock. Absent: not known. */
+  injuryAt?: number
+  /** And was read no later than this (ms), give or take 10 minutes. */
+  injuryRead?: number
   /** When Sleeper last got news for this player (ms) */
   newsUpdated: number | null
   /** This week's game, from the injury reports (reports.ts); absent when nothing is reported. */
@@ -53,6 +56,10 @@ export interface ThisWeek {
   kind?: 'hamstring' | 'illness'
   /** Out or Doubtful, but for his last game: nobody has said about this one, so his odds of a return decide (availability.ts). */
   carried?: boolean
+  /** `status` is a Sleeper tag newer and worse than what the projections go by. Questionable is only shown, worse counts (`own`). */
+  newer?: boolean
+  /** The week in which Sleeper's Out or Doubtful counts over the projections' odds: `status` and `plays` go by it. */
+  own?: number
 }
 
 export interface NewsItem {
@@ -121,8 +128,6 @@ export interface WeekProjection {
   opponent: string | null
   /** Left out when the schedule couldn't be had. */
   away?: boolean
-  /** This week, for a backup whose line hasn't caught up with the starter being out (held.ts). */
-  held?: Held
 }
 
 /** Raw projections per week, index = week number (1..18). */

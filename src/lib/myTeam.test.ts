@@ -41,16 +41,19 @@ interface Setup {
   injured?: Record<string, string>
   chopped?: number
   field?: number
+  starters?: string[]
+  /** When someone let a free agent go (ms). */
+  dropped?: Record<string, number> | null
 }
 
 /** Roster 1's week in a four-team league: semifinals in Week 16, the final in Week 17. */
-function run({ points, active, reserve = [], week = 16, later, states = ['final', 'final'], brackets = semis(), type = 0, score = [100, 90], missing, slots = ['RB', 'BN'], chopped, field, kickoff, injured = {}, settings = {}, at, first = 1000 }: Setup) {
+function run({ points, active, reserve = [], week = 16, later, states = ['final', 'final'], brackets = semis(), type = 0, score = [100, 90], missing, slots = ['RB', 'BN'], chopped, field, kickoff, injured = {}, settings = {}, at, first = 1000, starters, dropped = {} }: Setup) {
   const league = {
     league_id: 'L', season: '2026', roster_positions: slots, scoring_settings: { rush_yd: 0.1 },
     settings: { playoff_week_start: 16, playoff_teams: 4, type, reserve_slots: 1, ...settings },
   } as unknown as League
   const team = (rosterId: number, ids: string[], ir: string[] = []) =>
-    ({ rosterId, name: `T${rosterId}`, ownerIds: [], active: ids, reserve: ir, taxi: [], starters: [ids[0]], record: { wins: 1, losses: 1, ties: 0, pf: 1 } }) as unknown as Team
+    ({ rosterId, name: `T${rosterId}`, ownerIds: [], active: ids, reserve: ir, taxi: [], starters: (rosterId === 1 && starters) || [ids[0]], record: { wins: 1, losses: 1, ties: 0, pf: 1 } }) as unknown as Team
   const teams = [team(1, active, reserve), team(2, ['rb21']), team(3, ['rb31']), team(4, ['rb41'])]
   const all = { rb21: 9, rb31: 9, rb41: 9, ...points }
   const players = new Map(Object.keys(all).map((id) => [id, { id, first: id, last: id, pos: posOf(id), positions: [posOf(id)], team: teamOf(id), injury: injured[id] ?? null } as unknown as Player]))
@@ -63,12 +66,12 @@ function run({ points, active, reserve = [], week = 16, later, states = ['final'
   const live = buildLive('2026', week, missing ? games.slice(0, 1) : games, [])
   const scorer = withLive(makeScorer(projections, league.scoring_settings), live, players, league.scoring_settings)
   const rosWeeks = [16, 17].filter((w) => w >= week)
-  const ctx = { league, teams, players, currentWeek: week, rosWeeks, slots: starterSlots(slots), bestBall: false, board: { projections, scorer } }
+  const ctx = { league, teams, players, currentWeek: week, rosWeeks, slots: starterSlots(slots), bestBall: settings.best_ball === 1, board: { projections, scorer } }
   const status = seasonStatus(1, brackets, league.settings, week)
   const rows = teams.map((t, i) => ({ roster_id: t.rosterId, matchup_id: i < 2 ? 1 : 2, points: score[i] ?? 80 })) as unknown as MatchupRow[]
   const now = teamNow({
     ...ctx, team: teams[0], leagueView: leagueNumbers({ ...ctx, rankWeeks: rosWeeks, live }), pairings: pairRows(rows),
-    week: { rows, roundWeeks: [week], earlier: new Map(), factorOf: () => 1 },
+    week: { rows, roundWeeks: [week], earlier: new Map(), factorOf: () => 1 }, dropped: dropped && new Map(Object.entries(dropped)),
     brackets, status, seeds: null, noGame: sitsOut(status), live, chopped, field, at,
   })
   return { ...now, line: lineOf(now.todo, now.weighted), final: weekFinal(live, week, projections) }
@@ -196,6 +199,106 @@ describe('the pickup in the list', () => {
   it('says who he starts over where there is no lineup to set', () => {
     const bye: Brackets = { winners: [match(1, 1, 3, 4), match(2, 2, 1, null, { p: 1, t2_from: { w: 1 } })], losers: [] }
     expect(run({ points: { rb1: 5, rb2: 1, rb5: 15 }, active: ['rb1', 'rb2'], states: ['pre', 'pre'], brackets: bye }).todo).toMatchObject({ add: { id: 'rb5' }, joined: false, moves: [] })
+  })
+})
+
+describe('a better kicker on waivers', () => {
+  const offer = (pts: number) => run({
+    states: ['pre', 'pre'], slots: ['RB', 'K', 'BN'], starters: ['rb1', 'k1'], active: ['rb1', 'k1'],
+    points: { rb1: 9, k1: 5, k2: pts }, later: { k1: 5, k2: 5 },
+  })
+
+  it('goes on the list from three projected points up, while the points shown stay the measured share', () => {
+    const { todo } = offer(8.2)
+    expect(todo.add).toMatchObject({ id: 'k2', drops: ['k1'] })
+    expect(todo.add!.net).toBeCloseTo(3.2 * 0.63, 1)
+  })
+
+  it('stays off the list under three, but not off the page', () => {
+    const { todo, pickups } = offer(7.9)
+    expect(todo.add).toBeNull()
+    expect(pickups.map((p) => p.id)).toContain('k2')
+  })
+})
+
+describe('a third tight end who beats the flex', () => {
+  // Dropped Thursday night, he clears Saturday at 6:01 pm Eastern. Everyone plays Sunday at 1.
+  const thu = Date.parse('2027-01-01T00:01:00Z')
+  const clear = Date.parse('2027-01-02T23:01:00Z')
+  const sun = Date.parse('2027-01-03T18:00:00Z')
+  const week: Setup = {
+    week: 17, brackets: { winners: [match(1, 1, 1, 2, { w: 1, l: 2 }), match(2, 1, 3, 4, { w: 3, l: 4 }), final(1, 3)], losers: [] },
+    states: ['pre', 'pre'], first: sun, kickoff: sun, at: Date.parse('2027-01-02T02:00:00Z'),
+    slots: ['TE', 'FLEX', 'BN', 'BN'], starters: ['te1', 'rb1'], active: ['te1', 'rb1', 'te2', 'rb2'],
+    points: { te1: 14, rb1: 10.6, te2: 8, rb2: 7.6, te5: 11.7 }, dropped: { te5: thu },
+  }
+
+  it('is claimed before he clears, for whoever on the bench is worth least', () => {
+    const { todo, line } = run(week)
+    expect(todo).toMatchObject({ add: { id: 'te5', drops: ['rb2'], net: 1.1 }, claim: true, addBy: clear, moves: [{ swap: { slot: 'FLEX', in: 'te5', out: 'rb1' } }] })
+    expect(line).toMatchObject({ first: ['Claim', { id: 'te5' }, ',', 'drop', { id: 'rb2' }], lock: clear, claim: true })
+  })
+
+  it('is just added once he has cleared, and no use when he clears after his kickoff', () => {
+    expect(run({ ...week, dropped: { te5: thu - 2 * 86_400_000 } }).todo).toMatchObject({ add: { id: 'te5' }, claim: false, addBy: sun })
+    const late = run({ ...week, dropped: { te5: thu + 86_400_000 } })
+    expect([late.todo.add, late.pickups]).toEqual([null, []])
+  })
+
+  it('never costs someone who locks before he clears, or has locked already', () => {
+    const sat = clear - 3_600_000
+    const early = { ...week, active: ['te1', 'rb1', 'te2', 'rb9'], points: { te1: 14, rb1: 10.6, te2: 8, rb9: 2, te5: 11.7 }, kickoff: sat }
+    expect(run(early).todo.add).toMatchObject({ id: 'te5', drops: ['te2'] })
+    expect(run({ ...early, dropped: {}, states: ['pre', 'final'] }).todo.add).toMatchObject({ id: 'te5', drops: ['te2'] })
+  })
+
+  it('stays out of the list while nobody knows who was dropped, and the lineup is still called', () => {
+    const { todo, line } = run({ ...week, points: { ...week.points, rb2: 12, te5: 14 }, dropped: null })
+    expect(todo).toMatchObject({ add: null, unread: true, claim: false, moves: [{ swap: { in: 'rb2', out: 'rb1' } }] })
+    expect(line).toMatchObject({ first: ['Start', { id: 'rb2' }, 'over', { id: 'rb1' }], unread: true })
+    // With no pickup worth a move there's nothing to find out.
+    expect(run({ ...week, points: { ...week.points, te5: 11 }, dropped: null }).todo.unread).toBe(false)
+    expect(run(week).todo.unread).toBe(false)
+  })
+
+  it('is no use once his own game is over, in best ball too', () => {
+    const over = { ...week, dropped: {}, points: { ...week.points, te9: 20 }, states: ['pre', 'final'] as [GameState, GameState], settings: { best_ball: 1 } }
+    expect(run(over).pickups.map((p) => p.id)).toEqual(['te5'])
+  })
+
+  it('takes a tight end’s place where the league itself has a limit', () => {
+    const { todo } = run({ ...week, settings: { position_limit_te: 2 } })
+    expect(todo.add).toMatchObject({ id: 'te5', drops: ['te2'], full: true })
+  })
+})
+
+describe('a lineup too close to call', () => {
+  const week = { states: ['pre', 'pre'] as [GameState, GameState] }
+
+  it('is left alone under a point in all: a toss-up, not a move, and not in the league list', () => {
+    const { todo, line } = run({ ...week, points: { rb1: 5, rb2: 5.9 }, active: ['rb1', 'rb2'] })
+    expect(todo).toMatchObject({ moves: [], gain: 0, close: [{ in: 'rb2', out: 'rb1', gain: 0.9 }] })
+    expect(line).toMatchObject({ first: null, count: 0, gain: 0, lock: null })
+  })
+
+  it('is a move from a point up, however small each swap is', () => {
+    expect(run({ ...week, points: { rb1: 5, rb2: 6 }, active: ['rb1', 'rb2'] }).todo).toMatchObject({ moves: [{ swap: { in: 'rb2', gain: 1 } }], close: [] })
+    const two = run({ ...week, slots: ['RB', 'WR', 'BN', 'BN'], starters: ['rb1', 'wr1'], points: { rb1: 5, rb2: 5.6, wr1: 5, wr2: 5.6 }, active: ['rb1', 'rb2', 'wr1', 'wr2'] })
+    expect(two.todo.moves).toHaveLength(2)
+    expect(two.todo.close).toEqual([])
+  })
+
+  it('is always a move with a spot empty, or a starter who can’t play', () => {
+    const empty = run({ ...week, slots: ['RB', 'RB', 'BN'], starters: ['rb1', '0'], points: { rb1: 5, rb2: 0.4 }, active: ['rb1', 'rb2'] })
+    expect(empty.todo).toMatchObject({ moves: [{ swap: { in: 'rb2', out: null } }], close: [] })
+    const out = run({ ...week, points: { rb1: 0, rb2: 0.4 }, active: ['rb1', 'rb2'] })
+    expect(out.todo).toMatchObject({ moves: [{ swap: { in: 'rb2', out: 'rb1' } }], close: [] })
+    expect(out.line.count).toBe(1)
+  })
+
+  it('leaves the pickup and his start on the list', () => {
+    const { todo } = run({ ...week, slots: ['RB', 'WR', 'BN', 'BN'], starters: ['rb1', 'wr1'], points: { rb1: 5, rb3: 1, wr1: 5, wr2: 5.6, rb5: 15 }, active: ['rb1', 'rb3', 'wr1', 'wr2'] })
+    expect(todo).toMatchObject({ add: { id: 'rb5' }, moves: [{ swap: { in: 'rb5', out: 'rb1' } }], close: [{ in: 'wr2', out: 'wr1' }], gain: 0 })
   })
 })
 

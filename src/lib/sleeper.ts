@@ -1,4 +1,3 @@
-import { backLater, heldLines, lastDay, LOOK_BACK } from './held'
 import { DEMO_ID } from './demoId'
 import { trimPlayers, type PlayerRow, type PlayersSnapshot } from '../../shared/players'
 import { missedFresh, PLAYERS_KEY, stamped, wantsFresh } from './refresh'
@@ -24,10 +23,15 @@ const PROJ_API = 'https://api.sleeper.com/projections/nfl'
 const TIMEOUT = 20_000
 
 /** `fresh` skips the browser's own copy: for the feeds that move during a game. */
+/** Answers the service worker had kept, because Sleeper couldn't be reached (it marks them, vite.config.ts). */
+const kept = new WeakSet<object>()
+
 async function get<T>(url: string, fresh = false, timeout = TIMEOUT, priority?: RequestPriority): Promise<T> {
   const res = await fetch(url, { signal: AbortSignal.timeout(timeout), priority, ...(fresh || wantsFresh() ? { cache: 'no-store' } : {}) })
   if (!res.ok) throw new Error(`Sleeper request failed (${res.status})`)
-  return res.json() as Promise<T>
+  const body = (await res.json()) as T
+  if (body && typeof body === 'object' && res.headers.get('x-kept')) kept.add(body)
+  return body
 }
 
 function cacheRead<T>(key: string, maxAgeMs: number): T | null {
@@ -132,17 +136,28 @@ const DAY = 24 * 3600 * 1000
 export function olderPlayers(): Map<string, Player> | null {
   if (cacheRead(PLAYERS_KEY, DAY)) return null
   const rows = cacheRead<PlayerRow[]>(PLAYERS_KEY, 14 * DAY)
-  return rows && playerMap(rows)
+  return rows && playerMap(rows, keptAt())
+}
+
+/** When the list on the device was made. */
+function keptAt(): number | undefined {
+  try {
+    return Number(/^\{"t":(\d+)/.exec(localStorage.getItem(PLAYERS_KEY) ?? '')?.[1]) || undefined
+  } catch {
+    return undefined
+  }
 }
 
 async function loadPlayers(): Promise<Map<string, Player>> {
   let rows = cacheRead<PlayerRow[]>(PLAYERS_KEY, DAY)
+  let at = keptAt()
   if (!rows) {
     const old = cacheRead<PlayerRow[]>(PLAYERS_KEY, Infinity)
     try {
       // A big download on a phone: with nothing to fall back on, give it time.
       const list = await downloadPlayers(old ? TIMEOUT : 60_000)
       rows = list.players
+      at = list.updatedAt
       // Kept from when Sleeper was asked: our copy can already be some hours old.
       cacheWrite(PLAYERS_KEY, rows, list.updatedAt)
     } catch (e) {
@@ -150,10 +165,10 @@ async function loadPlayers(): Promise<Map<string, Player>> {
       rows = old
     }
   }
-  return playerMap(rows)
+  return playerMap(rows, at)
 }
 
-const playerMap = (rows: PlayerRow[]): Map<string, Player> =>
+const playerMap = (rows: PlayerRow[], at?: number): Map<string, Player> =>
   new Map(
     rows.map(
       ([id, first, last, pos, positions, team, injury, status, practice, espnId, rank, bodyPart, injuryNotes, injuryStart, practiceNote, newsUpdated]) => [
@@ -161,6 +176,7 @@ const playerMap = (rows: PlayerRow[]): Map<string, Player> =>
         {
           id, first, last, pos, positions: positions.split(','), team, injury, status, practice,
           espnId: espnId ? Number(espnId) : null, rank, bodyPart, injuryNotes, injuryStart, practiceNote, newsUpdated,
+          ...(injury && at && { injuryRead: at }),
         },
       ],
     ),
@@ -316,13 +332,6 @@ const weeksRows = (kind: 'projections' | 'stats', season: string, weeks: number[
     }),
   )
 
-/** How long the page waits for a finished week's projections (ms). They only fine-tune a few backups, so a stalled one goes without until the next refresh. */
-const PAST_WAIT = 3_000
-const pastRows = (season: string, week: number): Promise<StatRow[]> =>
-  Promise.race([
-    weekRows('projections', season, week, { ttl: Infinity, settled: true }).catch(() => []),
-    new Promise<StatRow[]>((done) => setTimeout(done, PAST_WAIT, [])),
-  ])
 
 /** Every projected player's row for one week. */
 export const getWeekRows = (season: string, week: number, defenders = false): Promise<StatRow[]> =>
@@ -353,23 +362,29 @@ function roadTeams(season: string): Promise<Set<string> | null> {
   return p
 }
 
+/** The day of a week's last game (YYYY-MM-DD), or null when the rows don't say. */
+export const lastDay = (rows: StatRow[]): string | null => rows.reduce<string | null>((max, r) => (r.date && (!max || r.date > max) ? r.date : max), null)
+
+/** Sleeper expects him back only after the week's games. A date on his next game is what everyone hurt gets, so it says nothing. */
+export const backLater = (r: StatRow, day: string | null): boolean => {
+  const back = r.player?.metadata?.injury_return_date
+  return !!day && !!back && back > day
+}
+
 /**
  * Projections for every player over a run of weeks, one call per week (a whole league
  * is ~200 players, far too many for the per-player endpoint). Bye = null, as there.
  * A player with no game listed while his team plays is hurt, not on bye: that week is
  * left without a line (0 points) instead.
  * `current`: the first week is the one in progress, so what's known now about who's hurt applies: nobody has a
- * line before Sleeper expects him back, and a backup can be held at last week's (held.ts).
+ * line before Sleeper expects him back.
  * `finished`: these weeks are over, so they're kept and never asked for twice.
  */
 export async function getWeekProjections(season: string, weeks: number[], defenders = false, current = false, finished = false): Promise<Map<string, PlayerProjections>> {
-  const [all, road, past] = await Promise.all([
+  const [all, road] = await Promise.all([
     weeksRows('projections', season, weeks, defenders, undefined, finished),
     roadTeams(season),
-    // Finished weeks don't change, so they're only ever downloaded once.
-    current ? Promise.all(range(Math.max(1, weeks[0] - LOOK_BACK), weeks[0] - 1).reverse().map((w) => pastRows(season, w))) : [],
   ])
-  const held = past.length ? heldLines(past, all[0] ?? []) : null
   const out = new Map<string, PlayerProjections>()
   all.forEach((rows, i) => {
     const playing = new Set<string>()
@@ -379,8 +394,7 @@ export async function getWeekProjections(season: string, weeks: number[], defend
       let p = out.get(r.player_id)
       if (!p) out.set(r.player_id, (p = {}))
       if (r.opponent && backLater(r, day)) continue
-      const hold = i === 0 ? held?.get(r.player_id) : undefined
-      if (r.opponent) p[weeks[i]] = { stats: r.stats ?? {}, opponent: r.opponent, away: road?.has(`${weeks[i]}:${r.team}`), ...(hold && { held: hold }) }
+      if (r.opponent) p[weeks[i]] = { stats: r.stats ?? {}, opponent: r.opponent, away: road?.has(`${weeks[i]}:${r.team}`) }
       else if (!playing.has(r.team ?? r.player?.team ?? '')) p[weeks[i]] = null
     }
   })
@@ -417,18 +431,29 @@ export async function withLiveInjuries(players: Map<string, Player>, season: str
   }
   const out = new Map(players)
   let changed = false
+  // However old a copy Sleeper, or this device, handed out, it isn't older than the newest news in it.
+  const at = Math.min(Date.now(), rows.reduce((t, r) => Math.max(t, r.player?.news_updated ?? 0), 0))
+  // And no newer than now. The copy on the device says nothing of when it was made: a few hours past that news at most.
+  const old = kept.has(rows)
+  const read = old && at ? Math.min(Date.now(), at + 6 * 3_600_000) : Date.now()
+  const moved = (now: number, then = 0) => now - then > 10 * 60_000
   for (const r of rows) {
     const p = out.get(r.player_id)
     const live = r.player
     if (!p || !live) continue
     const injury = live.injury_status ?? null
     const team = live.team ?? p.team
-    if (injury === p.injury && team === p.team) continue
+    // The time alone is only worth a new map now and then.
+    if (injury === p.injury && team === p.team && !(injury && (moved(at, p.injuryAt) || moved(read, p.injuryRead)))) continue
+    // An older copy than the last one: what's known stands.
+    if (old && at < (p.injuryAt ?? 0)) continue
     changed = true
     out.set(p.id, {
       ...p,
       team,
       injury,
+      ...(at && { injuryAt: at }),
+      injuryRead: read,
       bodyPart: live.injury_body_part ?? null,
       injuryNotes: live.injury_notes ?? null,
       injuryStart: live.injury_start_date ?? null,
@@ -569,6 +594,10 @@ function getTransactions(leagueId: string): Promise<RawTrade[]> {
   }
   return p
 }
+
+/** Every roster move made in a week and the one before it, read anew. */
+export const getMoves = (leagueId: string, week: number): Promise<RawTrade[]> =>
+  Promise.all([week - 1, week].filter((w) => w > 0).map((w) => ofLeague<RawTrade[] | null>(leagueId, `transactions/${w}`, true))).then((all) => all.flatMap((t) => t ?? []))
 
 export const getTrades = (leagueId: string) => getTransactions(leagueId).then((all) => all.filter((t) => t.type === 'trade'))
 

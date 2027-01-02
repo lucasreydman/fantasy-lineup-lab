@@ -1,7 +1,7 @@
 import { lineupAt, type Lineup, type WeekLock } from './lineup'
 import type { PointsFn } from './scoring'
 import type { Team } from './types'
-import { rankPickups, swapKept, type Pickup } from './waivers'
+import { rankPickups, weekGain, type Pickup } from './waivers'
 
 export interface EvalContext {
   slots: string[]
@@ -65,6 +65,10 @@ export interface TeamEnv {
   posOf: (id: string) => string
   /** Players carry over to next season (keeper, dynasty). */
   keepers?: boolean
+  /** The most players the league itself lets a team hold at a position. */
+  positionLimit?: (pos: string) => number
+  /** Locked before `pick` could take his place, so he can't be the cut for him. */
+  stuck?: (id: string, pick: string) => boolean
 }
 
 export interface TeamEval {
@@ -289,7 +293,7 @@ function settle(team: Team, plan: TeamPlan, env: TeamEnv): Settled {
   if (open > 0) {
     let candidates = (env.pool ?? []).filter((id) => !plan.declined.includes(id) && !active.includes(id))
     while (open > 0 && candidates.length) {
-      const ranked = rankPickups(active, candidates, decide, env.posOf, 6)
+      const ranked = rankPickups(active, candidates, decide, env.posOf, 6, (pos, have) => have >= (env.positionLimit?.(pos) ?? Infinity))
       if (!options.length) options = ranked
       const pick = ranked[0]
       if (!pick) break
@@ -383,6 +387,8 @@ export function moveTags(result: WeekResult, incoming: string[]): Map<string, Mo
 export interface PlannedPickup extends Pickup {
   /** Lineup points the move adds over the horizon, the whole roster played out (kicker and defense swaps shrunk: `swapKept`). */
   net: number
+  /** `net` with this week's gap as projected, not shrunk: what `tossUp` is measured on. */
+  gap: number
   /** Everyone cut for him, beyond the cuts the roster needs anyway (`ev.anyway`). */
   drops: string[]
   /** Bench players moved into an open IR slot to make room instead. */
@@ -391,6 +397,8 @@ export interface PlannedPickup extends Pickup {
   returns: Return[]
   /** The full before/after, for week-by-week detail. */
   ev: TeamEval
+  /** The league allows no more at his position, so someone there had to make way. */
+  full: boolean
 }
 
 /**
@@ -398,40 +406,62 @@ export interface PlannedPickup extends Pickup {
  * the same engine as a trade, so an IR-eligible bench player goes into an open IR slot
  * before anyone is cut, and players in the IR slot come back once they're
  * worth the cheapest cut then. Moves the roster needs anyway come first and are the same
- * for every pickup. At a full position (one kicker, one defense) he replaces someone there,
- * who goes to an open IR slot if he can. Where players carry over, a QB or TE isn't swapped
- * out for what's left of one season. Kept only if the roster comes out ahead,
- * in a dynasty league counting the years ahead too.
+ * for every pickup. Whoever costs the lineup least makes way, at any position. A kicker or
+ * defense takes the place of the one he starts over, unless keeping both adds more, and so does
+ * anyone at a position where the league allows no more. One who is hurt goes to an open IR slot
+ * instead, if he can. Kept only if the roster comes out ahead, in a dynasty league counting the years ahead too.
  */
 export function planPickups(team: Team, candidates: string[], env: TeamEnv, limit = 5): PlannedPickup[] {
   const ctx = env.decide
   const baseline = evaluateTeam(team, emptyPlan(), { ...env, pool: [] })
   const same = (a: Return, b: Return) => a.id === b.id && a.week === b.week && a.drop === b.drop
   const { anyway, rosterAfter: roster } = baseline
-  const canSwap = (pos: string) => !env.keepers || pos === 'K' || pos === 'DEF'
   const irOpen = baseline.irAfter.length < env.irSlots
   /** Dynasty: what the move gives up for the years ahead. A few points now aren't worth a good young player. */
   const later = (m: { id: string; drops: string[] }) => (ctx.keep ? m.drops.reduce((s, id) => s + ctx.keep!(id), 0) - ctx.keep(m.id) : 0)
-  return rankPickups(roster, candidates, ctx, env.posOf, limit + 5, canSwap)
-    .map((pick) => {
+  return rankPickups(roster, candidates, ctx, env.posOf, limit + 5)
+    .flatMap((pick) => {
       const pos = env.posOf(pick.id)
-      const hurt = pick.swap && irOpen ? roster.find((id) => env.posOf(id) === pos && env.irEligible(id)) : undefined
-      const plan: TeamPlan = {
-        ...emptyPlan(),
-        adds: [pick.id],
-        toIr: hurt ? [...anyway.toIr, hurt] : anyway.toIr,
-        drops: pick.swap && !hurt ? [...anyway.drops, pick.swap] : anyway.drops,
+      const there = roster.filter((id) => env.posOf(id) === pos)
+      const full = there.length >= (env.positionLimit?.(pos) ?? Infinity)
+      const swaps = full || ((pos === 'K' || pos === 'DEF') && there.length >= ctx.slots.filter((s) => s === pos).length)
+      const stuck = roster.filter((id) => env.stuck?.(id, pick.id) && !anyway.drops.includes(id) && !(irOpen && env.irEligible(id)))
+      const playOut = (out: string | null, keeps: string[]) => {
+        const ir = out && irOpen && env.irEligible(out)
+        const plan: TeamPlan = {
+          ...emptyPlan(),
+          adds: [pick.id],
+          toIr: out && ir ? [...anyway.toIr, out] : anyway.toIr,
+          drops: out && !ir ? [...anyway.drops, out] : anyway.drops,
+          keeps,
+        }
+        const ev = evaluateTeam(team, plan, { ...env, pool: [] })
+        const gains = ev.weeks.map((w) => ({ week: w.week, ...weekGain(ctx, env.posOf, pick.id, w.week, w.before, w.after) }))
+        const net = gains.reduce((s, g) => s + g.raw * g.kept, 0)
+        const gap = gains.reduce((s, g) => s + g.raw * (g.week === ctx.weeks[0] ? 1 : g.kept), 0)
+        return {
+          ...pick,
+          net: Math.max(0, Math.round(net * 100) / 100),
+          gap: Math.round(gap * 100) / 100,
+          drops: ev.drops.filter((id) => !anyway.drops.includes(id)),
+          toIr: [...ev.stashed, ...ev.autoIr].filter((id) => !anyway.toIr.includes(id)),
+          returns: ev.returns.filter((r) => !baseline.returns.some((b) => same(b, r))),
+          ev,
+          full,
+        }
       }
-      const ev = evaluateTeam(team, plan, { ...env, pool: [] })
-      const net = ev.weeks.reduce((s, w) => s + (w.after.total - w.before.total) * swapKept(ctx, pos, pick.id, pick.swap, w.week), 0)
-      return {
-        ...pick,
-        net: Math.max(0, Math.round(net * 100) / 100),
-        drops: ev.drops.filter((id) => !anyway.drops.includes(id)),
-        toIr: [...ev.stashed, ...ev.autoIr].filter((id) => !anyway.toIr.includes(id)),
-        returns: ev.returns.filter((r) => !baseline.returns.some((b) => same(b, r))),
-        ev,
+      // With nobody left who can still be cut, he's shown with the cut he'd have taken: My team knows when it's too late.
+      const anyone = () => {
+        const m = playOut(null, stuck)
+        return stuck.length && m.ev.rosterAfter.length > ctx.limit ? playOut(null, []) : m
       }
+      const free = there.filter((id) => !stuck.includes(id))
+      const raw = (id: string) => ctx.weeks.reduce((s, w) => s + ctx.points(id, w), 0)
+      const ways = swaps ? (free.length ? free : there).sort((a, b) => Number(env.irEligible(b)) - Number(env.irEligible(a)) || raw(a) - raw(b)).map((id) => playOut(id, stuck)) : []
+      if (!full) ways.push(anyone())
+      // The first of equals: his own position before the rest of the roster, the hurt and the lowest projection first.
+      const worth = (m: (typeof ways)[number]) => m.net - later(m)
+      return ways.length ? [ways.reduce((a, b) => (worth(b) > worth(a) + 0.05 ? b : a))] : []
     })
     .filter((m) => m.net > 0.05 && m.net > later(m))
     .sort((a, b) => b.net - later(b) - (a.net - later(a)) || b.total - a.total)

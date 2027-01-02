@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkDesk, lineOf, type CheckMessage, type CheckReply, type LeagueChop, type LeagueScore } from './leagueCheck'
+import { checkDesk, lineOf, withDrops, type CheckMessage, type CheckReply, type LeagueCheck, type LeagueChop, type LeagueScore } from './leagueCheck'
 import { buildLive } from './live'
 import type { League, MatchupRow, Player, Team } from './types'
 
@@ -70,6 +70,26 @@ describe('a league in one line', () => {
   })
 })
 
+describe('who was dropped', () => {
+  const answer = (unread: boolean) => ({ line: { unread: unread || undefined }, score: null }) as unknown as LeagueCheck
+  const dropped = new Map([['fa', 1]])
+
+  it('is read only when a pickup is in play, and then the league is checked again with it', async () => {
+    const asked: unknown[] = []
+    let reads = 0
+    const read = async () => (reads++, dropped)
+    expect(await withDrops(async (d) => (asked.push(d), answer(false)), read)).toEqual(answer(false))
+    expect([asked, reads]).toEqual([[null], 0])
+    asked.length = 0
+    expect(await withDrops(async (d) => (asked.push(d), answer(!d)), read)).toEqual(answer(false))
+    expect([asked, reads]).toEqual([[null, dropped], 1])
+  })
+
+  it('leaves the lineup advice standing when it can’t be read', async () => {
+    expect(await withDrops(async (d) => answer(!d), async () => null)).toEqual(answer(true))
+  })
+})
+
 describe('the worker that checks leagues', () => {
   const kickoff = Date.now() + 3_600_000
   const player = (id: string) => ({ id, first: id, last: id, pos: 'RB', positions: ['RB'], team: 'AAA', injury: null }) as unknown as Player
@@ -82,7 +102,7 @@ describe('the worker that checks leagues', () => {
     settings: { playoff_week_start: 15, playoff_teams: 4 },
   } as unknown as League
   const feeds: CheckMessage[] = [
-    { shared: { season: '2026', week: 5, players: new Map(ids.map((id) => [id, player(id)])), absences: { last: new Map(), teamWeeks: new Map() }, market: null } },
+    { shared: { season: '2026', week: 5, players: new Map(ids.map((id) => [id, player(id)])), absences: { last: new Map(), teamWeeks: new Map() }, lazer: null } },
     {
       key: 'k',
       weeks: {
@@ -93,7 +113,7 @@ describe('the worker that checks leagues', () => {
   ]
   const ask = (rosterId: number, over = {}): CheckMessage => ({
     id: rosterId, key: 'k',
-    data: { league, teams: [team(1, ['low', 'high']), team(2, ['x', 'y'])], rosterId, rows: [], at: 0, brackets: null, earlier: new Map(), factors: new Map(), ...over },
+    data: { league, teams: [team(1, ['low', 'high']), team(2, ['x', 'y'])], rosterId, rows: [], at: 0, brackets: null, earlier: new Map(), factors: new Map(), dropped: new Map(), ...over },
   })
   const row = (roster_id: number, starter: string, points = 0) =>
     ({ roster_id, matchup_id: 1, starters: [starter], players: [starter], players_points: { [starter]: points }, points }) as MatchupRow

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { HOW_MADE } from '../lib/lazer'
 import { Sheet } from './Sheet'
 import { GradeChip, posColor } from './ui'
 
@@ -47,16 +48,16 @@ const NUMBERS: Term[] = [
     body: "Before a game, the number is what a player is projected to score in your league's scoring (proj). During it, the big number is the points he has and the small one his pace: those points plus what's projected for the time left. After it, the big number is what he scored and the small one what he'd been projected for.",
   },
   {
-    word: 'Lineup Lab or Sleeper projections',
-    body: "Sleeper's are the ones you see in Sleeper. Lineup Lab's combine those with ESPN's, and with sportsbook prices for this week's games. Pick which to use in Settings. Tap a player to see Sleeper's number and what changed it.",
+    word: 'LAZER or Sleeper projections',
+    body: `Sleeper's are the ones you see in Sleeper. LAZER is Lineup Lab's own projection engine. ${HOW_MADE} Weather and injury news count too, so this week's numbers move until kickoff. Pick which to use in Settings. Tap a player to see each step and when it was last checked.`,
   },
   {
     word: 'Weather',
-    body: "The small picture beside a player's opponent: a roof, clear, cloudy, windy, rain, snow or cold. Red is bad weather that players at his position have scored less in. Tap him for the forecast and how much less. In bad weather, Lineup Lab's projections for quarterbacks, receivers, tight ends and kickers are lowered a little. Forecasts by Open-Meteo.com.",
+    body: "The small picture beside a player's opponent: a roof, clear, cloudy, windy, rain, snow or cold. Red is bad weather that players at his position have scored less in. Tap him for the forecast and how much less. In bad weather, LAZER's projections for quarterbacks, receivers, tight ends and kickers are lowered a little. Forecasts by Open-Meteo.com.",
   },
   {
     word: 'Q, D, O and IR',
-    body: 'Questionable, doubtful, out and injured reserve. "80% to play" is his chance of playing that week. This week\'s Lineup Lab projection already allows for it; Sleeper\'s may not. For later weeks, My team shows what he\'d score if he plays, with the chance underneath.',
+    body: 'Questionable, doubtful, out and injured reserve. "80% to play" is his chance of playing that week. This week\'s LAZER projection already allows for it; Sleeper\'s may not. For later weeks, My team shows what he\'d score if he plays, with the chance underneath.',
   },
   {
     word: 'Value',
@@ -126,7 +127,7 @@ export function Guide({ onTour, onClose }: { /** Missing when there's no league 
           <h3 className="text-[16px]">Good to know</h3>
           <Terms
             items={[
-              { word: 'Tap a player', body: "On most pages this opens his card: his injury, his latest news and this week's projection. With Lineup Lab projections on, it also shows how the number was worked out." },
+              { word: 'Tap a player', body: "On most pages this opens his card: his injury, his latest news and this week's projection. With LAZER projections on, it also shows how the number was worked out." },
               { word: 'Switch leagues', body: "Tap your league's name at the top." },
               { word: 'Share a trade', body: "In your browser, set it up in the Trade lab and copy the page's address. Whoever you send it to sees the same trade." },
               { word: 'Signing in', body: "It's only your Sleeper username. There's no password, because Sleeper lets anyone read a league." },
