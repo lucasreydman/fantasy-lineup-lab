@@ -289,7 +289,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, li
         Free agent · <span className="font-semibold text-up">{gainOf(pick.net)} pts</span> for you
         {pick.drops.length > 0 ? <> if you drop {list(pick.drops)}</> : pick.toIr.length > 0 ? <> if you move {list(pick.toIr)} to IR</> : ', in an open roster spot'}
         {lost(pick.drops)}
-        {pick.wait.length > 0 && <span className="block text-warn">{pick.late ? 'No news in time on' : 'Hold the drop for news on'} {list(pick.wait)}</span>}
+        {pick.wait.length > 0 && <span className="block text-warn">{pick.late ? "You'd have to drop him before there's news on" : 'Hold the drop for news on'} {list(pick.wait)}</span>}
       </>
     )
   }
@@ -341,8 +341,8 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, li
             )}
             {shared && shared.weeks.length > 0 && (
               <span className="text-[11.5px] text-faint">
-                Points added over {shared.weeks.length > 1 ? `Weeks ${shared.weeks[0]}–${shared.weeks[shared.weeks.length - 1]}` : `Week ${shared.weeks[0]}`}
-                {shared.weeks.some((w) => (shared.weights[w] ?? 0) < 1) && `, by your chance of still playing (${shared.weeks.map((w) => `W${w} ${pct(shared.weights[w] ?? 0)}`).join(', ')})`}
+                Points each adds to your lineup {shared.weeks.length > 1 ? `over Weeks ${shared.weeks[0]}–${shared.weeks[shared.weeks.length - 1]}` : `in Week ${shared.weeks[0]}`}
+                {shared.weeks.some((w) => (shared.weights[w] ?? 0) < 1) && `, counted at your chance of still playing then (${shared.weeks.map((w) => `W${w} ${pct(shared.weights[w] ?? 0)}`).join(', ')})`}
               </span>
             )}
           </header>
@@ -368,7 +368,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, li
           ) : shared && shared.weeks.length === 0 ? (
             <p className="px-4 py-4 text-[12.5px] text-muted">No games left that count, so no pickup can help now.</p>
           ) : pickups.length === 0 ? (
-            <p className="px-4 py-4 text-[12.5px] text-muted">No add (or add and drop) would improve your roster right now. My team has the details.</p>
+            <p className="px-4 py-4 text-[12.5px] text-muted">No free agent would improve your team right now. My team has the details.</p>
           ) : (
             <div className="grid sm:grid-cols-2 lg:grid-cols-5">
               {pickups.map((pick, i) => {
@@ -404,7 +404,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, li
                       {lost(pick.drops)}
                       {pick.wait.length > 0 && (
                         <span className="flex flex-wrap items-center gap-x-1 text-[11.5px] text-warn">
-                          {pick.late ? 'No news in time on' : 'Hold the drop for news on'}
+                          {pick.late ? "You'd have to drop him before there's news on" : 'Hold the drop for news on'}
                           {pick.wait.map((id) => (
                             <Who key={id} id={id} players={players} tone="text-warn" />
                           ))}
@@ -610,7 +610,7 @@ function Season({ board, id }: { board: LeagueBoard; id: string }) {
 }
 
 const GRID =
-  'grid items-center gap-x-3 grid-cols-[1.75rem_minmax(0,1fr)_3.5rem] lg:grid-cols-[2rem_minmax(0,1.5fr)_6.75rem_4.5rem_minmax(0,1fr)_3.5rem_3.5rem_3.5rem_8.5rem]'
+  'grid items-center gap-x-3 grid-cols-[1.75rem_minmax(0,1fr)_4rem] lg:grid-cols-[2rem_minmax(0,1.5fr)_6.75rem_4.5rem_minmax(0,1fr)_3.5rem_3.5rem_3.5rem_8.5rem]'
 
 function RankList({
   rows, mixed, place, top, win, math, board, players, ownerOf, meRosterId, currentWeek, weeks, backOf, onOpen,
@@ -657,7 +657,7 @@ function RankList({
         <span className="hidden lg:block" title="The band he's in at his position, in bands the size of the league, and which third of it">Grade</span>
         <span className="hidden lg:block" title="Exact rank at his position">Pos rank</span>
         <span className="hidden lg:block">Manager</span>
-        <span className="hidden text-right lg:block" title="Projected points per game played">Proj / g</span>
+        <span className="hidden text-right lg:block" title="Projected points per game played">Per game</span>
         <span className="hidden text-right lg:block" title="Projected points over the window, and the games he's expected to play">{win === 'week' ? 'Proj' : 'Total'}</span>
         <span className="hidden text-right lg:block" title="Points per game so far this season">Season</span>
         <span className="text-right" title="Projected points over replacement">Value</span>
@@ -747,7 +747,7 @@ function RankList({
               <span className="tabular hidden text-right text-[13px] lg:block">{fmt1(r.ppg)}</span>
               <span className="tabular hidden text-right text-[13px] text-muted lg:block">
                 {fmt1(r.total)}
-                {win !== 'week' && <span className="text-[10.5px] text-faint"> /{r.games}</span>}
+                {win !== 'week' && <span className="block text-[10.5px] whitespace-nowrap text-faint">{r.games} {r.games === 1 ? 'game' : 'games'}</span>}
               </span>
               <span className="tabular hidden text-right text-[13px] text-muted lg:block"><Season board={board} id={r.id} /></span>
               <span className="flex items-center justify-end gap-2">
@@ -757,10 +757,10 @@ function RankList({
                     style={{ width: `${Math.max(0, (100 * r.value) / top)}%`, background: posColor(r.pos) }}
                   />
                 </span>
-                <span className={`tabular w-14 text-right lg:w-11 text-[13.5px] font-semibold ${r.value < 0 ? 'text-muted' : ''}`}>
+                <span className={`tabular w-16 text-right lg:w-11 text-[13.5px] font-semibold ${r.value < 0 ? 'text-muted' : ''}`}>
                   {signed(r.value, 1)}
                   <span className="block text-[10.5px] font-normal whitespace-nowrap text-muted lg:hidden">
-                    {win === 'week' ? (lv?.state === 'final' ? weekNumbers('final', lv).note : `${lv?.state === 'live' ? 'pace' : 'proj'} ${fmt1(r.total)}`) : `${fmt1(r.ppg)}/g`}
+                    {win === 'week' ? (lv?.state === 'final' ? weekNumbers('final', lv).note : `${lv?.state === 'live' ? 'pace' : 'proj'} ${fmt1(r.total)}`) : `${fmt1(r.ppg)} a game`}
                   </span>
                   <VsSleeper ours={win !== 'week' ? r.ppg : lv?.state === 'live' ? null : lv?.state === 'final' ? (lv.late ? null : lv.before) : r.total} sleeper={sleeperOf(r.id)} />
                 </span>
@@ -802,7 +802,7 @@ function TierBoard({
             <section key={m.pos} className="overflow-hidden rounded-2xl bg-panel">
               <header className="flex items-baseline justify-between gap-2 border-b border-line px-3.5 py-2.5" style={{ boxShadow: `inset 0 3px 0 ${posColor(m.pos)}` }}>
                 <span className="text-[14px]"><PosText pos={m.pos} /></span>
-                <Dots end className="tabular text-[11px] text-muted">{`${m.starters} start · repl.\u00a0${fmt1(m.replacement)}`}</Dots>
+                <Dots end className="tabular text-[11px] text-muted">{`${m.starters} start · replacement\u00a0${fmt1(m.replacement)}`}</Dots>
               </header>
               {list.length === 0 && <p className="px-3.5 py-4 text-[12px] text-faint">Nobody here matches.</p>}
               {tiers.map((t) => (
@@ -850,7 +850,7 @@ function TierBoard({
         })}
       </div>
       <p className="text-[11.5px] text-faint">
-        <span className="font-semibold text-brand">This color</span> is yours, <span className="font-semibold text-up">FA</span> is on waivers
+        <span className="font-semibold text-brand">This color</span> is yours, <span className="font-semibold text-up">FA</span> is a free agent
         {backs.length > 0 && <>, <span className="font-semibold text-warn">WK {backs[0]}</span> means out now and likely back that week</>}.
         Numbers are points over replacement{perGame ? ' a game' : ''}.
       </p>

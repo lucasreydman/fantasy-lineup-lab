@@ -6,7 +6,7 @@ import { GradeChip, posColor } from './ui'
 const PAGES: { name: string; body: ReactNode }[] = [
   {
     name: 'My team',
-    body: "Start here. \"Do this, in order\" lists every move worth making: work down from the top. Each one shows when it locks and, if it adds points, how many. Below it are your best lineup, your bench, where you're strong or thin next to the rest of the league, and the best free agents for your team.",
+    body: "Start here. \"Do this in Sleeper, in order\" lists every move worth making: work down from the top. Each one shows when it locks and, if it adds points, how many. Below it are your best lineup, your bench, where you're strong or thin next to the rest of the league, and the best free agents for your team.",
   },
   {
     name: 'Matchup',
@@ -30,7 +30,7 @@ const MOVES: Term[] = [
   { word: '+3.7 pts', body: "What a move adds to your lineup, not what the player scores. If he's projected for 12 and the player he replaces for 9, that's +3. For a lineup swap that's this week. For a pickup it's every week left, added up." },
   { word: 'exp. pts', body: "Expected points: a pickup's points, with each week counted only as much as your chance of still being in the running by then." },
   { word: 'Locks', body: 'When the first player in the move starts his game. After that, Sleeper won\'t let you move him, so do the moves that lock first, first.' },
-  { word: 'Claim by', body: 'The last time to put in a waiver claim for him.' },
+  { word: 'Claim', body: "A request in Sleeper for a player on waivers. He isn't on your team until it goes through, and another team can get him instead. \"Claim by\" is the last time to put it in." },
   { word: 'Toss-up', body: 'The two are so close that either is fine.' },
   { word: '+2.1 if you check', body: "The player might not play. That's what you gain by checking the news before kickoff and using the backup if he's out." },
 ]

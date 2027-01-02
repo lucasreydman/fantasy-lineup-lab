@@ -423,6 +423,7 @@ function WeekLines({ line, last, week, players }: { line: LeagueLine | 'failed' 
 /** This week's game: the projected final, the score once there is one, then the result. `old`: a newer look failed, so it says when this one was. */
 function ScoreLine({ s, old }: { s: LeagueScore; old: boolean }) {
   const to = ([us, them]: [number, number]) => `${fmt1(us)} to ${fmt1(them)}`
+  const sides = ([us, them]: [number, number]) => `you ${fmt1(us)}, them ${fmt1(them)}`
   const result = s.win > 0.5 ? 'Won' : s.win < 0.5 ? 'Lost' : 'Tied'
   const tone = s.win >= 0.55 ? 'text-up' : s.win <= 0.45 ? 'text-warn' : 'text-ink'
   // Behind and still the favourite, or the other way round: the projection says why.
@@ -430,9 +431,9 @@ function ScoreLine({ s, old }: { s: LeagueScore; old: boolean }) {
   const chance = <span className={`font-semibold ${tone}`}>{s.over ? result : `${winLabel(s.win)} to win`}</span>
   return (
     <Dots className="tabular mt-1.5 text-[12px] leading-snug text-muted">
-      {s.over ? <span>{chance} {glue(to(s.now))}</span> : (s.now[0] || s.now[1]) ? <span className="font-semibold text-ink">{glue(to(s.now))}</span> : null}
+      {s.over ? <span>{chance} {glue(to(s.now))}</span> : (s.now[0] || s.now[1]) ? <span className="font-semibold text-ink">{glue(sides(s.now))}</span> : null}
       {!s.over && chance}
-      {!s.over && (turns || !(s.now[0] || s.now[1])) && `${to(s.final)} projected`}
+      {!s.over && (turns || !(s.now[0] || s.now[1])) && `projected: ${sides(s.final)}`}
       {s.twoWeeks && 'over two weeks'}
       {old && <span className="text-warn">as of {clock(s.at)}</span>}
     </Dots>

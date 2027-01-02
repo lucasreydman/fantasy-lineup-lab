@@ -416,7 +416,7 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
     anyway: first ? (pickups.length && !first.held ? first.moves : withoutSpareIrCuts(team, first.moves, env.irSlots)) : null,
     note,
     /** Said beside the pickups themselves: the list at the top only has one. */
-    either: new Set(cuts).size < cuts.length ? 'Pickups that drop the same player are alternatives: choose one.' : '',
+    either: new Set(cuts).size < cuts.length ? 'If two pickups drop the same player, you can only make one of them.' : '',
     ir: { blocking, comingBack, staying, returns: (after ?? first?.ev ?? baseline)?.returns ?? [], open: irOpen, slots: env.irSlots, stashable, tags: irTags(league.settings) },
     lastGame, forGood, lineup, shown, bench, roster, laterRoster: after?.rosterAfter ?? moved, todo, pickups, now, weights, weighted, liveWeeks,
     seed: seeds?.get(team.rosterId) ?? null,
