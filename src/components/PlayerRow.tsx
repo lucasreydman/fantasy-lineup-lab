@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { Detail } from '../lib/lazer'
+import { shownSteps, type Detail } from '../lib/lazer'
 import { gameLabel } from '../lib/live'
 import { weekNumbers, type PlayerLive } from '../lib/scoring'
 import type { Player, PlayerProjections } from '../lib/types'
@@ -10,7 +10,7 @@ import { GameOdds, hasStats, StatLines } from './Lines'
 import { PlayerSheet } from './PlayerSheet'
 import { WeatherMark } from './Weather'
 import { PhoneAction, RowActionsInline, type RowAction } from './RowActions'
-import { Dots, fmt, InjuryTag, PlayerAvatar, PosText, PracticeNote, signed, SlotBadge, solid, tierColor, TIER_HINT } from './ui'
+import { Dots, fmt, fmt1, InjuryTag, PlayerAvatar, PosText, PracticeNote, signed, SlotBadge, solid, tierColor, TIER_HINT } from './ui'
 
 export type RowTag =
   | 'acquired' | 'elevated' | 'benched' | 'drop' | 'autodrop' | 'traded'
@@ -101,14 +101,14 @@ function PointsCell({ blend, card, pos, children }: { blend: Detail | null; card
       {open && (
         <div ref={intoView} className="pop-in absolute top-full right-0 z-20 mt-1 w-72 scroll-mb-28 rounded-xl bg-panel-3 p-3 text-[12px] shadow-2xl ring-1 ring-line">
           {blend && <div className="mb-1.5 text-[12px] font-semibold text-muted">How we got here</div>}
-          {!blend && <Line label="Sleeper's projection" value={fmt(shown.sleeper)} />}
-          {blend?.steps.map((s, i) => (
-            <Line key={s.part} label={s.label} value={i ? signed(s.points) : fmt(s.points)} tone={!i ? undefined : s.points > 0 ? 'up' : 'down'} />
+          {!blend && <Line label="Sleeper's projection" value={fmt1(shown.sleeper)} />}
+          {shownSteps(blend?.steps ?? []).map((s, i) => (
+            <Line key={s.part} label={s.label} value={i ? signed(s.points, 1) : fmt1(s.points)} tone={!i ? undefined : s.points > 0 ? 'up' : 'down'} />
           ))}
           {blend && !blend.steps.length && <div className="py-0.5 text-faint">Nothing is expected of him this week</div>}
           {blend && (
             <div className="mt-1.5 border-t border-line pt-1.5">
-              <Line label="LAZER" value={fmt(blend.points)} strong />
+              <Line label="LAZER" value={fmt1(blend.points)} strong />
             </div>
           )}
           {hasStats(shown, pos) && (

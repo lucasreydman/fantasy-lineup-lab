@@ -7,7 +7,7 @@ import { Overlay } from './Overlay'
 import { inDoubt, PlayCard } from './PlayCard'
 import { timeAgo } from './time'
 import { WeatherReport } from './Weather'
-import { ageText, useAge, useLazer, weatherTook, type Detail } from '../lib/lazer'
+import { ageText, useAge, useLazer, shownSteps, weatherTook, type Detail } from '../lib/lazer'
 import { newsVsTag, tagOf, type Flag, type FlagLevel } from '../lib/flags'
 import { opening } from '../lib/labWords'
 import { percentOf } from '../lib/percent'
@@ -17,7 +17,7 @@ import { withNews, type PlayerLive } from '../lib/scoring'
 import { getPlayerNews } from '../lib/sleeper'
 import type { NewsItem, Player } from '../lib/types'
 import type { RowAction } from './RowActions'
-import { Dots, fmt, InjuryTag, PlayerAvatar, PosText, signed, solid } from './ui'
+import { Dots, fmt, fmt1, InjuryTag, PlayerAvatar, PosText, signed, solid } from './ui'
 
 const FLAG_STYLE: Record<FlagLevel, string> = {
   danger: 'bg-down/12 text-down ring-down/30',
@@ -97,7 +97,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
   const cleared = !!playing && !!blend && playing.before !== blend.points
   const shown = blend ?? card
   const kickoff = live?.state === 'pre' && gameLabel(live.game)
-  const steps = blend?.steps.filter((s) => !cleared || (s.part !== 'hurt' && s.part !== 'sits')) ?? []
+  const steps = shownSteps(blend?.steps ?? []).filter((s) => !cleared || (s.part !== 'hurt' && s.part !== 'sits'))
   // The odds are about the week the books are pricing, and settled once he's playing.
   const doubt = !!player && !!shown?.market && !playing && inDoubt(player)
   const odds = player?.week?.plays ?? 1
@@ -125,7 +125,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
             </Dots>
           </div>
           <div className="shrink-0 text-right">
-            <div className="tabular text-[20px] font-semibold">{fmt(playing ? playing.actual : points)}</div>
+            <div className="tabular text-[20px] font-semibold">{playing ? fmt(playing.actual) : fmt1(points)}</div>
             <div className="text-[11px] text-muted">{playing ? (playing.state === 'final' ? 'points' : 'points so far') : 'projected'}</div>
           </div>
           <button
@@ -198,9 +198,9 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
             <Block title={`Week ${week} projection${playing && !blend.late ? ' before kickoff' : ''}`}>
               <Lines>
                 {steps.map((s, i) => (
-                  <Line key={s.part} label={s.label} value={i ? signed(s.points) : fmt(s.points)} tone={!i ? '' : s.points > 0 ? 'text-up' : 'text-down'} />
+                  <Line key={s.part} label={s.label} value={i ? signed(s.points, 1) : fmt1(s.points)} tone={!i ? '' : s.points > 0 ? 'text-up' : 'text-down'} />
                 ))}
-                <Line strong label="LAZER projection" value={fmt(cleared ? playing.before : blend.points)} />
+                <Line strong label="LAZER projection" value={fmt1(cleared ? playing.before : blend.points)} />
               </Lines>
               {!!blend.reasons?.length && (
                 <ul className="mt-2.5 space-y-1 text-[12.5px] leading-relaxed text-pretty">
@@ -221,7 +221,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
                   <Line
                     key={i}
                     label={`${m.label}, ${timeAgo(m.at)}`}
-                    value={m.plays ? `${percentOf(m.plays[0])} → ${percentOf(m.plays[1])} to play` : m.hurt ? `${percentOf(m.hurt[0])} → ${percentOf(m.hurt[1])} if he plays` : signed(m.points)}
+                    value={m.plays ? `${percentOf(m.plays[0])} → ${percentOf(m.plays[1])} to play` : m.hurt ? `${percentOf(m.hurt[0])} → ${percentOf(m.hurt[1])} if he plays` : signed(m.points, 1)}
                     tone={(m.plays ? m.plays[1] - m.plays[0] : m.hurt ? m.hurt[1] - m.hurt[0] : m.points) > 0 ? 'text-up' : 'text-down'}
                   />
                 ))}

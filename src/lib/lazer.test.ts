@@ -4,7 +4,7 @@ import cases from '../../shared/lazer/cases.json'
 // @ts-expect-error plain JavaScript, kept as LAZER ships it
 import { good } from '../../shared/lazer/check.mjs'
 import { pointsOf, viewOf, type Copy, type LaterPlayer, type Manifest, type WeekPlayer } from '../../shared/lazer/lazer'
-import { ageText, lazerGap, lazerNotes, newer, weatherTook, withLazer, withOpponents, type Lazer } from './lazer'
+import { ageText, lazerGap, lazerNotes, newer, shownSteps, weatherTook, withLazer, withOpponents, type Lazer } from './lazer'
 import { buildLive } from './live'
 import { chanceToPlay } from './playerRanks'
 import { makeScorer, withLive } from './scoring'
@@ -38,9 +38,16 @@ describe("LAZER's numbers in a league's scoring", () => {
     const s = scorer(lazer({ a: row({ plays: 0.57, hurt: 0.95 }) }))
     const d = s.detail('a', 17)!
     expect(d).toMatchObject({ points: 7.58, ifPlays: 13.3, healthy: 14, sleeper: 12 })
-    expect(d.steps.map((x) => x.label)).toEqual(['Sleeper’s projection', 'Betting lines', 'Playing hurt', 'Only 57% to play'])
+    expect(d.steps.map((x) => x.label)).toEqual(['Starts from Sleeper', 'Betting lines', 'Playing hurt', 'Only 57% to play'])
     expect(d.steps.reduce((t, x) => t + x.points, 0)).toBeCloseTo(d.points, 5)
     expect(chanceToPlay(s, 17)('a', 17)).toBeCloseTo(0.57, 2)
+  })
+  it('name each step as Playcaller does, and leave out one that rounds to nothing', () => {
+    const parts = ['sleeper', 'espn', 'books', 'game', 'weather'].map((part, i) => ({ part, delta: { rec_yd: part === 'game' ? 0.4 : 10 - i } }))
+    const labels = (pos: string, game = 0.4) => shownSteps(scorer(lazer({ a: row({ pos, stats: { rec_yd: 33 + game }, steps: parts.map((p) => (p.part === 'game' ? { ...p, delta: { rec_yd: game } } : p)) } as Partial<WeekPlayer>) })).detail('a', 17)!.steps).map((s) => s.label)
+    expect(labels('WR')).toEqual(['Starts from Sleeper', 'ESPN’s view', 'Betting lines', 'Weather'])
+    expect(labels('WR', 5)).toEqual(['Starts from Sleeper', 'ESPN’s view', 'Betting lines', 'His team’s expected score', 'Weather'])
+    expect(labels('DEF', 5)[3]).toBe('Opponent’s expected score')
   })
   it('say what the weather took, as a share of the number before it', () => {
     const steps = (weather: object) => scorer(lazer({ a: row({ steps: [{ part: 'sleeper', delta: { rec_yd: 200 } }, { part: 'weather', delta: weather }], stats: { rec_yd: 186 } } as Partial<WeekPlayer>) })).detail('a', 17)!.steps

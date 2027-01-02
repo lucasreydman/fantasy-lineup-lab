@@ -4,7 +4,7 @@ import { DAY_WORD, oddsReason, practiceDays, type DayMark } from '../lib/playOdd
 import { percentOf } from '../lib/percent'
 import type { Player } from '../lib/types'
 import { Block, Columns, Line, Lines, More } from './Card'
-import { fmt } from './ui'
+import { fmt1 } from './ui'
 import { timeAgo } from './time'
 
 const TONE: Record<DayMark, string> = { missed: 'text-down', limited: 'text-warn', practiced: 'text-up', full: 'text-up', off: 'text-muted', unknown: 'text-faint', ahead: 'text-faint' }
@@ -51,7 +51,7 @@ export function PlayCard({ player, blend }: { player: Player; blend: Detail | nu
           {!w.newer && !w.own && <Line label="Team’s game status" value={status} />}
           {(w.newer || w.own || w.fromReport || (!w.official && !w.cleared && player.injury)) && <Line label="Sleeper’s tag" value={player.injury ?? 'None yet'} />}
           {days.length > 0 && player.pos !== 'K' && <Line label="Last game" value={w.missed ? 'Didn’t play' : 'Played'} tone={w.missed ? 'text-down' : ''} />}
-          {blend && blend.ifPlays > 0 && w.plays > 0 && w.plays < 1 && <Line label="Projected if he plays" value={fmt(blend.ifPlays)} />}
+          {blend && blend.ifPlays > 0 && w.plays > 0 && w.plays < 1 && <Line label="Projected if he plays" value={fmt1(blend.ifPlays)} />}
         </Lines>
       </div>
 

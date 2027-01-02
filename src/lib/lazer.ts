@@ -218,15 +218,15 @@ export interface Detail {
 export const HOW_MADE = 'Starts from Sleeper and ESPN, then moves most of the way to the betting line where there is one.'
 
 const LABEL: Record<string, string> = {
-  sleeper: 'Sleeper’s projection', covering: 'Covering for the starter', espn: 'Averaged with ESPN', books: 'Betting lines', game: 'How his team should score', weather: 'Bad weather',
+  sleeper: 'Starts from Sleeper', covering: 'Starter ahead may be out', espn: 'ESPN’s view', books: 'Betting lines', game: 'His team’s expected score', weather: 'Weather',
 }
-/** A part this version has no words for is shown by its own name, never left out. */
-const labelOf = (part: string, first: boolean) => (first && part === 'espn' ? 'ESPN’s projection' : (LABEL[part] ?? part[0].toUpperCase() + part.slice(1).replaceAll('_', ' ')))
+/** The same words as Playcaller's. A part this version has no words for is shown by its own name, never left out. */
+const labelOf = (part: string, pos?: string) => (part === 'game' && pos === 'DEF' ? 'Opponent’s expected score' : (LABEL[part] ?? part[0].toUpperCase() + part.slice(1).replaceAll('_', ' ')))
 
 const MOVED: Record<string, string> = { sleeper: 'Sleeper changed its projection', covering: 'Covering for the starter', espn: 'ESPN changed its projection', books: 'Betting lines moved', game: 'Odds on the game moved', weather: 'The forecast changed', health: 'Word on his health', model: 'LAZER changed how it projects' }
 const movesOf = (row: WeekPlayer, scoring: Record<string, number>): DetailMove[] =>
   (row.moves ?? [])
-    .map(({ at, part, delta, plays, hurt }) => ({ at, label: MOVED[part] ?? labelOf(part, false), points: score(delta, scoring), ...(plays && { plays }), ...(hurt && { hurt }) }))
+    .map(({ at, part, delta, plays, hurt }) => ({ at, label: MOVED[part] ?? labelOf(part), points: score(delta, scoring), ...(plays && { plays }), ...(hurt && { hurt }) }))
     .filter((m) => Math.abs(m.points) >= 0.05 || m.plays || m.hurt)
 
 const sending = new WeakMap<WeekFile, Record<'lines' | 'report', boolean>>()
@@ -252,10 +252,10 @@ function stepsOf(row: Row, scoring: Record<string, number>): DetailStep[] {
   const sum: Record<string, number> = {}
   let last = 0
   // A later week whose line is Sleeper's alone comes without steps.
-  const steps = (row.steps?.length ? row.steps : [{ part: 'sleeper', delta: row.stats }]).map(({ part, delta }, i) => {
+  const steps = (row.steps?.length ? row.steps : [{ part: 'sleeper', delta: row.stats }]).map(({ part, delta }) => {
     for (const k in delta) sum[k] = (sum[k] ?? 0) + delta[k]
     const now = score(sum, scoring)
-    const step = { part, label: labelOf(part, !i), points: r2(now - last) }
+    const step = { part, label: labelOf(part, row.pos), points: r2(now - last) }
     last = now
     return step
   })
@@ -265,6 +265,9 @@ function stepsOf(row: Row, scoring: Record<string, number>): DetailStep[] {
   steps.push({ part: 'sits', label: row.plays > 0 ? `Only ${percentOf(row.plays)} to play` : 'hurt' in row ? 'Ruled out' : 'Not expected back', points: r2(points - (row.plays > 0 ? ifPlays : healthy)) })
   return steps.filter((s, i) => !i || Math.abs(s.points) >= 0.005)
 }
+
+/** The steps worth a line at one decimal: none that reads 0.0. */
+export const shownSteps = (steps: DetailStep[]) => steps.filter((s, i) => !i || Math.abs(s.points) >= 0.05)
 
 /** What the weather took off him: the points, and their share of his number before it. */
 export function weatherTook(steps: DetailStep[]): { points: number; share: number } | undefined {
