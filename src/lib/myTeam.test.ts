@@ -200,6 +200,25 @@ describe('the pickup in the list', () => {
   })
 })
 
+describe('a better kicker on waivers', () => {
+  const offer = (pts: number) => run({
+    states: ['pre', 'pre'], slots: ['RB', 'K', 'BN'], starters: ['rb1', 'k1'], active: ['rb1', 'k1'],
+    points: { rb1: 9, k1: 5, k2: pts }, later: { k1: 5, k2: 5 },
+  })
+
+  it('goes on the list from three projected points up, while the points shown stay the measured share', () => {
+    const { todo } = offer(8.2)
+    expect(todo.add).toMatchObject({ id: 'k2', drops: ['k1'] })
+    expect(todo.add!.net).toBeCloseTo(3.2 * 0.63, 1)
+  })
+
+  it('stays off the list under three, but not off the page', () => {
+    const { todo, pickups } = offer(7.9)
+    expect(todo.add).toBeNull()
+    expect(pickups.map((p) => p.id)).toContain('k2')
+  })
+})
+
 describe('a lineup too close to call', () => {
   const week = { states: ['pre', 'pre'] as [GameState, GameState] }
 

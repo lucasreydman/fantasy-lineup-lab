@@ -383,6 +383,8 @@ export function moveTags(result: WeekResult, incoming: string[]): Map<string, Mo
 export interface PlannedPickup extends Pickup {
   /** Lineup points the move adds over the horizon, the whole roster played out (kicker and defense swaps shrunk: `swapKept`). */
   net: number
+  /** `net` with this week's gap as projected, not shrunk: what `tossUp` is measured on. */
+  gap: number
   /** Everyone cut for him, beyond the cuts the roster needs anyway (`ev.anyway`). */
   drops: string[]
   /** Bench players moved into an open IR slot to make room instead. */
@@ -423,10 +425,13 @@ export function planPickups(team: Team, candidates: string[], env: TeamEnv, limi
         drops: pick.swap && !hurt ? [...anyway.drops, pick.swap] : anyway.drops,
       }
       const ev = evaluateTeam(team, plan, { ...env, pool: [] })
-      const net = ev.weeks.reduce((s, w) => s + (w.after.total - w.before.total) * swapKept(ctx, pos, pick.id, pick.swap, w.week), 0)
+      const gains = ev.weeks.map((w) => ({ week: w.week, raw: w.after.total - w.before.total, kept: swapKept(ctx, pos, pick.id, pick.swap, w.week) }))
+      const net = gains.reduce((s, g) => s + g.raw * g.kept, 0)
+      const gap = gains.reduce((s, g) => s + g.raw * (g.week === ctx.weeks[0] ? 1 : g.kept), 0)
       return {
         ...pick,
         net: Math.max(0, Math.round(net * 100) / 100),
+        gap: Math.round(gap * 100) / 100,
         drops: ev.drops.filter((id) => !anyway.drops.includes(id)),
         toIr: [...ev.stashed, ...ev.autoIr].filter((id) => !anyway.toIr.includes(id)),
         returns: ev.returns.filter((r) => !baseline.returns.some((b) => same(b, r))),

@@ -312,7 +312,7 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
   /** The list with `top` made, if it's worth a line up there. */
   const listWith = (top: (typeof pickups)[number] | undefined) => {
     // One the projections can't call isn't.
-    const canAdd = top && !first?.held && !after && !tossUp(top.net, leagueView.posOf(top.id)) && ![top.id, ...top.drops, ...top.toIr].some(held) ? top : null
+    const canAdd = top && !first?.held && !after && !tossUp(top.gap, leagueView.posOf(top.id)) && ![top.id, ...top.drops, ...top.toIr].some(held) ? top : null
     // A pickup and a plan that need the same player: the one worth more stands.
     const adds = canAdd ? [...canAdd.drops, ...canAdd.toIr, ...canAdd.weeks.flatMap((x) => (x.week === currentWeek && x.over ? [x.over] : []))] : []
     const clash = free?.plans.filter((p) => [p.id, p.backup, ...p.shifts.map((m) => m.id)].some((id) => adds.includes(id))) ?? []
