@@ -415,6 +415,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
   /** The total of the lineup listed below, which a plan can leave short of the projection. */
   const shownTotal = instead.length ? mine.shown.reduce((sum, s) => sum + s.points, 0) : mine.lineup.total
   const swapsLeft = todo.moves.flatMap((m) => (m.swap ? [m.swap] : []))
+  const notAsSet = swapsLeft.length > 0 || todo.close.length > 0
   /** When a step has to be done by, marked when it's the first to lock. `claim`: it's a waiver run. */
   const lockNote = (by: number | null, claim = false) =>
     by && (
@@ -724,7 +725,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
             </p>
           )}
           {!todo.forWeek && !noGame && !bestBall && !todo.noLineup && !swapsLeft.length && (
-            <p className="border-b border-line/60 px-4 py-2.5 text-[12.5px] text-muted last:border-b-0">{todo.moves.some((m) => m.plan) ? 'Nothing else to change in your Sleeper lineup.' : 'Your Sleeper lineup is the best one.'}</p>
+            <p className="border-b border-line/60 px-4 py-2.5 text-[12.5px] text-muted last:border-b-0">{todo.moves.some((m) => m.plan) ? 'Nothing else to change in your Sleeper lineup.' : todo.close.length ? 'Your Sleeper lineup is fine as it is.' : 'Your Sleeper lineup is the best one.'}</p>
           )}
           {bestBall && !noGame && !todo.forWeek && (
             <p className="border-b border-line/60 px-4 py-2.5 text-[12.5px] text-muted last:border-b-0">Best ball: your best lineup counts on its own, so there's none to set.</p>
@@ -746,6 +747,16 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
         </Card>
       )}
 
+      {todo.close.length > 0 && (
+        <Card title="Toss-up, either is fine">
+          {todo.close.map((x) => (
+            <Step key={x.in} badge={x.slot} gain={<span className="tabular text-[14px] font-bold text-muted">{gainOf(x.gain)}</span>}>
+              <Who id={x.in} players={players} onOpen={setCard} /> or <Who id={x.out!} players={players} onOpen={setCard} />
+            </Step>
+          ))}
+        </Card>
+      )}
+
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-3">
         {noGame ? (
           <Tile
@@ -755,14 +766,14 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
             tone="text-muted"
           />
         ) : !mine.now.started ? (
-          <Tile label={`Week ${currentWeek} projection`} value={fmt1(mine.lineup.total)} unit={swapsLeft.length ? 'with the best lineup' : undefined} note={`${ordinal(mine.weekRank)} of ${n} this week`} tone={rankTone(mine.weekRank)} />
+          <Tile label={`Week ${currentWeek} projection`} value={fmt1(mine.lineup.total)} unit={notAsSet ? 'with the best lineup' : undefined} note={`${ordinal(mine.weekRank)} of ${n} this week`} tone={rankTone(mine.weekRank)} />
         ) : weekDone ? (
           <Tile label={`Week ${currentWeek} final`} value={fmt1(mine.now.scored)} note={`${ordinal(mine.weekRank)} of ${n} this week`} tone={rankTone(mine.weekRank)} />
         ) : (
           <Tile
             label={`Week ${currentWeek} so far`}
             value={fmt1(mine.now.scored)}
-            unit={`on pace for ${fmt1(mine.lineup.total)}${swapsLeft.length ? ' with the best lineup' : ''}`}
+            unit={`on pace for ${fmt1(mine.lineup.total)}${notAsSet ? ' with the best lineup' : ''}`}
             note={`${leftNote(mine.now)} · ${ordinal(mine.weekRank)} of ${n} on pace`}
             tone={rankTone(mine.weekRank)}
           />

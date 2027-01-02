@@ -81,7 +81,7 @@ export interface LeagueCheck {
 
 /** My team's list, cut down to a line. */
 export function lineOf(
-  todo: Omit<Todo, 'add' | 'joined'> & { add: Pick<NonNullable<Todo['add']>, 'id' | 'net' | 'drops' | 'toIr'> | null },
+  todo: Omit<Todo, 'add' | 'joined' | 'close'> & { add: Pick<NonNullable<Todo['add']>, 'id' | 'net' | 'drops' | 'toIr'> | null },
   weighted: boolean,
 ): LeagueLine {
   const { moves, after, add, noLineup } = todo

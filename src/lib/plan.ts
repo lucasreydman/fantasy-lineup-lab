@@ -23,6 +23,27 @@ export interface Plan {
   by: number
 }
 
+/** A lineup this close to the best one is left alone: the projections can't call it. Playcaller's MEANINGFUL is the same. */
+const MEANINGFUL = 1
+/** At this chance of playing or less, a starter counts as out. */
+const AS_GOOD_AS_OUT = 0.05
+
+/**
+ * The swaps that are toss-ups, left off the list: all but the pickup's and the plans' own, when everyone set can play
+ * and the best lineup is under a point better in all. Ones that share a player with those stay, as they need each other.
+ * `on`: the roster the set lineup is read against.
+ */
+export function closeCalls({ swaps, plans, settled }: ReturnType<typeof kickoffPlans>, set: string[], on: string[], week: number, ctx: Pick<StartSitCtx, 'slots' | 'points' | 'started'> & { full: (id: string) => number }, add?: string): Swap[] {
+  const plays = (id: string) => on.includes(id) && (ctx.started(id) || ctx.points(id, week) > AS_GOOD_AS_OUT * ctx.full(id))
+  if (set.length < ctx.slots.length || !set.every(plays)) return []
+  if (Math.round((settled.total - set.reduce((sum, id) => sum + ctx.points(id, week), 0)) * 100) >= MEANINGFUL * 100) return []
+  const namedIn = (x: Swap) => [x.in, x.out, ...x.shifts.map((s) => s.id)]
+  const firm = (x: Swap) => x.in === add || plans.some((p) => p.id === x.in)
+  const tied = new Set([...plans.flatMap((p) => [p.id, p.backup, ...p.shifts.map((s) => s.id)]), ...swaps.filter(firm).flatMap(namedIn)])
+  const loose = swaps.filter((x) => !firm(x))
+  return loose.some((x) => namedIn(x).some((id) => id && tied.has(id))) ? [] : loose
+}
+
 /** A plan worth less than this isn't worth coming back for. */
 const WORTH_IT = 1
 

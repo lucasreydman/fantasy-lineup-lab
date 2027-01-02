@@ -41,16 +41,17 @@ interface Setup {
   injured?: Record<string, string>
   chopped?: number
   field?: number
+  starters?: string[]
 }
 
 /** Roster 1's week in a four-team league: semifinals in Week 16, the final in Week 17. */
-function run({ points, active, reserve = [], week = 16, later, states = ['final', 'final'], brackets = semis(), type = 0, score = [100, 90], missing, slots = ['RB', 'BN'], chopped, field, kickoff, injured = {}, settings = {}, at, first = 1000 }: Setup) {
+function run({ points, active, reserve = [], week = 16, later, states = ['final', 'final'], brackets = semis(), type = 0, score = [100, 90], missing, slots = ['RB', 'BN'], chopped, field, kickoff, injured = {}, settings = {}, at, first = 1000, starters }: Setup) {
   const league = {
     league_id: 'L', season: '2026', roster_positions: slots, scoring_settings: { rush_yd: 0.1 },
     settings: { playoff_week_start: 16, playoff_teams: 4, type, reserve_slots: 1, ...settings },
   } as unknown as League
   const team = (rosterId: number, ids: string[], ir: string[] = []) =>
-    ({ rosterId, name: `T${rosterId}`, ownerIds: [], active: ids, reserve: ir, taxi: [], starters: [ids[0]], record: { wins: 1, losses: 1, ties: 0, pf: 1 } }) as unknown as Team
+    ({ rosterId, name: `T${rosterId}`, ownerIds: [], active: ids, reserve: ir, taxi: [], starters: (rosterId === 1 && starters) || [ids[0]], record: { wins: 1, losses: 1, ties: 0, pf: 1 } }) as unknown as Team
   const teams = [team(1, active, reserve), team(2, ['rb21']), team(3, ['rb31']), team(4, ['rb41'])]
   const all = { rb21: 9, rb31: 9, rb41: 9, ...points }
   const players = new Map(Object.keys(all).map((id) => [id, { id, first: id, last: id, pos: posOf(id), positions: [posOf(id)], team: teamOf(id), injury: injured[id] ?? null } as unknown as Player]))
@@ -196,6 +197,36 @@ describe('the pickup in the list', () => {
   it('says who he starts over where there is no lineup to set', () => {
     const bye: Brackets = { winners: [match(1, 1, 3, 4), match(2, 2, 1, null, { p: 1, t2_from: { w: 1 } })], losers: [] }
     expect(run({ points: { rb1: 5, rb2: 1, rb5: 15 }, active: ['rb1', 'rb2'], states: ['pre', 'pre'], brackets: bye }).todo).toMatchObject({ add: { id: 'rb5' }, joined: false, moves: [] })
+  })
+})
+
+describe('a lineup too close to call', () => {
+  const week = { states: ['pre', 'pre'] as [GameState, GameState] }
+
+  it('is left alone under a point in all: a toss-up, not a move, and not in the league list', () => {
+    const { todo, line } = run({ ...week, points: { rb1: 5, rb2: 5.9 }, active: ['rb1', 'rb2'] })
+    expect(todo).toMatchObject({ moves: [], gain: 0, close: [{ in: 'rb2', out: 'rb1', gain: 0.9 }] })
+    expect(line).toMatchObject({ first: null, count: 0, gain: 0, lock: null })
+  })
+
+  it('is a move from a point up, however small each swap is', () => {
+    expect(run({ ...week, points: { rb1: 5, rb2: 6 }, active: ['rb1', 'rb2'] }).todo).toMatchObject({ moves: [{ swap: { in: 'rb2', gain: 1 } }], close: [] })
+    const two = run({ ...week, slots: ['RB', 'WR', 'BN', 'BN'], starters: ['rb1', 'wr1'], points: { rb1: 5, rb2: 5.6, wr1: 5, wr2: 5.6 }, active: ['rb1', 'rb2', 'wr1', 'wr2'] })
+    expect(two.todo.moves).toHaveLength(2)
+    expect(two.todo.close).toEqual([])
+  })
+
+  it('is always a move with a spot empty, or a starter who can’t play', () => {
+    const empty = run({ ...week, slots: ['RB', 'RB', 'BN'], starters: ['rb1', '0'], points: { rb1: 5, rb2: 0.4 }, active: ['rb1', 'rb2'] })
+    expect(empty.todo).toMatchObject({ moves: [{ swap: { in: 'rb2', out: null } }], close: [] })
+    const out = run({ ...week, points: { rb1: 0, rb2: 0.4 }, active: ['rb1', 'rb2'] })
+    expect(out.todo).toMatchObject({ moves: [{ swap: { in: 'rb2', out: 'rb1' } }], close: [] })
+    expect(out.line.count).toBe(1)
+  })
+
+  it('leaves the pickup and his start on the list', () => {
+    const { todo } = run({ ...week, slots: ['RB', 'WR', 'BN', 'BN'], starters: ['rb1', 'wr1'], points: { rb1: 5, rb3: 1, wr1: 5, wr2: 5.6, rb5: 15 }, active: ['rb1', 'rb3', 'wr1', 'wr2'] })
+    expect(todo).toMatchObject({ add: { id: 'rb5' }, moves: [{ swap: { in: 'rb5', out: 'rb1' } }], close: [{ in: 'wr2', out: 'wr1' }], gain: 0 })
   })
 })
 
