@@ -1,4 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { plainName } from '../lib/names'
 import { posFilters } from '../lib/posFilter'
 import { useArrived } from '../lib/arrive'
 import { firstUnplayed } from '../lib/history'
@@ -52,7 +53,6 @@ const last = (t: PlayerTrend) => t.points[t.points.length - 1]
 const movedBy = (r: Read | null | undefined) => (r?.kind === 'rising' || r?.kind === 'falling' ? r.now - r.from : 0)
 const average = (t: PlayerTrend) => t.points.reduce((sum, p) => sum + p.perGame, 0) / t.points.length
 /** "amon-ra st brown" finds Amon-Ra St. Brown. */
-const plainName = (x: string) => x.toLowerCase().replace(/[.'’]/g, '').replace(/-/g, ' ').replace(/\s+/g, ' ').trim()
 const spanOf = (s: Stretch) => (s.from === s.to ? `Week\u00a0${s.from}` : `Weeks\u00a0${s.from}–${s.to}`)
 
 const readOwners = () => {
@@ -444,7 +444,7 @@ export function ValueTrends({ league, nflSeason, teams, players, currentWeek: we
 }
 
 /** Where a player stands, in a sentence. What has happened, never what to do about it. */
-function sayRead(r: Read, live: boolean) {
+export function sayRead(r: Read, live: boolean) {
   const n = (x: number) => <span className="tabular font-semibold">{fmt1(x)}</span>
   const games = (g: number) => `${g} game${g === 1 ? '' : 's'}`
   const was = live ? 'is' : 'finished'

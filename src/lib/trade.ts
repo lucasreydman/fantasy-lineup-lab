@@ -1,4 +1,4 @@
-import { lineupAt, type Lineup, type WeekLock } from './lineup'
+import { lineupAt, type Lineup, type LineupSlot, type WeekLock } from './lineup'
 import type { PointsFn } from './scoring'
 import type { Team } from './types'
 import { rankPickups, weekGain, type Pickup } from './waivers'
@@ -484,4 +484,28 @@ export interface SharedPickups {
   forGood: { game: string; ids: string[] } | null
   /** `wait`: hurt players ahead of the one he'd drop, whose status is worth knowing before the cut. `late`: it comes after the deadline. */
   list: { id: string; net: number; drops: string[]; toIr: string[]; wait: string[]; late: boolean }[]
+  /** Your week as My team has it, for the player comparison. */
+  team: SharedTeam
+}
+
+/** My team's best lineup and what its list says, so the comparison repeats it rather than working it out again. */
+export interface SharedTeam {
+  /** On a bye, knocked out or done: this week's lineup counts for nothing. */
+  noGame: boolean
+  bestBall: boolean
+  /** Who can start this week, and the lineup set in Sleeper. */
+  roster: string[]
+  set: string[]
+  /** This week's best lineup, settled now, and its points. */
+  lineup: LineupSlot[]
+  total: number
+  /** The roster for the week the page opens on, once this one is over. */
+  next: string[]
+  /** The swaps on the list, and the toss-ups left off it (`close`). */
+  swaps: { in: string; out: string | null; gain: number; tossUp: boolean; close: boolean }[]
+  plans: { id: string; backup: string; odds: number }[]
+  /** Who each pickup starts over the first week he does. */
+  over: Record<string, string>
+  /** What's left of a player's game once in-game news is counted, when it isn't all of it. */
+  factors: Record<string, number>
 }

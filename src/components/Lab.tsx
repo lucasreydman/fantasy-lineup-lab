@@ -545,7 +545,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
         />
       )}
       {undo && (
-        <div className="pop-in fixed inset-x-0 bottom-[calc(var(--bar-h)+0.75rem)] sm:bottom-4 z-40 flex justify-center px-4" role="status">
+        <div className="pop-in fixed inset-x-0 bottom-[calc(var(--bar-h)+0.75rem+var(--picked-h,0px))] sm:bottom-[calc(1rem+var(--picked-h,0px))] z-40 flex justify-center px-4" role="status">
           <div className="flex items-center gap-3 rounded-full bg-panel-3 py-2 pr-2 pl-4 text-[13px] shadow-2xl ring-1 ring-line">
             Everything reset
             <button

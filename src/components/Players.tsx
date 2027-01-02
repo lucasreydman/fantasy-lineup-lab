@@ -22,12 +22,18 @@ import { LongTermPlayers } from './LongTerm'
 import { useCompare } from '../lib/compare'
 import { CompareSwitch, VsSleeper } from './Compare'
 import { ValueTrends } from './ValueTrends'
+import { HeadToHead } from './HeadToHead'
 import { NoNumbers } from './NoNumbers'
 import { ProjectionNote } from './ProjectionNote'
 import { LostForGood, Who } from './bits'
 import { Dots, fmt1, gainOf, GradeChip, InjuryTag, PlayerAvatar, plainError, posColor, PosText, PracticeNote, signed, solid, TeamAvatar } from './ui'
 
+export type PlayersTab = 'ranks' | 'trends' | 'compare'
+
 interface Props {
+  /** What the tab shows. The app keeps it, so an address or a button elsewhere can open the comparison. */
+  tab: PlayersTab
+  onTab: (tab: PlayersTab) => void
   league: League
   teams: Team[]
   players: Map<string, Player>
@@ -87,28 +93,35 @@ const Ranking = ({ loaded = false, done = false }: { loaded?: boolean; done?: bo
 /** The tab answers the tap first, then builds the board in the background: together they'd freeze a phone. */
 export function Players(props: Props) {
   const open = useDeferredValue(true, false)
-  const [tab, setTab] = useState<'ranks' | 'trends'>('ranks')
-  /** Loaded on the first look, then kept. */
-  const [seen, setSeen] = useState(false)
+  if (!open) return <Ranking />
+  return <PlayerTabs {...props} />
+}
+
+function PlayerTabs({ tab: asked, onTab: show, ...props }: Props) {
+  const tab = props.undrafted ? 'ranks' : asked
+  /** Opened on the first look, then kept. */
+  const [seen, setSeen] = useState<Set<PlayersTab>>(() => new Set([tab]))
+  if (!seen.has(tab)) setSeen(new Set(seen).add(tab))
   const [pick, setPick] = useState<string | null>(null)
   const [arrivals, setArrivals] = useState(0)
-  const show = (to: typeof tab) => {
-    setTab(to)
-    if (to === 'trends') setSeen(true)
+  const ranked = useRanked(props)
+  const onTrend = (id: string) => {
+    setPick(id)
+    show('trends')
+    setArrivals((n) => n + 1)
   }
-  if (!open) return <Ranking />
-  if (props.undrafted) return <PlayerBoard {...props} />
+  if (props.undrafted) return <PlayerBoard {...props} ranked={ranked} />
   return (
     <div className="space-y-4">
       <div className="flex max-w-full rounded-full bg-panel-2 p-1 ring-1 ring-line sm:inline-flex" role="tablist">
-        {([['ranks', 'Rankings'], ['trends', 'Value trends']] as const).map(([id, label]) => (
+        {([['ranks', 'Rankings'], ['trends', 'Value trends'], ['compare', 'Compare']] as const).map(([id, label]) => (
           <button
             key={id}
             type="button"
             role="tab"
             aria-selected={tab === id}
             onClick={() => show(id)}
-            className={`flex-1 rounded-full px-4 py-1.5 text-[12.5px] font-semibold transition sm:flex-none sm:whitespace-nowrap ${
+            className={`flex-1 rounded-full px-2 py-1.5 text-[12.5px] font-semibold whitespace-nowrap transition sm:flex-none sm:px-4 ${
               tab === id ? 'bg-panel-3 text-ink ring-1 ring-faint/60' : 'text-muted hover:text-ink'
             }`}
           >
@@ -116,17 +129,17 @@ export function Players(props: Props) {
           </button>
         ))}
       </div>
-      <div hidden={tab !== 'ranks'}>
-        <PlayerBoard
-          {...props}
-          onTrend={(id) => {
-            setPick(id)
-            show('trends')
-            setArrivals((n) => n + 1)
-          }}
-        />
-      </div>
-      {seen && (
+      {seen.has('ranks') && (
+        <div hidden={tab !== 'ranks'}>
+          <PlayerBoard {...props} ranked={ranked} onTrend={onTrend} />
+        </div>
+      )}
+      {seen.has('compare') && (
+        <div hidden={tab !== 'compare'}>
+          <CompareTab {...props} ranked={ranked} onTrend={onTrend} />
+        </div>
+      )}
+      {seen.has('trends') && (
         <div hidden={tab !== 'trends'}>
           <ValueTrends
             league={props.league}
@@ -144,6 +157,82 @@ export function Players(props: Props) {
         </div>
       )}
     </div>
+  )
+}
+
+type Ranked = ReturnType<typeof useRanked>
+
+/** Everyone's numbers and the rest-of-season rankings, which the rankings and the comparison both read. */
+function useRanked({ league, teams, players, currentWeek, mode, live, refresh }: Omit<Props, 'tab' | 'onTab'>) {
+  const lastWeek = Math.max(currentWeek, playoffWeeks(league.settings).end)
+  const rosWeeks = useMemo(() => range(currentWeek, lastWeek), [currentWeek, lastWeek])
+  const { board, error, gap, retry } = useLeagueBoard(league, players, currentWeek, lastWeek, mode, live, refresh)
+  // Ranked in the background, a step behind the feeds, for the same reason.
+  const scored = useScored(board, rosWeeks)
+  const ownerOf = useMemo(() => {
+    const m = new Map<string, Team>()
+    for (const t of teams) for (const id of [...t.active, ...t.reserve, ...t.taxi]) m.set(id, t)
+    return m
+  }, [teams])
+  /** What every ranking here has in common: anyone on an NFL team, plus anyone a manager is holding. */
+  const field = useMemo(
+    () => scored && {
+      teams: teams.length,
+      slots: starterSlots(league.roster_positions),
+      ids: [...scored.projections.keys()].filter((id) => players.get(id)?.team || ownerOf.has(id)),
+      posOf: (id: string) => players.get(id)?.pos ?? '?',
+    },
+    [scored, teams.length, league.roster_positions, players, ownerOf],
+  )
+  // Rankings rate everyone on the same games (see rankPlayers' `left`): a rate per game from what's
+  // still to be played, over every game from this week on.
+  const season = useMemo(
+    () => scored && field && { ...field, weeks: rosWeeks, points: scored.scorer.proj, reliability: edgeReliability(currentWeek), left: scored.scorer.left, plays: chanceToPlay(scored.scorer, currentWeek) },
+    [scored, field, rosWeeks, currentWeek],
+  )
+  const ros = useMemo(() => season && rankPlayers(season), [season])
+  return { board, error, gap, retry, scored, rosWeeks, ownerOf, field, season, ros }
+}
+
+/** The trade lab with him coming to you: another team's player, while trades are open. */
+const tradeFor = (id: string, { league, currentWeek, meRosterId, teams }: Pick<Props, 'league' | 'currentWeek' | 'meRosterId' | 'teams'>, ownerOf: Map<string, Team>) => {
+  const owner = ownerOf.get(id)
+  if (!owner || !teams.some((t) => t.rosterId === meRosterId) || owner.rosterId === meRosterId || !tradesOpen(league, currentWeek)) return undefined
+  return `?${new URLSearchParams({ league: league.league_id, view: 'trade', me: String(meRosterId), vs: String(owner.rosterId), recv: id })}`
+}
+
+const Broken = ({ error, retry }: { error: string; retry: () => unknown }) => (
+  <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
+    <p className="text-[13px] text-down">Couldn't build the rankings: {plainError(error)}</p>
+    <button type="button" onClick={retry} className="mt-3 rounded-full bg-panel-3 px-4 py-2 text-[13px] font-semibold hover:bg-line">
+      Try again
+    </button>
+  </div>
+)
+
+function CompareTab({ ranked, onTrend, pickups, ...props }: Omit<Props, 'tab' | 'onTab'> & { ranked: Ranked; onTrend: (id: string) => void }) {
+  const { board, error, gap, retry, ros, rosWeeks, ownerOf } = ranked
+  const arrived = useArrived(!!board && !!ros)
+  if (gap) return <NoNumbers gap={gap} without="Comparing players needs projections." retry={retry} />
+  if (error) return <Broken error={error} retry={retry} />
+  if (!board || !ros || !arrived) return <Ranking loaded={!!board} done={!!board && !!ros} />
+  return (
+    <HeadToHead
+      league={props.league}
+      teams={props.teams}
+      everyone={props.everyone}
+      players={props.players}
+      currentWeek={props.currentWeek}
+      rosWeeks={rosWeeks}
+      meRosterId={props.meRosterId}
+      mode={props.mode}
+      live={props.live}
+      board={board}
+      rankings={ros}
+      shared={pickups?.rosterId === props.meRosterId ? pickups : null}
+      tradeLink={(id) => tradeFor(id, props, ownerOf)}
+      onTrend={onTrend}
+    />
   )
 }
 
@@ -171,7 +260,7 @@ function useScored(board: LeagueBoard | null, weeks: number[]) {
   return done
 }
 
-function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, live, refresh, undrafted = false, pickups: shared = null, onTrend }: Props & { onTrend?: (id: string) => void }) {
+function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, undrafted = false, pickups: shared = null, ranked, onTrend }: Omit<Props, 'tab' | 'onTab'> & { ranked: Ranked; onTrend?: (id: string) => void }) {
   const { data: future } = useLongTerm()
   const [win, setWin] = useState<Window>('ros')
   const [pos, setPos] = useState('ALL')
@@ -183,63 +272,32 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, li
   const [card, setCard] = useState<string | null>(null)
   const closeCard = useCallback(() => setCard(null), [])
 
-  const lastWeek = Math.max(currentWeek, playoffWeeks(league.settings).end)
-  const rosWeeks = useMemo(() => range(currentWeek, lastWeek), [currentWeek, lastWeek])
-  // Rankings rate everyone on the same games (see rankPlayers' `left`): a rate per game from what's
-  // still to be played, over every game from this week on.
+  const { board, error, gap, retry, scored, rosWeeks, ownerOf, field, season, ros } = ranked
+  const { scorer } = scored ?? {}
   const rankWeeks = rosWeeks
-  const { board, error, gap, retry } = useLeagueBoard(league, players, currentWeek, lastWeek, mode, live, refresh)
-  // Ranked in the background, a step behind the feeds, for the same reason.
-  const { scorer, projections } = useScored(board, rankWeeks) ?? {}
-
-  const ownerOf = useMemo(() => {
-    const m = new Map<string, Team>()
-    for (const t of teams) for (const id of [...t.active, ...t.reserve, ...t.taxi]) m.set(id, t)
-    return m
-  }, [teams])
-
   const rankings: PlayerRankings | null = useMemo(() => {
-    if (!scorer || !projections) return null
-    // "This week" is a live board: scores so far, on pace, then final. Rest of season and per
-    // game rate what's still to be played, over the same games for everyone.
-    const { proj, left } = scorer
-    const points = win === 'week' ? scorer.points : proj
+    if (win !== 'week') return win === 'game' ? season && rankPlayers({ ...season, basis: 'game' }) : ros
+    if (!scorer || !field) return null
+    // "This week" is a live board: scores so far, on pace, then final.
     return rankPlayers({
-      teams: teams.length,
-      slots: starterSlots(league.roster_positions),
-      weeks: win === 'week' ? [currentWeek] : rankWeeks,
-      // Anyone on an NFL team, plus anyone a manager is holding.
-      ids: [...projections.keys()].filter((id) => players.get(id)?.team || ownerOf.has(id)),
-      points,
-      posOf: (id) => players.get(id)?.pos ?? '?',
-      basis: win === 'game' ? 'game' : 'total',
-      ...(win === 'week'
-        ? {
-            reliability: liveReliability(currentWeek, left),
-            // Someone projected to score who came away with nothing stays on the board.
-            scored: (id) => {
-              const lv = scorer.live(id)
-              return !!lv && lv.state !== 'pre' && lv.proj > 0
-            },
-          }
-        : { reliability: edgeReliability(currentWeek), left, plays: chanceToPlay(scorer, currentWeek) }),
+      ...field,
+      weeks: [currentWeek],
+      points: scorer.points,
+      reliability: liveReliability(currentWeek, scorer.left),
+      // Someone projected to score who came away with nothing stays on the board.
+      scored: (id) => {
+        const lv = scorer.live(id)
+        return !!lv && lv.state !== 'pre' && lv.proj > 0
+      },
     })
-  }, [scorer, projections, teams.length, league.roster_positions, win, currentWeek, rankWeeks, players, ownerOf])
+  }, [win, scorer, field, season, ros, currentWeek])
 
   const myTeam = undrafted ? undefined : teams.find((t) => t.rosterId === meRosterId)
   const pickups = shared?.rosterId === meRosterId ? shared.list : null
 
   const arrived = useArrived(!!board && !!rankings)
   if (gap) return <NoNumbers gap={gap} without="Rankings, values and pickups need projections." retry={retry} />
-  if (error)
-    return (
-      <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
-        <p className="text-[13px] text-down">Couldn't build the rankings: {plainError(error)}</p>
-        <button type="button" onClick={retry} className="mt-3 rounded-full bg-panel-3 px-4 py-2 text-[13px] font-semibold hover:bg-line">
-          Try again
-        </button>
-      </div>
-    )
+  if (error) return <Broken error={error} retry={retry} />
   if (!board || !rankings || !arrived) return <Ranking loaded={!!board} done={!!board && !!rankings} />
 
   const filters = posFilters(league.roster_positions, rankings.positions.map((m) => m.pos))
@@ -293,11 +351,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, li
       </>
     )
   }
-  const tradeLink = (id: string) => {
-    const owner = ownerOf.get(id)
-    if (!owner || !myTeam || owner.rosterId === meRosterId || !tradesOpen(league, currentWeek)) return undefined
-    return `?${new URLSearchParams({ league: league.league_id, view: 'trade', me: String(meRosterId), vs: String(owner.rosterId), recv: id })}`
-  }
+  const tradeLink = (id: string) => tradeFor(id, { league, currentWeek, meRosterId, teams: undrafted ? [] : teams }, ownerOf)
   // A player ruled out this week: the week he's likely to be back, or his odds of making the last one.
   const backOf = (id: string) => {
     const tag = tagOf(players.get(id))

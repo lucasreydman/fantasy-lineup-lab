@@ -12,7 +12,7 @@ import { gameFor, winLabel, withLineups } from '../lib/liveMatchup'
 import { tossUp, type RosterStep, type Swap } from '../lib/moves'
 import { keepWorth } from '../lib/dynasty'
 import { useLongTerm } from '../lib/useLongTerm'
-import { firstLock, INACTIVES_MS, leagueNumbers, newsLate, sitsOut, teamNow, tooClose } from '../lib/myTeam'
+import { firstLock, INACTIVES_MS, leagueNumbers, newsLate, sharedTeam, sitsOut, teamNow, tooClose } from '../lib/myTeam'
 import type { Plan } from '../lib/plan'
 import { weekNumbers, withNews, type ProjectionMode } from '../lib/scoring'
 import { isChopped, playoffWeeks, tradesOpen } from '../lib/season'
@@ -28,6 +28,7 @@ import { BoardSheet, opponentOf } from './BoardSheet'
 import { WeatherMark } from './Weather'
 import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
+import { WhyButton } from './PlayerPicks'
 import { shortName } from './PlayerRow'
 import { CompareSwitch, VsSleeper } from './Compare'
 import { NoNumbers, PlainRoster } from './NoNumbers'
@@ -250,8 +251,9 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
         id: x.id, net: x.net, drops: x.drops, toIr: x.toIr,
         wait: [...new Set(x.drops.flatMap((id) => cutRisk(id, mine.liveWeeks[0]).map((p) => p.id)))], late: x.drops.some((id) => cutBlind(id, x.by)),
       })),
+      team: sharedTeam(mine, team, { noGame, bestBall, factorOf: week.factorOf }),
     })
-  }, [mine, lineupsIn, cutRisk, cutBlind, onMyPickups, team.rosterId, meRosterId, league.league_id])
+  }, [mine, lineupsIn, cutRisk, cutBlind, onMyPickups, team, meRosterId, league.league_id, noGame, bestBall, week.factorOf])
 
   const ready = !!board && !!leagueView && !!mine && lineupsIn
   const arrived = useArrived(ready)
@@ -435,6 +437,9 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
   const forGood = (id: string, him?: ReactNode) =>
     mine.forGood(id) && <LostForGood game={mine.lastGame!}>{him}</LostForGood>
 
+  /** Your own team: the comparison speaks of your lineup. */
+  const own = team.rosterId === meRosterId
+
   /** A waiver target: who he'd start over and when, and who makes way. */
   const pickupRow = (pick: (typeof mine.pickups)[number]) => {
     const p = players.get(pick.id)
@@ -584,6 +589,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
           </>
         }
         note={lockNote(by)}
+        why={own ? [id, x?.out, plan?.backup] : undefined}
       >
         {x ? 'Start' : 'Keep'} <Who id={id} players={players} onOpen={setCard} />
         {!x && ' in'}
@@ -621,6 +627,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
           </span>
         }
         note={lockNote(todo.addBy, todo.claim)}
+        why={own ? [pick.id, over, ...pick.drops] : undefined}
       >
         {todo.claim ? 'Claim' : 'Add'} <Who id={pick.id} players={players} onOpen={setCard} />
         {pick.toIr.map((id) => (
@@ -762,7 +769,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
       {todo.close.length > 0 && (
         <Card title="Toss-up, either is fine">
           {todo.close.map((x) => (
-            <Step key={x.in} badge={x.slot} gain={<span className="tabular text-[14px] font-bold text-muted">{gainOf(x.gain)}</span>}>
+            <Step key={x.in} badge={x.slot} gain={<span className="tabular text-[14px] font-bold text-muted">{gainOf(x.gain)}</span>} why={own ? [x.in, x.out] : undefined}>
               <Who id={x.in} players={players} onOpen={setCard} /> or <Who id={x.out!} players={players} onOpen={setCard} />
             </Step>
           ))}
@@ -1199,7 +1206,7 @@ const dayLabel = (ms: number) => new Date(ms).toLocaleDateString(undefined, { we
 const pctOf = (x: number) => `${Math.max(1, Math.min(99, Math.round(x * 100)))}%`
 
 /** One move in the list at the top: its slot, what to do, what it adds and when it has to be done by. */
-function Step({ badge, gain, note, children }: { badge: string; gain?: ReactNode; note?: ReactNode; children: ReactNode }) {
+function Step({ badge, gain, note, why, children }: { badge: string; gain?: ReactNode; note?: ReactNode; /** The players the line is about, to compare. */ why?: (string | null | undefined)[]; children: ReactNode }) {
   return (
     <div className="flex items-start gap-2.5 border-b border-line/60 px-3 py-2 last:border-b-0 sm:items-center sm:px-4 sm:py-1.5">
       <SlotBadge slot={badge} />
@@ -1210,6 +1217,7 @@ function Step({ badge, gain, note, children }: { badge: string; gain?: ReactNode
           {gain}
           {note}
         </div>
+        {why && <WhyButton ids={why} className="mt-1 sm:mt-0 sm:shrink-0" />}
       </div>
     </div>
   )
