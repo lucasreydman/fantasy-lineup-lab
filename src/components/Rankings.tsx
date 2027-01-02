@@ -379,7 +379,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
         </div>
         {mine && tab !== 'future' && (
           <div className="rounded-xl bg-panel px-4 py-2.5 text-[13px] ring-1 ring-transparent">
-            You're <span className="font-bold text-brand">{ordinal(mine.rank)}</span> of {result.teams.length}
+            You're <span className="font-bold text-brand">{ordinal(mine.rank)}</span> strongest of {result.teams.length} teams
             {inPlayoffs ? (
               mine.alive ? (
                 <>
@@ -514,7 +514,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
 
       <p className="text-[11.5px] leading-relaxed text-faint">
         Each season is played out week by week: injuries knock players out (and keep them out) at the rates starters have
-        actually missed games, every team starts its best available lineup with a waiver streamer on hand, and scores
+        actually missed games, every team starts its best available lineup with a free agent to fill in, and scores
         land around the projection with each position's real week-to-week swing. Points per week is the average of all
         of it, so depth counts.{' '}
         {inPlayoffs ? (

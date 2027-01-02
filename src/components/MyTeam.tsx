@@ -56,6 +56,8 @@ interface Props {
 }
 
 const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) => a + i)
+/** Where a team's points put it in the league, said so it can't be taken for the standings. */
+const placeOf = (rank: number, n: number) => `${rank === 1 ? '' : `${ordinal(rank)} `}highest of ${n} teams`
 /** A share of the weeks left: 100% only when it's certain. */
 const pct = (x: number) => (x >= 1 ? '100%' : x >= 0.995 ? '>99%' : x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`)
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`
@@ -294,6 +296,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
   const rankTone = (rank: number) => (rank <= Math.max(1, Math.round(n / 3)) ? 'text-up' : rank > n - Math.max(1, Math.round(n / 3)) ? 'text-warn' : 'text-ink')
   const playedThisSeason = team.record.wins + team.record.losses + team.record.ties > 0
   const [us, them] = game?.sides ?? []
+  const usThem = (a: number, b: number) => `${isMe ? 'you' : 'this team'} ${fmt1(a)}, opponent ${fmt1(b)}`
   const chopAt = chop ? chop.teams.findIndex((x) => x.side.team.rosterId === team.rosterId) : -1
   const atRisk = chop?.teams[chopAt]
   // Every starter's game is over: the number on the board is the week's score.
@@ -421,7 +424,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
   const swapsLeft = todo.moves.flatMap((m) => (m.swap ? [m.swap] : []))
   /** The chance with the swaps above made, and the other team as it is. */
   const swapped = swapsLeft.length && game && !game.over ? game.ifBest[0] : null
-  const best = swapped === null ? null : `${winLabel(swapped)} if ${isMe ? 'you' : 'they'} ${todo.joined ? 'set the best lineup without the pickup' : 'make the swaps'}`
+  const best = swapped === null ? null : `${winLabel(swapped)} to win if ${isMe ? 'you' : 'they'} ${todo.joined ? 'set the best lineup without the pickup' : 'make the swaps above'}`
   const notAsSet = swapsLeft.length > 0 || todo.close.length > 0
   /** When a step has to be done by, marked when it's the first to lock. `claim`: it's a waiver run. */
   const lockNote = (by: number | null, claim = false) =>
@@ -446,11 +449,11 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
     const r = leagueView.ranks.byId.get(pick.id)
     const span = mine.liveWeeks.length > 1 ? `Weeks ${mine.liveWeeks[0]}–${mine.liveWeeks[mine.liveWeeks.length - 1]}` : `Week ${mine.liveWeeks[0]}`
     return (
+      <div key={pick.id} className="relative border-b border-line/60 last:border-b-0">
       <button
-        key={pick.id}
         type="button"
         onClick={() => setCard(pick.id)}
-        className="flex w-full items-start gap-3 border-b border-line/60 px-4 py-3 text-left transition last:border-b-0 hover:bg-panel-2"
+        className={`flex w-full items-start gap-3 px-4 pt-3 text-left transition hover:bg-panel-2 ${own ? 'pb-10' : 'pb-3'}`}
       >
         <PlayerAvatar id={pick.id} pos={p?.pos ?? '?'} size={32} />
         <span className="min-w-0 flex-1 space-y-0.5">
@@ -471,15 +474,15 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
                 <span className="text-muted">W{x.week}</span>{' '}
                 {x.over ? (
                   <>
-                    {x.overProj > x.proj + 0.05 ? 'fills in for' : 'starts over'} <Who id={x.over} players={players} />, {solid(`${fmt1(x.proj)} vs ${fmt1(x.overProj)}`)}
+                    {x.overProj > x.proj + 0.05 ? 'would fill in for' : 'would start over'} <Who id={x.over} players={players} />, {solid(`${fmt1(x.proj)} vs ${fmt1(x.overProj)}`)} proj
                   </>
                 ) : (
-                  <>starts in an empty slot, {solid(`${fmt1(x.proj)} proj`)}</>
+                  <>would start in an empty slot, {solid(`${fmt1(x.proj)} proj`)}</>
                 )}
               </span>
             ))
           ) : (
-            <span className="block text-[11.5px] text-muted">Depth: doesn't crack the lineup on these projections</span>
+            <span className="block text-[11.5px] text-muted">For your bench: he wouldn't start on these projections</span>
           )}
           {(p?.pos === 'K' || p?.pos === 'DEF') && pick.weeks.length > 0 && (
             <span className="block text-[11.5px] text-muted">{p.pos === 'K' ? 'Kicker' : 'Defense'} gaps rarely hold up, so they add less than they look</span>
@@ -528,6 +531,8 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
           <span className="block text-[10.5px] text-muted">{mine.weighted ? 'exp. pts' : 'pts'}</span>
         </span>
       </button>
+      {own && <WhyButton ids={[pick.id, pick.weeks[0]?.over, ...pick.drops]} className="!absolute bottom-3 left-[60px]" />}
+      </div>
     )
   }
 
@@ -578,8 +583,8 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
               </span>
             )}
             {x && x.in === todo.add?.id && (todo.addRest > 0.05
-              ? <span className="tabular text-[14px] font-bold text-up">{gainOf(todo.addRest)}</span>
-              : !plan && <span className="text-[11px] font-medium text-muted">part of the add</span>)}
+              ? <span className="tabular text-[14px] font-bold text-up">{gainOf(todo.addRest)}<span className="text-[11px] font-medium"> on top of the pickup's points</span></span>
+              : !plan && <span className="text-[11px] font-medium text-muted">points counted in the pickup above</span>)}
             {plan && (
               <span className="tabular text-[14px] font-bold text-warn">
                 {gainOf(plan.gain)}
@@ -591,7 +596,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
         note={lockNote(by)}
         why={own ? [id, x?.out, plan?.backup] : undefined}
       >
-        {x ? 'Start' : 'Keep'} <Who id={id} players={players} onOpen={setCard} />
+        {x && x.in === todo.add?.id ? (todo.claim ? 'If you get him, start' : 'Once added, start') : x ? 'Start' : 'Keep'} <Who id={id} players={players} onOpen={setCard} />
         {!x && ' in'}
         {x?.out && (
           <>
@@ -603,10 +608,10 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
         {newTag(id)}
         {plan && (
           <>
-            ; if he's out {dayLabel(plan.by)}, <Who id={plan.backup} players={players} onOpen={setCard} />
+            ; if he's out {dayLabel(plan.by)}, start <Who id={plan.backup} players={players} onOpen={setCard} />
             {shiftsOf(plan.shifts)}
             <span className="block text-[11.5px] leading-snug text-muted">
-              Rests on his {pctOf(plan.odds)} to play. Check from {kickLabel(plan.by - INACTIVES_MS)}
+              He's {pctOf(plan.odds)} to play. Check the news from {kickLabel(plan.by - INACTIVES_MS)}
             </span>
           </>
         )}
@@ -641,6 +646,11 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
             , drop <Who id={id} players={players} onOpen={setCard} />
           </span>
         ))}
+        {todo.claim && (
+          <span className="block text-[11.5px] leading-snug text-muted">
+            He isn't on your team yet. You only get him{pick.drops.length > 0 && ', and only drop anyone,'} if the claim goes through.
+          </span>
+        )}
         {pick.weeks.length > 0 && !todo.joined && (
           <span className="block text-[11.5px] text-muted">
             Starts {pick.weeks.map((x) => `W${x.week}`).join(', ')}
@@ -720,7 +730,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
       {(todo.moves.length > 0 || todo.add || waiting.length > 0 || todo.forWeek || (!noGame && !weekDone)) && (
         <Card
           tour="moves"
-          title={todo.moves.length || todo.add || waiting.length ? 'Do this, in\u00a0order' : todo.forWeek ? 'Next week' : 'This week'}
+          title={todo.moves.length || todo.add || waiting.length ? 'Do this in Sleeper, in\u00a0order' : todo.forWeek ? 'Next week' : 'This week'}
           aside={
             todo.gain > 0.005 && (
               <span className={`tabular text-[13px] font-bold ${tooClose(todo) ? 'text-muted' : 'text-up'}`}>{solid(`${gainOf(todo.gain)} pts`)} from lineup swaps</span>
@@ -744,7 +754,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
             </p>
           )}
           {!todo.forWeek && !noGame && !bestBall && !todo.noLineup && !swapsLeft.length && (
-            <p className="border-b border-line/60 px-4 py-2.5 text-[12.5px] text-muted last:border-b-0">{todo.moves.some((m) => m.plan) ? 'Nothing else to change in your Sleeper lineup.' : todo.close.length ? 'Your Sleeper lineup is fine as it is.' : 'Your Sleeper lineup is the best one.'}</p>
+            <p className="border-b border-line/60 px-4 py-2.5 text-[12.5px] text-muted last:border-b-0">{todo.moves.some((m) => m.plan) ? 'Nothing else to change in your Sleeper lineup.' : todo.close.length ? 'Nothing you need to change. The choice below is too close to call.' : 'Your Sleeper lineup is the best one.'}</p>
           )}
           {bestBall && !noGame && !todo.forWeek && (
             <p className="border-b border-line/60 px-4 py-2.5 text-[12.5px] text-muted last:border-b-0">Best ball: your best lineup counts on its own, so there's none to set.</p>
@@ -767,10 +777,10 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
       )}
 
       {todo.close.length > 0 && (
-        <Card title="Toss-up, either is fine">
+        <Card title="Toss-up: start either one">
           {todo.close.map((x) => (
-            <Step key={x.in} badge={x.slot} gain={<span className="tabular text-[14px] font-bold text-muted">{gainOf(x.gain)}</span>} why={own ? [x.in, x.out] : undefined}>
-              <Who id={x.in} players={players} onOpen={setCard} /> or <Who id={x.out!} players={players} onOpen={setCard} />
+            <Step key={x.in} badge={x.slot} why={own ? [x.in, x.out] : undefined}>
+              <Who id={x.out!} players={players} onOpen={setCard} /> is in the Sleeper lineup now. <Who id={x.in} players={players} onOpen={setCard} /> is projected {x.gain < 0.05 ? 'about the same' : `${fmt1(x.gain)} higher`}.
             </Step>
           ))}
         </Card>
@@ -782,20 +792,20 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
             wide={lastOne}
             label={`Week ${currentWeek} ${weekDone ? 'final' : mine.now.started ? 'so far' : 'projection'}`}
             value={fmt1(mine.now.started ? mine.now.scored : mine.lineup.total)}
-            note={`${ordinal(mine.weekRank)} of ${n} · no game this week, doesn't count`}
+            note={`${placeOf(mine.weekRank, n)} · no game this week, doesn't count`}
             tone="text-muted"
           />
         ) : !mine.now.started ? (
-          <Tile wide={lastOne} label={`Week ${currentWeek} projection`} value={fmt1(mine.lineup.total)} unit={notAsSet ? 'with the best lineup' : undefined} note={`${ordinal(mine.weekRank)} of ${n} this week`} tone={rankTone(mine.weekRank)} />
+          <Tile wide={lastOne} label={`Week ${currentWeek} projection`} value={fmt1(mine.lineup.total)} unit={notAsSet ? `if ${isMe ? 'you start your' : 'they start their'} best lineup` : undefined} note={placeOf(mine.weekRank, n)} tone={rankTone(mine.weekRank)} />
         ) : weekDone ? (
-          <Tile wide={lastOne} label={`Week ${currentWeek} final`} value={fmt1(mine.now.scored)} note={`${ordinal(mine.weekRank)} of ${n} this week`} tone={rankTone(mine.weekRank)} />
+          <Tile wide={lastOne} label={`Week ${currentWeek} final`} value={fmt1(mine.now.scored)} note={placeOf(mine.weekRank, n)} tone={rankTone(mine.weekRank)} />
         ) : (
           <Tile
             wide={lastOne}
             label={`Week ${currentWeek} so far`}
             value={fmt1(mine.now.scored)}
-            unit={`on pace for ${fmt1(mine.lineup.total)}${notAsSet ? ' with the best lineup' : ''}`}
-            note={`${leftNote(mine.now)} · ${ordinal(mine.weekRank)} of ${n} on pace`}
+            unit={`on pace for ${fmt1(mine.lineup.total)}${notAsSet ? ` if ${isMe ? 'you start your' : 'they start their'} best lineup` : ''}`}
+            note={`${leftNote(mine.now)} · pace is ${placeOf(mine.weekRank, n)}`}
             tone={rankTone(mine.weekRank)}
           />
         )}
@@ -803,7 +813,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
           label="Rest of season"
           value={fmt1(mine.rosAvg)}
           unit="projected a week"
-          note={`${ordinal(mine.rosRank)} of ${n} · ${weeksLabel}`}
+          note={`${placeOf(mine.rosRank, n)} · ${weeksLabel}`}
           tone={rankTone(mine.rosRank)}
         />}
         {status && noGame && statusText ? (
@@ -821,7 +831,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
             label={chop.over ? 'This week' : 'Est. chance of the lowest score'}
             value={chopLabel(atRisk.chance, chop.over, chop.teams.length)}
             unit={`the lowest of ${chop.teams.length} is out`}
-            note={`${chop.over ? `${fmt1(atRisk.side.total.actual)} final` : `${atRisk.side.total.actual ? `${fmt1(atRisk.side.total.actual)} so far · on pace for ` : 'projected '}${fmt1(atRisk.side.total.live)} with lineups as set`}, ${!chopAt ? 'lowest' : chopAt === chop.teams.length - 1 ? 'highest' : `${ordinal(chopAt + 1)} lowest`} →`}
+            note={`${chop.over ? `${fmt1(atRisk.side.total.actual)} final` : `${atRisk.side.total.actual ? `${fmt1(atRisk.side.total.actual)} so far · on pace for ` : 'projected '}${fmt1(atRisk.side.total.live)} with the lineups set in Sleeper now`}, ${!chopAt ? 'lowest' : chopAt === chop.teams.length - 1 ? 'highest' : `${ordinal(chopAt + 1)} lowest`} →`}
             tone={chopTone(atRisk.chance, chop.teams.length)}
             onClick={() => onNavigate('matchup')}
           />
@@ -830,7 +840,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
             wide
             label={
               them
-                ? `${status?.kind === 'game' ? (status.title || status.bracket !== 'losers' ? `${status.label} · ` : 'Consolation · ') : ''}vs ${them.team.name}`
+                ? `${status?.kind === 'game' ? (status.title || status.bracket !== 'losers' ? `${status.label} · ` : 'Consolation · ') : ''}vs “${them.team.name}”`
                 : 'This week'
             }
             value={!game ? '–' : game.over ? (game.win > 0.5 ? 'Won' : game.win < 0.5 ? 'Lost' : 'Tied') : winLabel(game.win)}
@@ -843,8 +853,8 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
                     ? "Couldn't load the matchup"
                     : 'Loading the matchup…'
                 : game?.over
-                  ? `${fmt1(us.total.actual)} to ${fmt1(them.total.actual)}`
-                  : `${us.total.actual || them.total.actual ? `${fmt1(us.total.actual)} to ${fmt1(them.total.actual)} now · on pace for ` : 'projected '}${fmt1(us.total.live)} to ${fmt1(them.total.live)}${bestBall ? '' : ' with lineups as set'}${week.roundWeeks.length > 1 ? ', over two weeks' : ''}${best ? ` · ${best}` : ''} →`
+                  ? `${usThem(us.total.actual, them.total.actual)}`
+                  : `${us.total.actual || them.total.actual ? `now: ${usThem(us.total.actual, them.total.actual)} · on pace for: ` : 'projected: '}${usThem(us.total.live, them.total.live)}${week.roundWeeks.length > 1 ? ', over two weeks' : ''}${bestBall ? '' : ' · with the lineups set in Sleeper now'}${best ? ` · ${best}` : ''} →`
             }
             win={game && !game.over ? game.win : undefined}
             tone={game ? (game.win >= 0.55 ? 'text-up' : game.win <= 0.45 ? 'text-warn' : 'text-ink') : 'text-muted'}
@@ -887,6 +897,9 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
               <>
             {!todo.forWeek && todo.moves.some((m) => m.step?.in) && (
               <p className="border-b border-line/60 px-4 py-2 text-[11.5px] text-faint">With the IR moves above made.</p>
+            )}
+            {isMe && notAsSet && !bestBall && (
+              <p className="border-b border-line/60 px-4 py-2 text-[11.5px] text-faint">Lineup Lab's pick, not the lineup you have in Sleeper now.</p>
             )}
             {todo.joined && (
               <p className="border-b border-line/60 px-4 py-2 text-[11.5px] text-faint">Without the pickup above. If you don't get him, start these.</p>
@@ -1042,14 +1055,14 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
               ))}
             </ul>
             <p className="border-t border-line/60 px-4 py-2.5 text-[11.5px] text-faint">
-              Projected points a week from the players each position starts, rest of season. The tick is the league average.
+              Projected points a week from the players each position starts, rest of season, and your rank in the league. The tick is the league average.
             </p>
           </Card>
 
-          <Card title="Waiver targets" aside={<LinkButton onClick={() => onNavigate('players')}>All players</LinkButton>}>
+          <Card title="Suggested pickups" aside={<LinkButton onClick={() => onNavigate('players')}>All players</LinkButton>}>
             {mine.weighted && mine.liveWeeks.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 border-b border-line/60 px-4 py-2.5 text-[11.5px] text-muted">
-                <span>Weeks counted at your chance of still playing</span>
+                <span>Each week's points count at your chance of still playing then</span>
                 {mine.liveWeeks.map((w) => (
                   <span key={w} className="tabular rounded-md bg-panel-3 px-1.5 py-0.5 text-[10.5px] font-semibold text-ink">
                     W{w} {pct(mine.weights.get(w) ?? 0)}
@@ -1095,7 +1108,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
             {mine.liveWeeks.length === 0 && <Empty>No games left that count, so no pickup can help now.</Empty>}
             {mine.liveWeeks.length > 0 && mine.pickups.length === 0 && (
               <Empty>
-                No add (or add and drop) would improve this roster
+                No free agent would improve this team
                 {mine.ir.comingBack.length ? ' once the players above are back' : ' right now'}.
               </Empty>
             )}
@@ -1112,14 +1125,14 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
                   onClick={() => onNavigate('trade')}
                   className="w-full rounded-full bg-brand px-4 py-2.5 text-[13px] font-semibold text-bg transition hover:brightness-110 active:scale-[0.99]"
                 >
-                  Work a trade in the lab
+                  Try a trade in the Trade lab
                 </button>
               </div>
             ) : (
               <p className="border-t border-line/60 px-4 py-3 text-[11.5px] text-faint">
                 {league.settings.disable_trades === 1
                   ? 'Trades are switched off in this league.'
-                  : `Trade deadline passed (Week ${league.settings.trade_deadline}): waivers are the only way to add now.`}
+                  : `Trade deadline passed (Week ${league.settings.trade_deadline}): free agents are the only players you can add now.`}
               </p>
             )}
           </Card>
