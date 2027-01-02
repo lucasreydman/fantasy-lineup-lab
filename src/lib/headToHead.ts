@@ -300,7 +300,7 @@ export function leans(a: Head, b: Head, scoring: Record<string, number>): { a: s
   }
   const step = (part: string, name: string, least: number) => {
     const [x, y] = [sumOf(a, part), sumOf(b, part)]
-    add(x - y, least, (x - y) / 10, (to) => `${name} (${pair(x, y, (n) => (n ? plus(n) : 'nothing'))(to)})`)
+    add(x - y, least, (x - y) / 10, (to) => `${name} (${!x || !y ? `${plus(x || y)}${(to === 'a') === !!x ? '' : ' for the other one'}` : pair(x, y, plus)(to)})`)
   }
   const [sa, sb] = [sumOf(a, 'sleeper'), sumOf(b, 'sleeper')]
   if (sa && sb) add(sa - sb, 5, (sa - sb) / 10, (to) => `Sleeper starts him higher (${pair(sa, sb, (n) => one(n / 10))(to)})`)
@@ -368,6 +368,7 @@ export function stillOpen(h: Head): string[] {
   if (h.state === 'final' || h.state === 'live' || h.state === 'bye') return []
   const w = h.player?.week
   const out: string[] = []
+  const lines = Object.keys(h.detail?.market?.props ?? {})
   if (w?.newer) out.push(`His tag on Sleeper (${w.status}) is newer than these numbers.`)
   else if (w?.carried) out.push(`He was out last game and nobody has said about this one yet. He counts at ${percentOf(h.plays)} to play.`)
   else if (h.plays > 0 && h.plays < 0.995) out.push(`He’s ${(tagOf(h.player) ?? 'in doubt').toLowerCase()}, ${percentOf(h.plays)} to play. Who’s out is named 90 minutes before kickoff.`)
@@ -375,7 +376,7 @@ export function stillOpen(h: Head): string[] {
   if (ahead.length && h.plays > 0) out.push(`Practice still to come: ${ahead.join(', ')}.`)
   if (h.state === 'off') return out
   if (h.detail?.steps.some((s) => s.part === 'covering')) out.push('Part of his number is for the starter ahead of him possibly being out.')
-  if (h.priced === false && h.pos !== 'DEF') out.push(Object.keys(h.detail?.market?.props ?? {}).length ? 'Only a few betting lines on him so far. The rest could move his number.' : 'No betting line on him yet. One could move his number.')
+  if (h.priced === false && h.pos !== 'DEF') out.push(lines.length ? `Only ${lines.join() === 'atd' ? 'a touchdown line' : 'a few betting lines'} on him so far. The rest could move his number.` : 'No betting line on him yet. One could move his number.')
   const sky = h.detail?.market?.weather
   const r = sky && rateWeather(sky)
   if (sky && !sky.roof && !r) out.push('No forecast for his game yet.')
@@ -471,7 +472,7 @@ export function adviceOn(ids: string[], team: SharedTeam, pickups: { id: string;
   for (const s of team.swaps) {
     if (!on(s.in) && !on(s.out)) continue
     // Part of a pickup told below, which has who he'd start over.
-    if (!team.roster.includes(s.in) && pickups.some((x) => x.id === s.in && known(x))) continue
+    if (!team.roster.includes(s.in) && pickups.some((x) => x.id === s.in && (known(x) || !on(s.out)))) continue
     const gain = tenths(s.gain)
     if (s.close && s.out) out.push({ key: `t${s.in}`, kind: 'toss', say: ['My team calls ', { id: s.in }, ' or ', { id: s.out }, ` a toss-up${said(s.in, s.out, gain) ? '' : ` (${gain ? pts(gain) : 'nothing'} between them)`}.`], missing: not(s.in, s.out), pair: both(s.in, s.out) })
     else if (!s.close)
@@ -489,7 +490,7 @@ export function adviceOn(ids: string[], team: SharedTeam, pickups: { id: string;
     out.push({
       key: `a${x.id}`, kind: 'add', missing: not(over), pair: known(x),
       say: [
-        'My team suggests adding ', { id: x.id }, ...(x.drops.length ? [' and dropping ', ...list(x.drops)] : []), ...(said(x.id, over, tenths(x.net)) ? [] : [`: ${plus(tenths(x.net))} ${unit}`]),
+        'My team suggests adding ', { id: x.id }, ...(x.drops.length ? [' and dropping ', ...list(x.drops)] : []), ...(over && Math.abs(gap(x.id, over) - tenths(x.net)) <= 1 ? [] : [`: ${plus(tenths(x.net))} ${unit}`]),
         ...(over ? ['. In your best lineup he’d start over ', { id: over }] : []), '.',
       ],
     })

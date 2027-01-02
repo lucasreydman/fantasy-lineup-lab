@@ -149,7 +149,7 @@ describe('who to start', () => {
   it('says what speaks for each, and what isn’t settled yet', () => {
     const { heads } = setup()
     const [a, b, c] = heads('wr2', 'wr3', 'wr4')
-    expect(leans(a, b, PPR).b.join()).toContain('loses less to the weather (nothing to −0.5)')
+    expect(leans(a, b, PPR).b.join()).toContain('loses less to the weather (−0.5 for the other one)')
     expect(leans(a, c, PPR)).toMatchObject({ a: [expect.stringMatching(/^surer to play \(100% to 57%\)/)], b: expect.arrayContaining(['more catches (5.0 to 4.0)']) })
     expect(stillOpen(b)).toEqual(['No betting line on him yet. One could move his number.', 'Strong wind in the forecast, which can still change.'])
     expect(stillOpen(c)[0]).toBe('He’s questionable, 57% to play. Who’s out is named 90 minutes before kickoff.')

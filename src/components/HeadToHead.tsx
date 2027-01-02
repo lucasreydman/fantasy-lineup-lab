@@ -1,6 +1,7 @@
 // One to four players side by side: who's ahead this week, what the gap is made of, and what it means for your lineup.
 // Every number comes from lib/headToHead.ts, which takes them from where the other pages do.
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { edge } from '../lib/compare'
 import { useLongTerm } from '../lib/useLongTerm'
 import {
   adviceOn, bestLineup, comparable, gapOf, headsOf, leans, rangeOf, reasons, seasonRead, seatOf, stillOpen, tooCloseTo, topChance, pts, weekRead,
@@ -73,7 +74,6 @@ export function HeadToHead({ league, teams, everyone, players, currentWeek, rosW
     () => headsOf(ids, { week, currentWeek, players, board, ranks: rankings.byId, scoring: league.scoring_settings, factors: team?.factors }),
     [ids, week, currentWeek, players, board, rankings, league.scoring_settings, team],
   )
-  const headsNow = useMemo(() => new Map(heads.map((h) => [h.id, h])), [heads])
   const read = useMemo(() => weekRead(heads), [heads])
   const chances = useMemo(() => topChance(read.order), [read])
   const seatCtx = useMemo(
@@ -82,7 +82,7 @@ export function HeadToHead({ league, teams, everyone, players, currentWeek, rosW
   )
   const seats = useMemo(() => seatCtx && new Map(heads.map((h) => [h.id, seatOf(h.id, seatCtx)])), [heads, seatCtx])
   const unit = shared ? `${shared.weighted ? 'expected points' : 'points'} over ${shared.weeks.length > 1 ? `Weeks ${shared.weeks[0]}–${shared.weeks[shared.weeks.length - 1]}` : `Week ${shared.weeks[0]}`}` : ''
-  const advice = useMemo(() => (team && shared ? adviceOn(ids, team, shared.list, unit, (a, b) => gapOf(headsNow.get(a)!, headsNow.get(b)!)) : []), [ids, team, shared, unit, headsNow])
+  const advice = useMemo(() => (team && shared ? adviceOn(ids, team, shared.list, unit, (a, b) => Math.round(10 * edge(board.scorer.points(a, week), board.scorer.points(b, week)))) : []), [ids, team, shared, unit, board, week])
   const season = useMemo(() => seasonRead(heads, rosWeeks.filter((w) => w >= week)), [heads, rosWeeks, week])
 
   const owner = useMemo(() => new Map(everyone.flatMap((t) => [...t.active, ...t.reserve, ...t.taxi].map((id) => [id, t] as const))), [everyone])
@@ -157,7 +157,7 @@ export function HeadToHead({ league, teams, everyone, players, currentWeek, rosW
               <div key={h.id} className="flex min-w-0 flex-col items-center px-0.5 text-center">
                 <button type="button" onClick={() => setCard(h.id)} className="flex w-full flex-col items-center rounded-xl pt-1 transition hover:bg-panel-2" aria-label={`${nameOf(h.id)}, open his card`}>
                   <PlayerAvatar id={h.id} pos={h.pos} size={n > 2 ? 46 : 56} />
-                  <span className="mt-1.5 text-[12.5px] leading-tight font-semibold sm:text-[14px]">{nameOf(h.id)}</span>
+                  <span className={`mt-1.5 flex items-center text-[12.5px] leading-tight font-semibold sm:min-h-0 sm:text-[14px] ${n > 1 && heads.some((x) => nameOf(x.id).length > 11) ? 'min-h-[2lh]' : ''}`}>{nameOf(h.id)}</span>
                   <span className="text-[11px] text-muted">
                     <PosText pos={h.pos} /> {h.player?.team ?? 'FA'}
                     <InjuryTag player={h.player} />
@@ -420,7 +420,7 @@ function Why({ a, b, scoring, who, nameOf }: { a: Head; b: Head; scoring: Record
 function Reasons({ title, of, list, a, b, gap, nameOf }: { title: string; of: 'steps' | 'from'; list: Reason[]; a: Head; b: Head; gap: number; nameOf: (id: string) => string }) {
   const most = Math.max(...list.map((r) => Math.abs(r.gap)))
   const same = Math.round(a[of].reduce((s, x) => s + x.tenths, 0) - list.reduce((s, r) => s + (r.a ?? 0), 0))
-  const val = (h: Head, x: number | null, r: Reason) => (x === null ? (r.part === 'books' && h.priced === false ? 'no line yet' : '–') : t1(x))
+  const val = (h: Head, x: number | null, r: Reason) => (x === null ? (r.part === 'books' && h.priced === false && h.state === 'pre' ? 'no line yet' : '–') : t1(x))
   return (
     <section>
       <h4 className="font-sans text-[13px] font-semibold">{title}</h4>
@@ -506,7 +506,7 @@ function SeatLine({ h, seat, who }: { h: Head; seat: Seat; who: (id: string) => 
   const { mine, slot, over, adds, locked } = seat
   const at = slot && <span className="font-semibold">{SLOT_LABEL[slot] ?? slot}</span>
   const by = adds === null ? '' : pts(Math.round(adds * 10))
-  if (locked) return <>{slot ? <>is locked in at {at}.</> : mine ? 'has started his game on your bench, so he can’t go in.' : 'has started his game, so he can’t help you this week.'}</>
+  if (locked) return <>{slot ? <>is locked in at {at}.</> : `${h.state === 'final' ? 'has played' : 'is playing'}${mine ? ' on your bench, so he can’t go in.' : ', so he can’t help you this week.'}`}</>
   if (slot && mine) return <>starts at {at}.{over ? <> Without him it’s {who(over)}, {by} fewer.</> : ` Nobody else can fill in: ${by} fewer without him.`}</>
   if (slot) return <>isn’t on your team. He’d start at {at}{over ? <> over {who(over)}</> : ''}, {by} more.</>
   if (adds === null) return <>{h.points > 0 ? 'doesn’t fit a spot in your lineup.' : 'has no points to add this week.'}</>
@@ -567,11 +567,11 @@ function StepTable({ heads, nameOf }: { heads: Head[]; nameOf: (id: string) => s
     label,
     cells: heads.map((h) => {
       const s = h.steps.find((x) => x.part === part)
-      if (!s) return h.steps.length && part === 'books' && h.priced === false ? none('no line yet') : none('–')
+      if (!s) return h.steps.length && part === 'books' && h.priced === false && h.state === 'pre' ? none('no line yet') : none('–')
       return { value: i === 0 && part === 'sleeper' ? t1(s.tenths) : <span className={s.tenths > 0 ? 'text-up' : 'text-down'}>{plusOf(s.tenths)}</span> }
     }),
   }))
-  rows.push({ label: a.state === 'pre' ? 'Projection' : 'Counts for', strong: true, cells: heads.map((h) => ({ value: fmt1(h.points) })) })
+  rows.push({ label: heads.some((h) => h.state === 'live' || h.state === 'final') ? 'Projection, pace or score' : 'Projection', strong: true, cells: heads.map((h) => ({ value: fmt1(h.points) })) })
   return (
     <Card title="Step by step">
       <div className="px-2 py-3 sm:px-4">
