@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Game, WeekPlayer } from '../../shared/lazer/lazer'
 import { cardSteps } from './cardSteps'
-import { adviceOn, bestLineup, gapOf, headsOf, leans, rangeOf, reasons, seasonRead, seatOf, stillOpen, topChance, weekRead, type HeadCtx, type Say } from './headToHead'
+import { adviceOn, bestLineup, gapOf, headsOf, leans, otherThanList, rangeOf, reasons, seasonRead, seatOf, stillOpen, topChance, weekRead, type HeadCtx, type Say } from './headToHead'
 import type { Lazer } from './lazer'
 import { starterSlots } from './lineup'
 import { buildLive } from './live'
@@ -31,6 +31,7 @@ const POOL: Record<string, Line> = {
   wr3: { start: { rec: 3.9, rec_yd: 58, rec_td: 0.38 }, priced: false },
   wr4: { start: { rec: 5, rec_yd: 70, rec_td: 0.5 }, plays: 0.57, status: 'Questionable' },
   wr5: { start: { rec: 5, rec_yd: 62, rec_td: 0.4 }, plays: 0, status: 'IR' },
+  wr6: { start: { rec: 7, rec_yd: 85, rec_td: 0.6 } },
   wr9: { start: { rec: 5, rec_yd: 61, rec_td: 0.4 } },
   rb1: { start: { rush_yd: 70, rush_td: 0.5, rec: 2, rec_yd: 15 } },
   rb2: { start: { rush_yd: 52, rush_td: 0.33, rec: 1.7, rec_yd: 12 } },
@@ -63,7 +64,7 @@ function setup({ lab = true, mine = ['qb1', 'wr1', 'wr2', 'wr3', 'wr4', 'rb1', '
   const scorer = withLive(makeScorer(projections, PPR, { lazer, players, lab }), live, players, PPR)
   const league = { league_id: 'L', season: '2026', roster_positions: ['QB', 'RB', 'WR', 'WR', 'FLEX', 'BN', 'BN', 'BN'], scoring_settings: PPR, settings: { playoff_week_start: 16, playoff_teams: 2, type: 0, reserve_slots: 1 } } as unknown as League
   const team = (rosterId: number, active: string[], set: string[]) => ({ rosterId, name: `T${rosterId}`, ownerIds: [], active, reserve: [], taxi: [], starters: set, record: { wins: 1, losses: 1, ties: 0, pf: 1 } }) as unknown as Team
-  const teams = [team(1, mine, starters), team(2, ['qb2'], ['qb2', '0', '0', '0', '0'])]
+  const teams = [team(1, mine, starters), team(2, mine.includes('wr6') ? ['qb2'] : ['qb2', 'wr6'], ['qb2', '0', '0', '0', '0'])]
   const slots = starterSlots(league.roster_positions)
   const board = { projections, scorer, lab }
   const ctx = { league, teams, players, currentWeek: WEEK, rosWeeks: weeks, slots, bestBall: false, board }
@@ -180,6 +181,23 @@ describe('your team', () => {
     // A free agent, and one who has already played.
     expect(seatOf('wr9', seat)).toMatchObject({ mine: false, slot: expect.any(String) })
     expect(seatOf('wr9', setup({ played: true }).seat)).toMatchObject({ locked: true, adds: null })
+  })
+  it('names the player My team\'s list has a pickup start over, and says why the best lineup has someone else', () => {
+    // wr2 is in the lineup set in Sleeper, wr3 a hair ahead of him on the bench, and wr9 is free and better than both.
+    const { now, shared, seat } = setup({ mine: ['qb1', 'rb1', 'wr1', 'wr6', 'wr2', 'wr3'], starters: ['qb1', 'rb1', 'wr1', 'wr6', 'wr2'] })
+    const add = now.todo.add!
+    const swap = now.todo.moves.find((m) => m.swap?.in === add.id)!.swap!
+    expect([add.id, swap.out, shared.over[add.id]]).toEqual(['wr9', 'wr2', 'wr3'])
+    const pickup = [{ id: 'wr9', net: add.net, drops: ['rb2'] }]
+    const told = (claim: string | null) => adviceOn(['wr9', 'wr2'], { ...shared, claim }, pickup, 'points', () => tenths(add.net)).map((x) => [x.pair, text(x.say)])
+    expect(told('wr9')).toEqual([[['wr9', 'wr2'], 'My team suggests adding wr9 and dropping rb2. If you get him, he starts over wr2, who’s in your Sleeper lineup now.']])
+    expect(told(null)[0][1]).toContain('. Once added, he starts over wr2, who’s')
+    // Without a swap on the list, the best lineup is all there is to go by.
+    expect(text(adviceOn(['wr9'], { ...shared, swaps: [] }, pickup, 'points', () => 0)[0].say)).toContain('In your best lineup he’d start over wr3.')
+    const s = seatOf('wr9', seat)
+    expect(s.over).toBe('wr3')
+    expect(text(otherThanList('wr9', s, seat)!)).toMatch(/^Your best lineup already has wr3 in over wr2, by 0\.\d\.$/)
+    expect(otherThanList('wr1', seatOf('wr1', seat), seat)).toBeNull()
   })
   it('repeats its own moves with the same points', () => {
     const { now, shared, scorer } = setup({ starters: ['qb1', 'rb2', 'wr3', 'wr2', 'wr4'] })

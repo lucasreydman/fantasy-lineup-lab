@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from
 import { edge } from '../lib/compare'
 import { useLongTerm } from '../lib/useLongTerm'
 import {
-  adviceOn, bestLineup, comparable, gapOf, headsOf, leans, rangeOf, reasons, seasonRead, seatOf, stillOpen, tooCloseTo, topChance, pts, weekRead,
+  adviceOn, bestLineup, comparable, gapOf, headsOf, leans, otherThanList, rangeOf, reasons, seasonRead, seatOf, stillOpen, tooCloseTo, topChance, pts, weekRead,
   type Advice, type Head, type Reason, type Say, type Seat,
 } from '../lib/headToHead'
 import { HOW_MADE } from '../lib/lazer'
@@ -277,7 +277,8 @@ export function HeadToHead({ league, teams, everyone, players, currentWeek, rosW
                 <div key={h.id} className="flex items-center gap-3 px-4 py-2.5">
                   <PlayerAvatar id={h.id} pos={h.pos} size={28} />
                   <p className="min-w-0 flex-1 text-[13px] leading-6 text-pretty">
-                    <span className="font-semibold">{nameOf(h.id)}</span> <SeatLine h={h} seat={seats.get(h.id)!} who={(id) => <Who id={id} players={players} onOpen={setCard} />} />
+                    <span className="font-semibold">{nameOf(h.id)}</span> <SeatLine h={h} seat={seats.get(h.id)!} who={(id) => <Who id={id} players={players} onOpen={setCard} />} />{' '}
+                    {seatCtx && say(otherThanList(h.id, seats.get(h.id)!, seatCtx) ?? [])}
                   </p>
                 </div>
               ))}

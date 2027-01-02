@@ -504,7 +504,9 @@ export interface SharedTeam {
   /** The swaps on the list, and the toss-ups left off it (`close`). */
   swaps: { in: string; out: string | null; gain: number; tossUp: boolean; close: boolean }[]
   plans: { id: string; backup: string; odds: number }[]
-  /** Who each pickup starts over the first week he does. */
+  /** The suggested pickup that has to be claimed, when it does. */
+  claim: string | null
+  /** Who each pickup starts over the first week he does, in the best lineup. Who he takes the place of in the lineup set in Sleeper is in `swaps`. */
   over: Record<string, string>
   /** What's left of a player's game once in-game news is counted, when it isn't all of it. */
   factors: Record<string, number>

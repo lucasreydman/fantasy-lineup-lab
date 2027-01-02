@@ -443,6 +443,7 @@ export function sharedTeam(mine: ReturnType<typeof teamNow>, team: Team, { noGam
     noGame, bestBall, roster: mine.roster, set: team.starters ?? [], lineup: lineup.slots, total: lineup.total,
     next: [...mine.laterRoster.filter((id) => !cut.has(id)), ...back.map((r) => r.id)],
     swaps: [...todo.moves.flatMap((m) => (m.swap ? [swap(false)(m.swap)] : [])), ...todo.close.map(swap(true))],
+    claim: todo.claim && todo.add ? todo.add.id : null,
     plans: todo.moves.flatMap((m) => (m.plan ? [{ id: m.plan.id, backup: m.plan.backup, odds: m.plan.odds }] : [])),
     over: Object.fromEntries(pickups.flatMap((x) => (x.weeks[0]?.over ? [[x.id, x.weeks[0].over]] : []))),
     factors: Object.fromEntries([...team.active, ...team.reserve].flatMap((id) => (factorOf(id) < 1 ? [[id, factorOf(id)]] : []))),

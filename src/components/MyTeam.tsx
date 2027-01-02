@@ -635,7 +635,8 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
           </span>
         }
         note={lockNote(todo.addBy, todo.claim)}
-        why={own ? [pick.id, over, ...pick.drops] : undefined}
+        // The one the list has him start over, where it has: that's the lineup set in Sleeper, and `over` is the best one.
+        why={own ? [pick.id, todo.moves.find((m) => m.swap?.in === pick.id)?.swap?.out ?? over, ...pick.drops] : undefined}
       >
         {todo.claim ? 'Claim' : 'Add'} <Who id={pick.id} players={players} onOpen={setCard} />
         {pick.toIr.map((id) => (

@@ -451,6 +451,21 @@ export function seatOf(id: string, ctx: SeatCtx): Seat {
   return { mine, slot: there ? at.slot : null, over: out, adds: over(total - best.total, id, out), locked }
 }
 
+/**
+ * Why `seat` names someone other than the player My team's list has him start over. The list starts from the lineup set in
+ * Sleeper; the seat is his place in the best one. Null when they name the same player, or it can't be said in one line.
+ */
+export function otherThanList(id: string, seat: Seat, ctx: SeatCtx): Say | null {
+  const listed = ctx.week === ctx.currentWeek ? ctx.team.swaps.find((s) => s.in === id)?.out : null
+  const { over } = seat
+  if (!listed || !over || listed === over) return null
+  const starts = new Set(bestLineup(ctx).slots.map((s) => s.playerId))
+  const by = tenths(ctx.board.scorer.points(over, ctx.week)) - tenths(ctx.board.scorer.points(listed, ctx.week))
+  if (starts.has(listed) || by < 0) return null
+  const margin = by ? `, by ${one(by / 10)}` : ', though they’re level'
+  return starts.has(over) ? ['Your best lineup already has ', { id: over }, ' in over ', { id: listed }, `${margin}.`] : [{ id: over }, ' is next in line ahead of ', { id: listed }, `${margin}.`]
+}
+
 export interface Advice {
   key: string
   kind: 'start' | 'toss' | 'plan' | 'add'
@@ -468,17 +483,16 @@ export function adviceOn(ids: string[], team: SharedTeam, pickups: { id: string;
   const not = (...who: (string | null | undefined)[]) => [...new Set(who.filter((x): x is string => !!x && !on(x)))]
   const both = (a: string, b: string | null | undefined): [string, string] | null => (on(a) && on(b) ? [a, b!] : null)
   const out: Advice[] = []
-  const known = (x: { id: string; drops: string[] }) => both(x.id, team.over[x.id]) ?? both(x.id, x.drops[0])
   for (const s of team.swaps) {
     if (!on(s.in) && !on(s.out)) continue
-    // Part of a pickup told below, which has who he'd start over.
-    if (!team.roster.includes(s.in) && pickups.some((x) => x.id === s.in && (known(x) || !on(s.out)))) continue
+    // Told with the pickup, below.
+    if (on(s.in) && pickups.some((x) => x.id === s.in)) continue
     const gain = tenths(s.gain)
     if (s.close && s.out) out.push({ key: `t${s.in}`, kind: 'toss', say: ['My team calls ', { id: s.in }, ' or ', { id: s.out }, ` a toss-up${said(s.in, s.out, gain) ? '' : ` (${gain ? pts(gain) : 'nothing'} between them)`}.`], missing: not(s.in, s.out), pair: both(s.in, s.out) })
     else if (!s.close)
       out.push({
         key: `s${s.in}`, kind: 'start', missing: not(s.in, s.out), pair: both(s.in, s.out),
-        say: [team.roster.includes(s.in) ? 'My team starts ' : 'After the pickup, My team starts ', { id: s.in }, ...(s.out ? [' over ', { id: s.out }, ', who’s in your Sleeper lineup now'] : [' in an empty spot']), `${said(s.in, s.out, gain) ? '' : ` (${plus(gain)} this week)`}${s.tossUp ? '. It’s close to a coin flip' : ''}.`],
+        say: [team.roster.includes(s.in) ? 'My team starts ' : team.claim === s.in ? 'If you get him, My team starts ' : 'Once added, My team starts ', { id: s.in }, ...(s.out ? [' over ', { id: s.out }, ', who’s in your Sleeper lineup now'] : [' in an empty spot']), `${said(s.in, s.out, gain) ? '' : ` (${plus(gain)} this week)`}${s.tossUp ? '. It’s close to a coin flip' : ''}.`],
       })
   }
   for (const p of team.plans)
@@ -486,12 +500,14 @@ export function adviceOn(ids: string[], team: SharedTeam, pickups: { id: string;
       out.push({ key: `p${p.id}`, kind: 'plan', say: ['My team starts ', { id: p.id }, ', with ', { id: p.backup }, ` ready if he’s out. He’s ${percentOf(p.odds)} to play, and the backup plays later.`], missing: not(p.id, p.backup), pair: both(p.id, p.backup) })
   for (const x of pickups) {
     if (!on(x.id)) continue
-    const over = team.over[x.id] ?? null
+    const swap = team.swaps.find((s) => s.in === x.id && !s.close)
+    const over = swap ? swap.out : (team.over[x.id] ?? null)
     out.push({
-      key: `a${x.id}`, kind: 'add', missing: not(over), pair: known(x),
+      key: `a${x.id}`, kind: 'add', missing: not(over), pair: both(x.id, over) ?? both(x.id, x.drops[0]),
       say: [
         'My team suggests adding ', { id: x.id }, ...(x.drops.length ? [' and dropping ', ...list(x.drops)] : []), ...(over && Math.abs(gap(x.id, over) - tenths(x.net)) <= 1 ? [] : [`: ${plus(tenths(x.net))} ${unit}`]),
-        ...(over ? ['. In your best lineup he’d start over ', { id: over }] : []), '.',
+        ...(swap ? [team.claim === x.id ? '. If you get him, he starts ' : '. Once added, he starts ', ...(over ? ['over ', { id: over }, ', who’s in your Sleeper lineup now'] : ['in an empty spot'])]
+          : over ? ['. In your best lineup he’d start over ', { id: over }] : []), '.',
       ],
     })
   }
