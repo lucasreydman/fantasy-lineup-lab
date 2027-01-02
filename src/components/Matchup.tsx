@@ -8,6 +8,7 @@ import { allPlayed, gameFor, lastPlayers, winLabel, type AutoSub, type LastPlaye
 import { playoffRounds } from '../lib/power'
 import { weekNumbers, type ProjectionMode } from '../lib/scoring'
 import { isChopped } from '../lib/season'
+import { ordinal } from '../lib/lines'
 import { pairKey, pairRows } from '../lib/sleeper'
 import type { League, MatchupRow, Player, Team } from '../lib/types'
 import { useLeagueBoard } from '../lib/useProjections'
@@ -334,7 +335,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                     </>
                   )}
                   {last && <LastWord last={last} sides={game.sides} me={meRosterId} players={players} />}
-                  {best !== null && <p className="tabular mt-1 text-[11.5px] text-muted">With the lineups set in Sleeper now. {winLabel(best)} if you set your best one.</p>}
+                  {best !== null && <p className="tabular mt-1 text-[11.5px] text-muted">That's with the lineups set in Sleeper now. With your best lineup set there, you'd be {winLabel(best)} to win.</p>}
                   {league.settings.best_ball === 1 && !over && <p className="mt-1 text-[11.5px] text-muted">{BEST_BALL_LOW}</p>}
                 </div>}
               </section>
@@ -378,12 +379,12 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
               </section>
 
               {!seasonOver && <p className="text-[11.5px] leading-relaxed text-faint">
-                The win chance comes from how far those projections typically miss.{' '}
+                The win chance compares the two projected totals and allows for how far projections typically miss.{' '}
                 {league.settings.best_ball === 1
                   ? 'Best ball: each lineup is the best one on pace, and the score is the best one so far.'
-                  : 'Lineups are the ones set in Sleeper.'}
+                  : 'These are the lineups set in Sleeper now. To change yours, go to Sleeper.'}
                 {sides.some((x) => x.starters.some((s) => s.sub?.options.length)) &&
-                  ' Sleeper keeps auto-subs private, so a starter likelier to sit than play is assumed to have his best bench player behind him. Tap an auto-sub to set the real one. His points count toward the total at the chance he’s needed.'}
+                  ' Sleeper keeps auto-subs private, so a starter likelier to sit than play is assumed to have his best bench player behind him. Tap an auto-sub to match the one you set in Sleeper: that changes the numbers here, not your team. His points count toward the total at the chance he’s needed.'}
               </p>}
             </>
           )}
@@ -488,7 +489,7 @@ function Score({ side, me, right, seed, played, bestBall }: { side: Side; me: bo
           <div className={`break-words text-[14px] font-bold ${me ? 'text-brand' : ''}`}>{team.name}</div>
           <Dots end={right} className="text-[11px] text-muted">
             {`${team.record.wins}-${team.record.losses}${team.record.ties ? `-${team.record.ties}` : ''}`}
-            {!!seed && `${seed} seed`}
+            {!!seed && `${ordinal(seed)} seed`}
             <span>@{team.ownerName}</span>
           </Dots>
         </div>

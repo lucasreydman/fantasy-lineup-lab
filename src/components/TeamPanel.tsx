@@ -58,7 +58,7 @@ export function TeamPanel(props: Props) {
   const { label, team, ev, week, players, projections, points, detail, horizonPoints, showHorizon, onMove } = props
   const { over, bind } = useDropTarget(
     props.side,
-    { move: `Drop to move to ${team.name}`, add: `Drop to add to ${team.name}` },
+    { move: `Let go to trade to ${team.name}`, add: `Let go to add to ${team.name}` },
     props.onReceive,
   )
   const wr = ev.weeks.find((w) => w.week === week) ?? ev.weeks[0]
