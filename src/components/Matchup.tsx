@@ -23,6 +23,7 @@ import { Loader } from './Loader'
 import { Arrow, Picker } from './Picker'
 import { nameWrap, shortName } from './PlayerRow'
 import { CompareSwitch, VsSleeper } from './Compare'
+import { NoNumbers, PlainRoster } from './NoNumbers'
 import { ProjectionNote } from './ProjectionNote'
 import { Dots, fmt1, glue, InjuryTag, PlayerAvatar, PosText, plainError, PracticeNote, SlotBadge, solid, TeamAvatar } from './ui'
 
@@ -52,7 +53,7 @@ const isTitle = (label: string) => label !== 'Consolation' && !label.includes('p
 export function Matchup({ league, teams, players, currentWeek, over: seasonOver = false, meRosterId, mode, active, pick, onPick, live: appLive, refresh }: Props) {
   const round = roundOfWeek(league.settings, currentWeek)
   const lastRoundWeek = Math.max(currentWeek, ...(round > 0 ? (playoffRounds(league.settings)[round - 1] ?? []) : []))
-  const { board, error, retry } = useLeagueBoard(league, players, currentWeek, lastRoundWeek, mode, appLive, refresh)
+  const { board, error, gap, retry } = useLeagueBoard(league, players, currentWeek, lastRoundWeek, mode, appLive, refresh)
   const [showBench, setShowBench] = useState(false)
   const [card, setCard] = useState<string | null>(null)
   const closeCard = useCallback(() => setCard(null), [])
@@ -141,6 +142,84 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
   )
 
   const arrived = useArrived(!!board && !!rows)
+  const pointsIn = (id: number) => (rows?.find((r) => r.roster_id === id)?.points ?? 0) + (live.earlier.get(id) ?? 0)
+  const myStatus = status ? describeStatus(status, nameOf, brackets ?? undefined) : null
+  const header = (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 className="text-xl font-bold">
+          Week {currentWeek} {seasonOver ? 'results' : chopped ? 'survival' : 'matchup'}
+          {!seasonOver && myStatus && status?.kind !== 'regular' && (
+            <span className={`ml-2 align-middle rounded-full px-2.5 py-0.5 text-[11px] font-bold ${TONE_CLASS[myStatus.tone]}`}>{myStatus.pill}</span>
+          )}
+        </h2>
+        {!seasonOver && <Dots className="mt-0.5 text-[12.5px] text-muted">
+          Live from Sleeper
+          {updated && <span>updated {solid(new Date(updated).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))}</span>}
+          {live.error ? <span className="text-down">couldn't refresh</span> : anyLive && active && <span>refreshes every minute while games are on</span>}
+          <button type="button" onClick={live.refresh} className="relative font-semibold text-brand after:absolute after:-inset-3 after:content-[''] hover:underline">
+            Refresh
+          </button>
+        </Dots>}
+        {!seasonOver && myStatus?.unofficial && <p className="mt-0.5 text-[12px] text-muted">{unofficialNote(myStatus.unofficial)}</p>}
+      </div>
+      {!seasonOver && <ProjectionNote mode={mode} replay={league.replay} />}
+    </div>
+  )
+  // Runs to the screen's edges, so a card cut off there reads as more to scroll to.
+  const games = rows && (
+    <div className="-mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 py-1" role="tablist" aria-label="Games this week">
+      {pairings.map((p) => {
+        const on = !!selected && pairKey(p) === pairKey(selected)
+        const mine = p.includes(meRosterId)
+        const lead = pointsIn(p[0]) === pointsIn(p[1]) ? null : pointsIn(p[0]) > pointsIn(p[1]) ? p[0] : p[1]
+        return (
+          <button
+            key={pairKey(p)}
+            type="button"
+            role="tab"
+            aria-selected={on}
+            onClick={() => onPick(pairKey(p))}
+            className={`w-52 shrink-0 snap-start rounded-xl px-3 py-2 text-left transition ${
+              on ? 'bg-panel-2 ring-2 ring-brand' : 'bg-panel ring-1 ring-transparent hover:bg-panel-2'
+            }`}
+          >
+            <Dots className={`mb-1.5 text-[10.5px] font-semibold ${mine ? 'text-brand' : 'text-muted'}`}>
+              {mine ? `Your game · ${labelOf(p)}` : labelOf(p)}
+            </Dots>
+            {p.map((id) => (
+              <div key={id} className="flex items-center gap-2 py-0.5">
+                <TeamAvatar url={byId.get(id)?.avatarUrl ?? null} name={nameOf(id)} size={18} />
+                <span
+                  className={`min-w-0 flex-1 break-words text-[12.5px] ${id === lead ? 'font-semibold text-ink' : 'text-muted'} ${
+                    id === meRosterId ? 'text-brand' : ''
+                  }`}
+                >
+                  {nameOf(id)}
+                </span>
+                <span className={`tabular shrink-0 text-[12.5px] ${id === lead ? 'font-bold text-ink' : 'text-muted'}`}>{fmt1(pointsIn(id))}</span>
+              </div>
+            ))}
+          </button>
+        )
+      })}
+    </div>
+  )
+  if (gap && rows) {
+    const shown = selected ?? [...teams].filter((t) => t.eliminated === undefined).sort((a, b) => pointsIn(a.rosterId) - pointsIn(b.rosterId)).map((t) => t.rosterId)
+    return (
+      <div className="space-y-4">
+        {header}
+        <NoNumbers gap={gap} without={`${chopped ? 'Each team’s chance of going out needs' : 'Win chances and projected scores need'} projections. Lineups and live scores are below.`} retry={retry} />
+        {pairings.length > 0 && games}
+        <div className="grid items-start gap-4 md:grid-cols-2">
+          {shown.map((id) => (
+            <PlainRoster key={id} league={league} team={byId.get(id)!} players={players} live={appLive} row={rows.find((r) => r.roster_id === id)} earlier={live.earlier.get(id)} me={id === meRosterId} />
+          ))}
+        </div>
+      </div>
+    )
+  }
   if (error || loadError)
     return (
       <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
@@ -170,7 +249,6 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
       />
     )
 
-  const myStatus = status ? describeStatus(status, nameOf, brackets ?? undefined) : null
   const playing = !!pairings.find((p) => p.includes(meRosterId))
   const win = game?.win ?? 0.5
   const over = !!game?.over
@@ -191,26 +269,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold">
-            Week {currentWeek} {seasonOver ? 'results' : chop ? 'survival' : 'matchup'}
-            {!seasonOver && myStatus && status?.kind !== 'regular' && (
-              <span className={`ml-2 align-middle rounded-full px-2.5 py-0.5 text-[11px] font-bold ${TONE_CLASS[myStatus.tone]}`}>{myStatus.pill}</span>
-            )}
-          </h2>
-          {!seasonOver && <Dots className="mt-0.5 text-[12.5px] text-muted">
-            Live from Sleeper
-            {updated && <span>updated {solid(new Date(updated).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))}</span>}
-            {live.error ? <span className="text-down">couldn't refresh</span> : anyLive && active && <span>refreshes every minute while games are on</span>}
-            <button type="button" onClick={live.refresh} className="relative font-semibold text-brand after:absolute after:-inset-3 after:content-[''] hover:underline">
-              Refresh
-            </button>
-          </Dots>}
-          {!seasonOver && myStatus?.unofficial && <p className="mt-0.5 text-[12px] text-muted">{unofficialNote(myStatus.unofficial)}</p>}
-        </div>
-        {!seasonOver && <ProjectionNote mode={mode} replay={league.replay} />}
-      </div>
+      {header}
 
       {!seasonOver && status && status.kind !== 'regular' && !playing && myStatus && (
         <div className={`rounded-2xl px-4 py-3 text-[13px] ring-1 ${status.kind === 'bye' ? 'bg-brand/[0.07] ring-brand/30' : 'bg-panel ring-line'}`}>
@@ -243,44 +302,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
         </div>
       ) : (
         <>
-          {/* Runs to the screen's edges, so a card cut off there reads as more to scroll to. */}
-          <div className="-mx-4 flex snap-x scroll-px-4 gap-2 overflow-x-auto px-4 py-1" role="tablist" aria-label="Games this week">
-            {pairings.map((p) => {
-              const on = !!selected && pairKey(p) === pairKey(selected)
-              const mine = p.includes(meRosterId)
-              const pts = (id: number) => (rows.find((r) => r.roster_id === id)?.points ?? 0) + (live.earlier.get(id) ?? 0)
-              const lead = pts(p[0]) === pts(p[1]) ? null : pts(p[0]) > pts(p[1]) ? p[0] : p[1]
-              return (
-                <button
-                  key={pairKey(p)}
-                  type="button"
-                  role="tab"
-                  aria-selected={on}
-                  onClick={() => onPick(pairKey(p))}
-                  className={`w-52 shrink-0 snap-start rounded-xl px-3 py-2 text-left transition ${
-                    on ? 'bg-panel-2 ring-2 ring-brand' : 'bg-panel ring-1 ring-transparent hover:bg-panel-2'
-                  }`}
-                >
-                  <Dots className={`mb-1.5 text-[10.5px] font-semibold ${mine ? 'text-brand' : 'text-muted'}`}>
-                    {mine ? `Your game · ${labelOf(p)}` : labelOf(p)}
-                  </Dots>
-                  {p.map((id) => (
-                    <div key={id} className="flex items-center gap-2 py-0.5">
-                      <TeamAvatar url={byId.get(id)?.avatarUrl ?? null} name={nameOf(id)} size={18} />
-                      <span
-                        className={`min-w-0 flex-1 break-words text-[12.5px] ${id === lead ? 'font-semibold text-ink' : 'text-muted'} ${
-                          id === meRosterId ? 'text-brand' : ''
-                        }`}
-                      >
-                        {nameOf(id)}
-                      </span>
-                      <span className={`tabular shrink-0 text-[12.5px] ${id === lead ? 'font-bold text-ink' : 'text-muted'}`}>{fmt1(pts(id))}</span>
-                    </div>
-                  ))}
-                </button>
-              )
-            })}
-          </div>
+          {games}
 
           {sides && (
             <>

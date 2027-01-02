@@ -30,6 +30,7 @@ import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
 import { shortName } from './PlayerRow'
 import { CompareSwitch, VsSleeper } from './Compare'
+import { NoNumbers, PlainRoster } from './NoNumbers'
 import { ProjectionNote } from './ProjectionNote'
 import { Dots, fmt1, gainOf, glue, GradeChip, InjuryTag, kickLabel, PlayerAvatar, PosText, plainError, PracticeNote, signed, SlotBadge, solid, TeamAvatar, tierColor } from './ui'
 
@@ -88,7 +89,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
   // Rankings rate everyone on the same games (see rankPlayers' `left`): a rate per game from what's
   // still to be played, over every game from this week on.
   const rankWeeks = rosWeeks
-  const { board, error, retry } = useLeagueBoard(league, players, currentWeek, lastWeek, mode, live, refresh)
+  const { board, error, gap, retry } = useLeagueBoard(league, players, currentWeek, lastWeek, mode, live, refresh)
   const slots = useMemo(() => starterSlots(league.roster_positions), [league.roster_positions])
   const bestBall = league.settings.best_ball === 1
 
@@ -253,6 +254,13 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
 
   const ready = !!board && !!leagueView && !!mine && lineupsIn
   const arrived = useArrived(ready)
+  if (gap)
+    return (
+      <div className="space-y-4">
+        <NoNumbers gap={gap} without="Your best lineup, pickups and win chance need projections. Your lineup and live scores are below." retry={retry} />
+        <PlainRoster league={league} team={team} players={players} live={live} row={week.rows?.find((r) => r.roster_id === team.rosterId)} earlier={week.earlier.get(team.rosterId)} me={isMe} />
+      </div>
+    )
   if (error)
     return (
       <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">

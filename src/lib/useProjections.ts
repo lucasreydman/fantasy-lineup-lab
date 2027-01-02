@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { lazerGap, ORSLEEPER, useLazer, withOpponents, type Lazer } from './lazer'
+import { lazerGap, useLazer, withOpponents, type Lazer } from './lazer'
 import { loadMarket } from './market'
 import { buildOddsCtx, type OddsCtx } from './odds'
 import { missedGames, withAvailability } from './availability'
@@ -53,12 +53,12 @@ export function useLeagueBoard(
   live?: LiveWeek | null,
   /** Changes when projections and market feeds should be fetched again. */
   refresh = 0,
-): { board: LeagueBoard | null; error: string | null; retry: () => void } {
+): { board: LeagueBoard | null; error: string | null; /** Why Lineup Lab's numbers can't be used, when they're the ones picked. */ gap: string | null; retry: () => Promise<unknown> } {
   const [projections, setProjections] = useState<Map<string, PlayerProjections> | null>(null)
   const [stats, setStats] = useState<Map<string, Record<number, Record<string, number>>> | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
-  const { lazer, problem, settled, retry } = useLazer(refresh)
+  const { lazer, settled, retry } = useLazer(refresh)
   const odds = useOdds(players, refresh)
   const loaded = useRef(false)
   const defenders = startsDefenders(league)
@@ -86,7 +86,7 @@ export function useLeagueBoard(
   }, [league.season, from, to, attempt, refresh, defenders])
 
   const lab = mode === 'lab'
-  const gap = useMemo(() => (lab && settled ? lazerGap(lazer, problem, league.season, range(from, to)) : null), [lab, settled, lazer, problem, league.season, from, to])
+  const gap = useMemo(() => (lab && settled ? lazerGap(lazer, league.season, range(from, to)) : null), [lab, settled, lazer, league.season, from, to])
   const ours = lab && !gap && settled
   const shown = useMemo(() => (projections && ours ? withOpponents(projections, lazer!, range(from, to)) : projections), [projections, ours, lazer, from, to])
   // The projection model is rebuilt only when its inputs change; the live week is a thin layer on top.
@@ -125,11 +125,12 @@ export function useLeagueBoard(
 
   return {
     board: shown && scorer ? { projections: shown, scorer, actual, lazer, lab } : null,
-    error: error ?? (gap && gap + ORSLEEPER),
+    error,
+    gap,
     retry: () => {
       setError(null)
-      if (gap) retry()
       setAttempt((a) => a + 1)
+      return gap ? retry() : Promise.resolve()
     },
   }
 }

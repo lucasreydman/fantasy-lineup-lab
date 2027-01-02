@@ -1,7 +1,7 @@
 import { Arrow, Picker } from './Picker'
 import { teamChoice } from './teamChoice'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { lazerGap, ORSLEEPER, useLazer, withOpponents } from '../lib/lazer'
+import { lazerGap, useLazer, withOpponents } from '../lib/lazer'
 import { irEligible, rosterLimit, starterSlots } from '../lib/lineup'
 import { tradesClosed } from '../lib/labWords'
 import type { LiveWeek } from '../lib/live'
@@ -18,6 +18,7 @@ import { DropDock } from './DropDock'
 import { opponentLabel } from './PlayerRow'
 import { PlayerSheet } from './PlayerSheet'
 import { CompareSwitch } from './Compare'
+import { NoNumbers, PlainRoster } from './NoNumbers'
 import { ProjectionNote } from './ProjectionNote'
 import { TradeAlerts } from './TradeAlerts'
 import { useArrived } from '../lib/arrive'
@@ -79,12 +80,12 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
   const [fetched, setProjections] = useState<Map<string, PlayerProjections>>(new Map())
   /** Everyone's weeks still to play, as every other tab has them: a backup's points depend on teammates nobody here has. */
   const [everyone, setEveryone] = useState<Map<string, PlayerProjections> | null>(null)
-  const { lazer, problem, settled, retry } = useLazer(refresh)
+  const { lazer, settled, retry } = useLazer(refresh)
   const odds = useOdds(players, refresh)
   const lab = mode === 'lab'
   const gap = useMemo(
-    () => (lab && settled ? lazerGap(lazer, problem, league.season, range(currentWeek, Math.max(currentWeek, playoffWeeks(league.settings).end))) : null),
-    [lab, settled, lazer, problem, league, currentWeek],
+    () => (lab && settled ? lazerGap(lazer, league.season, range(currentWeek, Math.max(currentWeek, playoffWeeks(league.settings).end))) : null),
+    [lab, settled, lazer, league, currentWeek],
   )
   const [freeAgents, setFreeAgents] = useState<string[] | null>(null)
 
@@ -462,12 +463,14 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
       </div>
 
       {gap ? (
-        <div className="rounded-2xl bg-panel px-5 py-8 text-center">
-          <p className="text-[13px] text-down">{gap + ORSLEEPER}</p>
-          <button type="button" onClick={retry} className="mt-3 rounded-full bg-panel-3 px-4 py-2 text-[13px] font-semibold hover:bg-line">
-            Try again
-          </button>
-        </div>
+        <>
+          <NoNumbers gap={gap} without="A trade can't be judged without projections. Both rosters are below." retry={retry} />
+          <div className="grid items-start gap-4 md:grid-cols-2">
+            {[me, partner].map((t) => (
+              <PlainRoster key={t.rosterId} league={league} team={t} players={players} live={live} />
+            ))}
+          </div>
+        </>
       ) : missing > 0 && tried === wanted ? (
         <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
           <p className="text-[13px] text-down">

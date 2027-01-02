@@ -57,18 +57,17 @@ export function loadLazer(now = false): Promise<Lazer> {
     )
     .then(() => {
       asking = null
+      // For whoever looks into it: the page says it in plain words.
+      if (held.problem) console.warn(`LAZER: ${held.problem}`)
       if (!held.lazer) throw new Error(held.problem ?? 'no answer')
       return held.lazer
     })
   return asking
 }
 
-export interface LazerState extends Held { retry: () => void }
+export interface LazerState extends Held { /** Ends once there's an answer, good or bad. */ retry: () => Promise<unknown> }
 
-const retry = () => {
-  if (!held.lazer) put(NONE)
-  loadLazer(true).catch(() => undefined)
-}
+const retry = () => loadLazer(true).catch(() => undefined)
 
 /** The numbers in use, the same ones on every tab. A new `refresh` asks again behind the ones on screen. */
 export function useLazer(refresh = 0): LazerState {
@@ -95,19 +94,13 @@ type Row = WeekPlayer | LaterPlayer
 const weekFile = ({ week: now, before }: Lazer, week: number) => (now.week === week ? now : before?.week === week ? before : null)
 const rowsOf = (lazer: Lazer, week: number): Record<string, Row | null> | undefined => weekFile(lazer, week)?.players ?? lazer.ros.weeks[week]
 
-/** What to say for a failed read: its number when there is one, never the browser's own words. */
-const code = (problem: string | null) => (/\((\d{3})\)/.exec(problem ?? '')?.[1] ? ` (error ${/\((\d{3})\)/.exec(problem!)![1]})` : '')
-
 /** Why these numbers can't run a page about these weeks, or null. A week LAZER has nothing for would read as zeros for everyone. */
-export function lazerGap(lazer: Lazer | null, problem: string | null, season: string, weeks: number[]): string | null {
-  if (!lazer) return `Lineup Lab's projections can't be reached right now${code(problem)}. Try again in a few minutes.`
+export function lazerGap(lazer: Lazer | null, season: string, weeks: number[]): string | null {
+  if (!lazer) return "Lineup Lab's projections can't be loaded right now."
   if (String(lazer.week.season) !== season) return `Lineup Lab has no projections for the ${season} season yet.`
   const none = weeks.filter((w) => !Object.values(rowsOf(lazer, w) ?? {}).some(Boolean))
   return none.length ? `Lineup Lab has no projections for Week ${none.join(', ')} right now.` : null
 }
-/** For the pages that go by the choice in Settings. */
-export const ORSLEEPER = ' You can switch to Sleeper’s in Settings.'
-
 /** His tag is about his last game, and nobody has said about this one. A LAZER from before `carried` shows it by giving someone who's out a real chance. */
 export const isCarried = (row: WeekPlayer) => row.carried ?? (SITTING.has(row.status ?? '') && row.plays > 0.05)
 

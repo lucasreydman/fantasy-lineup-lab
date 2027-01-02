@@ -21,6 +21,7 @@ import { LongTermPlayers } from './LongTerm'
 import { useCompare } from '../lib/compare'
 import { CompareSwitch, VsSleeper } from './Compare'
 import { ValueTrends } from './ValueTrends'
+import { NoNumbers } from './NoNumbers'
 import { ProjectionNote } from './ProjectionNote'
 import { LostForGood, Who } from './bits'
 import { Dots, fmt1, gainOf, GradeChip, InjuryTag, PlayerAvatar, plainError, posColor, PosText, PracticeNote, signed, solid, TeamAvatar } from './ui'
@@ -186,7 +187,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, li
   // Rankings rate everyone on the same games (see rankPlayers' `left`): a rate per game from what's
   // still to be played, over every game from this week on.
   const rankWeeks = rosWeeks
-  const { board, error, retry } = useLeagueBoard(league, players, currentWeek, lastWeek, mode, live, refresh)
+  const { board, error, gap, retry } = useLeagueBoard(league, players, currentWeek, lastWeek, mode, live, refresh)
   // Ranked in the background, a step behind the feeds, for the same reason.
   const { scorer, projections } = useScored(board, rankWeeks) ?? {}
 
@@ -228,6 +229,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, li
   const pickups = shared?.rosterId === meRosterId ? shared.list : null
 
   const arrived = useArrived(!!board && !!rankings)
+  if (gap) return <NoNumbers gap={gap} without="Rankings, values and pickups need projections." retry={retry} />
   if (error)
     return (
       <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">

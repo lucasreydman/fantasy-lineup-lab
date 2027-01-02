@@ -1,11 +1,23 @@
 import { lazerNotes, useAge, useLazer } from '../lib/lazer'
+import { useModeSwitch } from '../lib/modeSwitch'
 import type { ProjectionMode } from '../lib/scoring'
 
 /** Nothing, as long as Lineup Lab's numbers are whole and up to date. Which projections a page uses is picked in Settings. */
 export function ProjectionNote({ mode, replay }: { mode: ProjectionMode; /** The demo, playing this week again. */ replay?: number }) {
   if (replay) return <p className="text-[12px] text-muted">Week {replay} again, with Sleeper's projections from then.</p>
-  if (mode === 'sleeper') return <p className="text-[12px] text-muted">Using Sleeper's projections. You can change that in Settings.</p>
-  return <LazerNote />
+  return mode === 'sleeper' ? <SleeperNote /> : <LazerNote />
+}
+
+function SleeperNote() {
+  const setMode = useModeSwitch()
+  return (
+    <p className="text-[12px] text-muted">
+      Using Sleeper's projections.{' '}
+      <button type="button" onClick={() => setMode('lab')} className="relative font-semibold text-brand after:absolute after:-inset-2 after:content-[''] hover:underline">
+        Use Lineup Lab's
+      </button>
+    </p>
+  )
 }
 
 function LazerNote() {

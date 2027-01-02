@@ -30,3 +30,5 @@ A browser can't hold that token. Lineup Lab needs a small function of its own th
 ## Alerts
 
 `/api/health` is public and holds no projections. Ask it from a timer, give the answer to `newAlerts` with the ids told before, push what is in `send`, keep `told`.
+
+It sends every `bad` alert at once (the numbers are old, held back or stopped), and a `watch` one after 15 minutes (a source is missing, a game is held back). A `watch` without a time in `since` is only for showing and is never sent.

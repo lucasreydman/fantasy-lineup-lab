@@ -22,6 +22,7 @@ import type { SharedPickups } from './lib/trade'
 import { buildTeams, getLeague, getMatchupRows, getPlayers, getRosters, getState, getWeekProjections, leagueAvatar, NoProjections, olderPlayers, preloadAdvice, preloadProjections, leagueLabel, startsDefenders } from './lib/sleeper'
 import { useLazer, withLazer } from './lib/lazer'
 import { withCurrentInjuries } from './lib/reports'
+import { ModeSwitch } from './lib/modeSwitch'
 import type { ProjectionMode } from './lib/scoring'
 import { markTourSeen, tourSeen } from './lib/tour'
 import { onTabChange, VERSION } from './lib/update'
@@ -642,10 +643,10 @@ export default function App() {
   // A replay and a finished season are past weeks, which only Sleeper still has numbers for.
   const shownMode: ProjectionMode = loaded?.league.replay || over ? 'sleeper' : mode
 
-  const chooseMode = (m: ProjectionMode) => {
+  const chooseMode = useStable((m: ProjectionMode) => {
     setMode(m)
     safeSet(MODE_KEY, m)
-  }
+  })
 
   const onNavigate = useStable(show)
   /** The game picked on the Matchup tab, there or from the bracket. */
@@ -744,6 +745,7 @@ export default function App() {
       </header>
 
       <div className="page">
+      <ModeSwitch value={chooseMode}>
       <main className="mx-auto max-w-6xl px-4 pt-5 pb-16">
         {loaded && <h1 className="sr-only">{loaded.league.name}</h1>}
         {error && (
@@ -974,7 +976,7 @@ export default function App() {
           )}
           </Suspense>
         )}
-      </main>
+      </main></ModeSwitch>
 
       <footer className={`mx-auto max-w-6xl px-4 ${loaded && loaded.mine !== null ? 'pb-[calc(var(--bar-h)+2rem)] sm:pb-10' : 'pb-[calc(env(safe-area-inset-bottom)+2.5rem)]'} text-[11px] leading-relaxed text-faint`}>
         {!over && !standIn && <>Scored with your league's exact settings.</>} Not affiliated with Sleeper. {VERSION && <span className="whitespace-nowrap">{VERSION}</span>}

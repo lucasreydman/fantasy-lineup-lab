@@ -100,12 +100,11 @@ describe('who plays', () => {
 describe('when something is missing', () => {
   const copy = (m: Partial<Manifest>) => ({ manifest: manifest(m) }) as Copy
   it('no numbers, the wrong season or an empty week stop the page, in words', () => {
-    expect(lazerGap(null, '/api/lazer unavailable (503)', '2026', [17])).toBe("Lineup Lab's projections can't be reached right now (error 503). Try again in a few minutes.")
-    expect(lazerGap(null, 'Failed to fetch', '2026', [17])).not.toContain('fetch')
+    expect(lazerGap(null, '2026', [17])).toBe("Lineup Lab's projections can't be loaded right now.")
     const l = lazer({ a: row() })
-    expect(lazerGap(l, null, '2027', [1])).toContain('2027 season')
-    expect(lazerGap(l, null, '2026', [17, 18])).toContain('Week 18')
-    expect(lazerGap(l, null, '2026', [17])).toBeNull()
+    expect(lazerGap(l, '2027', [1])).toContain('2027 season')
+    expect(lazerGap(l, '2026', [17, 18])).toContain('Week 18')
+    expect(lazerGap(l, '2026', [17])).toBeNull()
   })
   it('old numbers say how old by this clock, and an older copy never replaces a newer one', () => {
     expect(lazerNotes(viewOf(copy({}), 1000))).toEqual([])

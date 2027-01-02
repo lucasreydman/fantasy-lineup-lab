@@ -294,7 +294,7 @@ export function leagueChecker(state: NflState, mode: ProjectionMode): LeagueChec
       const live = lives.get(defenders) ?? loadLive(season, week, defenders)
       lives.set(defenders, live)
       p = Promise.all([getWeekProjections(season, range(week, last), defenders, true), live, shared]).then(([projections, live, { lazer }]) => {
-        const gap = lazer && lazerGap(lazer, null, season, range(week, last))
+        const gap = lazer && lazerGap(lazer, season, range(week, last))
         if (gap) throw new Error(gap)
         send({ key, weeks: { projections: lazer ? withOpponents(projections, lazer, range(week, last)) : projections, live } })
         return live

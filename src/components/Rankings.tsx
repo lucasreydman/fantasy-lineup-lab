@@ -21,6 +21,7 @@ import { GamePreview, type PreviewGame } from './GamePreview'
 import { FinishedSeason, Outlook } from './Outlook'
 import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
+import { NoNumbers } from './NoNumbers'
 import { ProjectionNote } from './ProjectionNote'
 import { shortName } from './PlayerRow'
 import { Dots, fmt1, PlayerAvatar, plainError, PosText, signed, TeamAvatar } from './ui'
@@ -143,11 +144,11 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
 
   // Always Lineup Lab's numbers, which know who'll be back when. Only the demo's replay has none.
   const lab = !league.replay
-  const { lazer, problem, settled, retry } = useLazer(refresh)
-  const gap = lab && settled ? lazerGap(lazer, problem, league.season, range(currentWeek, weeks[weeks.length - 1])) : null
+  const { lazer, settled, retry } = useLazer(refresh)
+  const gap = lab && settled ? lazerGap(lazer, league.season, range(currentWeek, weeks[weeks.length - 1])) : null
 
   useEffect(() => {
-    if (!active || (lab && !settled)) return
+    if (!active || gap || (lab && !settled)) return
     let live = true
     let worker: Worker | null = null
     const regular = chopped ? [] : weeks.filter((w) => w < playoffs.start)
@@ -177,7 +178,6 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
         // A bracket that didn't load says nothing new.
         if (live && brackets) setOver(finished ? winners : null)
         if (finished) return null
-        if (gap) throw new Error(gap)
         return load(brackets)
       })
       .then(async (loaded) => {
@@ -306,6 +306,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
         <LongTermTeams teams={teams} players={players} meRosterId={meRosterId} />
       </div>
     )
+  if (gap) return <NoNumbers gap={gap} without="Power rankings only work with Lineup Lab's projections." retry={retry} sleeper={false} />
   if (error)
     return (
       <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
@@ -314,7 +315,6 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
           type="button"
           onClick={() => {
             setError(null)
-            if (gap) retry()
             setAttempt((a) => a + 1)
           }}
           className="mt-3 rounded-full bg-panel-3 px-4 py-2 text-[13px] font-semibold hover:bg-line"
