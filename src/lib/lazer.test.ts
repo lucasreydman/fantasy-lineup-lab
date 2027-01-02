@@ -4,7 +4,7 @@ import cases from '../../shared/lazer/cases.json'
 // @ts-expect-error plain JavaScript, kept as LAZER ships it
 import { good } from '../../shared/lazer/check.mjs'
 import { pointsOf, viewOf, type Copy, type LaterPlayer, type Manifest, type WeekPlayer } from '../../shared/lazer/lazer'
-import { ageText, lazerGap, lazerNotes, newer, shownSteps, weatherTook, withLazer, withOpponents, type Lazer } from './lazer'
+import { ageText, howMade, lazerGap, lazerNotes, newer, shownSteps, wayOf, weatherTook, withLazer, withOpponents, type Lazer } from './lazer'
 import { buildLive } from './live'
 import { chanceToPlay } from './playerRanks'
 import { makeScorer, withLive } from './scoring'
@@ -24,6 +24,28 @@ const lazer = (now: Record<string, WeekPlayer | null>, next: Record<string, Late
 const player = (id: string, over: Partial<Player> = {}) => ({ id, first: 'A', last: id, pos: 'WR', positions: ['WR'], team: 'DAL', injury: null, status: 'Active', bodyPart: null, injuryNotes: null, ...over }) as Player
 const people = (...ps: Player[]) => new Map(ps.map((p) => [p.id, p]))
 const scorer = (l: Lazer, players = people(player('a')), projections = new Map<string, PlayerProjections>()) => makeScorer(projections, PPR, { lazer: l, players, lab: true })
+
+describe("LAZER's own model (v2)", () => {
+  const step = (part: string, rec_yd: number) => ({ part, delta: { rec_yd } })
+  const shown = (...steps: ReturnType<typeof step>[]) => {
+    const d = scorer(lazer({ a: row({ stats: { rec_yd: steps.reduce((t, s) => t + s.delta.rec_yd, 0) }, steps, baselines: { sleeper: { rec_yd: 90 }, espn: null } } as Partial<WeekPlayer>) })).detail('a', 17)!
+    return { d, lines: shownSteps(d.steps, d.points).map((s) => [s.label, s.points]) }
+  }
+  it('starts from its own number, and the steps after it are what each one changed', () => {
+    const { d, lines } = shown(step('own', 120), step('sleeper', -8), step('espn', 5), step('books', 10), step('team', -4), step('weather', -6), step('alone', -20))
+    expect(lines).toEqual([['LAZER’s own number', 12], ['Sleeper’s view', -0.8], ['ESPN’s view', 0.5], ['Betting lines', 1], ['Fitting his team’s total', -0.4], ['Weather', -0.6], ['Only LAZER likes him', -2]])
+    expect(d.points).toBe(9.7)
+    // Sleeper's own number is its projection, never the step.
+    expect(d.sleeper).toBe(9)
+  })
+  it('still starts some from Sleeper', () => expect(shown(step('sleeper', 80)).lines).toEqual([['Starts from Sleeper', 8]]))
+  it('is told apart from the blend when a page says how numbers are made', () => {
+    expect(['v0.1', 'v2.0', 'v2.1', 'v3.0', undefined].map(wayOf)).toEqual(['blend', 'own', 'own', null, null])
+    expect(howMade('blend')).toMatch(/^Starts from Sleeper and ESPN/)
+    expect(howMade('own')).toMatch(/starts from LAZER’s own number/)
+    expect(howMade(null)).not.toMatch(/start/i)
+  })
+})
 
 describe("LAZER's contract", () => {
   it('is the copy LAZER ships, unedited', () => expect(good()).toBe(true))

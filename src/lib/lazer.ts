@@ -214,16 +214,23 @@ export interface Detail {
   espnZero?: boolean
 }
 
-/** How a number is made, in the one sentence every page uses. */
-export const HOW_MADE = 'Starts from Sleeper and ESPN, then moves most of the way to the betting line where there is one.'
+/** Which way LAZER is making its numbers: from Sleeper's and ESPN's (v0), or from its own model first (v2). Null for one this version doesn't know, or none yet. */
+export const wayOf = (model: string | undefined): 'blend' | 'own' | null => (/^v0\./.test(model ?? '') ? 'blend' : /^v2\./.test(model ?? '') ? 'own' : null)
+export const useWay = () => wayOf(useLazer().lazer?.week.model)
+
+/** How a number is made, in the one sentence every page uses (`HowMade`). Without knowing which way, only what's true of both. */
+export const howMade = (way: ReturnType<typeof wayOf>) =>
+  way === 'blend' ? 'Starts from Sleeper and ESPN, then moves most of the way to the betting line where there is one.'
+  : way === 'own' ? 'For most players it starts from LAZER’s own number, mixes in Sleeper’s and ESPN’s, then moves about halfway to the betting line where there is one.'
+  : 'Puts several projections together, Sleeper’s and ESPN’s among them, and counts the betting lines where there are any.'
 
 const LABEL: Record<string, string> = {
-  sleeper: 'Starts from Sleeper', covering: 'Starter ahead may be out', espn: 'ESPN’s view', books: 'Betting lines', game: 'His team’s expected score', weather: 'Weather',
+  own: 'LAZER’s own number', sleeper: 'Sleeper’s view', team: 'Fitting his team’s total', alone: 'Only LAZER likes him', covering: 'Starter ahead may be out', espn: 'ESPN’s view', books: 'Betting lines', game: 'His team’s expected score', weather: 'Weather',
 }
 /** The same words as Playcaller's. A part this version has no words for is shown by its own name, never left out. */
-const labelOf = (part: string, pos?: string) => (part === 'game' && pos === 'DEF' ? 'Opponent’s expected score' : (LABEL[part] ?? part[0].toUpperCase() + part.slice(1).replaceAll('_', ' ')))
+const labelOf = (part: string, pos?: string, first = false) => (first && part === 'sleeper' ? 'Starts from Sleeper' : part === 'game' && pos === 'DEF' ? 'Opponent’s expected score' : (LABEL[part] ?? part[0].toUpperCase() + part.slice(1).replaceAll('_', ' ')))
 
-const MOVED: Record<string, string> = { sleeper: 'Sleeper changed its projection', covering: 'Covering for the starter', espn: 'ESPN changed its projection', books: 'Betting lines moved', game: 'Odds on the game moved', weather: 'The forecast changed', health: 'Word on his health', model: 'LAZER changed how it projects' }
+const MOVED: Record<string, string> = { own: 'LAZER’s own number changed', team: 'His teammates’ numbers changed', alone: 'How much he’s held down changed', sleeper: 'Sleeper changed its projection', covering: 'Covering for the starter', espn: 'ESPN changed its projection', books: 'Betting lines moved', game: 'Odds on the game moved', weather: 'The forecast changed', health: 'Word on his health', model: 'LAZER changed how it projects' }
 const movesOf = (row: WeekPlayer, scoring: Record<string, number>): DetailMove[] =>
   (row.moves ?? [])
     .map(({ at, part, delta, plays, hurt }) => ({ at, label: MOVED[part] ?? labelOf(part), points: score(delta, scoring), ...(plays && { plays }), ...(hurt && { hurt }) }))
@@ -252,10 +259,10 @@ function stepsOf(row: Row, scoring: Record<string, number>): DetailStep[] {
   const sum: Record<string, number> = {}
   let last = 0
   // A later week whose line is Sleeper's alone comes without steps.
-  const steps = (row.steps?.length ? row.steps : [{ part: 'sleeper', delta: row.stats }]).map(({ part, delta }) => {
+  const steps = (row.steps?.length ? row.steps : [{ part: 'sleeper', delta: row.stats }]).map(({ part, delta }, i) => {
     for (const k in delta) sum[k] = (sum[k] ?? 0) + delta[k]
     const now = score(sum, scoring)
-    const step = { part, label: labelOf(part, row.pos), points: r2(now - last) }
+    const step = { part, label: labelOf(part, row.pos, !i), points: r2(now - last) }
     last = now
     return step
   })
@@ -268,8 +275,8 @@ function stepsOf(row: Row, scoring: Record<string, number>): DetailStep[] {
 
 /**
  * The steps at one decimal, without those that read 0.0. What the rounding and the hidden ones leave goes on the
- * largest step after the first, as in Playcaller: the lines add up to `total` as it's shown, and Sleeper's own number
- * stays what Sleeper shows.
+ * largest step after the first, as in Playcaller: the lines add up to `total` as it's shown, and the number he
+ * starts from stays as it is.
  */
 export function shownSteps(steps: DetailStep[], total: number): DetailStep[] {
   const tenths = (x: number) => Math.round(Number(x.toFixed(1)) * 10)

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Game, WeekPlayer } from '../../shared/lazer/lazer'
 import { cardSteps } from './cardSteps'
-import { adviceOn, bestLineup, gapOf, headsOf, leans, otherThanList, rangeOf, reasons, seasonRead, seatOf, stillOpen, topChance, weekRead, type HeadCtx, type Say } from './headToHead'
+import { adviceOn, bestLineup, gapOf, headsOf, leans, noLineYet, otherThanList, rangeOf, reasons, seasonRead, seatOf, startOf, stillOpen, topChance, weekRead, type HeadCtx, type Say } from './headToHead'
 import type { Lazer } from './lazer'
 import { starterSlots } from './lineup'
 import { buildLive } from './live'
@@ -21,7 +21,7 @@ const sum = (list: { tenths: number }[]) => list.reduce((s, x) => s + x.tenths, 
 /** Ids carry the position, and the team: a 9 at the end plays for CCC, whose game is the second one. */
 const posOf = (id: string) => id.replace(/\d+$/, '').toUpperCase()
 const teamOf = (id: string) => (id.endsWith('9') ? 'CCC' : 'AAA')
-type Line = { start: Record<string, number>; books?: Record<string, number>; weather?: Record<string, number>; plays?: number; status?: string; priced?: boolean }
+type Line = { start: Record<string, number>; /** Every step as LAZER sends it, in place of the ones below. */ steps?: [part: string, delta: Record<string, number>][]; books?: Record<string, number>; weather?: Record<string, number>; plays?: number; status?: string; priced?: boolean }
 
 const POOL: Record<string, Line> = {
   qb1: { start: { pass_yd: 240, pass_td: 1.6, pass_int: 0.8 }, books: { pass_yd: 20 }, weather: { pass_yd: -15 } },
@@ -36,6 +36,11 @@ const POOL: Record<string, Line> = {
   rb1: { start: { rush_yd: 70, rush_td: 0.5, rec: 2, rec_yd: 15 } },
   rb2: { start: { rush_yd: 52, rush_td: 0.33, rec: 1.7, rec_yd: 12 } },
   rb9: { start: { rush_yd: 60, rush_td: 0.4, rec: 2, rec_yd: 15 } },
+  // LAZER's own model: three start from its own number, one from Sleeper's, one from the books.
+  te1: { start: { rec: 4, rec_yd: 40 }, steps: [['own', { rec: 5, rec_yd: 60 }], ['sleeper', { rec: -0.5, rec_yd: -8 }], ['espn', { rec_yd: 3 }], ['books', { rec_yd: 4 }], ['team', { rec_yd: -2 }]] },
+  te2: { start: { rec: 4, rec_yd: 50 }, steps: [['own', { rec: 3, rec_yd: 42 }], ['sleeper', { rec: 0.5, rec_yd: 4 }], ['espn', { rec_yd: -6 }], ['alone', { rec_yd: -12 }]], priced: false },
+  te3: { start: { rec: 4, rec_yd: 45 }, steps: [['sleeper', { rec: 4, rec_yd: 45 }]], priced: false },
+  te4: { start: {}, steps: [['books', { rec_yd: 30 }]], priced: false },
   k1: { start: { fgm: 1.8, xpm: 2.4 } },
   k2: { start: { fgm: 1.3, xpm: 2 } },
 }
@@ -43,9 +48,9 @@ const POOL: Record<string, Line> = {
 function setup({ lab = true, mine = ['qb1', 'wr1', 'wr2', 'wr3', 'wr4', 'rb1', 'rb2'], starters = ['qb1', 'rb1', 'wr1', 'wr2', 'rb2'], played = false as boolean | 'live', weeks = [WEEK, 17] } = {}) {
   const add = (...of: (Record<string, number> | undefined)[]) => of.reduce<Record<string, number>>((t, x) => (Object.entries(x ?? {}).forEach(([k, v]) => (t[k] = Number(((t[k] ?? 0) + v).toFixed(4)))), t), {})
   const row = (id: string): WeekPlayer => {
-    const { start, books, weather, plays = 1, status = null, priced = true } = POOL[id]
-    const steps = [{ part: 'sleeper', delta: start }, ...(books ? [{ part: 'books', delta: books }] : []), ...(weather ? [{ part: 'weather', delta: weather }] : [])]
-    return { team: teamOf(id), opp: teamOf(id) === 'CCC' ? 'DDD' : 'BBB', pos: posOf(id), stats: add(start, books, weather), plays, hurt: plays && plays < 1 ? 0.95 : 1, status, reasons: [], priced, steps, baselines: { sleeper: start, espn: null } } as unknown as WeekPlayer
+    const { start, books, weather, plays = 1, status = null, priced = true, steps: sent } = POOL[id]
+    const steps = sent ? sent.map(([part, delta]) => ({ part, delta })) : [{ part: 'sleeper', delta: start }, ...(books ? [{ part: 'books', delta: books }] : []), ...(weather ? [{ part: 'weather', delta: weather }] : [])]
+    return { team: teamOf(id), opp: teamOf(id) === 'CCC' ? 'DDD' : 'BBB', pos: posOf(id), stats: sent ? add(...sent.map(([, delta]) => delta)) : add(start, books, weather), plays, hurt: plays && plays < 1 ? 0.95 : 1, status, reasons: [], priced, steps, baselines: { sleeper: start, espn: null } } as unknown as WeekPlayer
   }
   const ids = Object.keys(POOL)
   const sky = { temp: 50, wind: 17, gust: 25, rain: 0, snow: 0, chance: 0, cloudy: false, night: false }
@@ -113,6 +118,32 @@ describe('the numbers in a comparison', () => {
     }
     const [qb1, qb2] = heads('qb1', 'qb2')
     expect(reasons(qb1, qb2, 'steps').map((r) => [r.label, r.gap])).toEqual([['Sleeper’s starting number', 7], ['Weather', -6], ['Betting lines', 5]])
+  })
+})
+
+describe("LAZER's own model in a comparison", () => {
+  const { heads } = setup()
+  const [own, held, sleeper, books] = heads('te1', 'te2', 'te3', 'te4')
+  const said = (a: typeof own, b: typeof own) => reasons(a, b, 'steps').map((r) => [r.label, r.a, r.b, r.gap])
+  it('holds own number against own number, and every later step against the same one', () => {
+    expect(said(own, held)[0]).toEqual(['LAZER’s own number', 110, 72, 38])
+    expect(said(own, held)).toContainEqual(['Sleeper’s view', -13, 9, -22])
+    expect(said(own, held)).toContainEqual(['Held down if only LAZER likes him', null, -12, 12])
+    expect(reasons(own, held, 'steps').reduce((t, r) => t + r.gap, 0)).toBe(gapOf(own, held))
+  })
+  it('puts first steps together when they are not the same, so a start is never held against a change', () => {
+    expect(said(own, sleeper)).toContainEqual(['Where each one starts', 110, 85, 25])
+    expect(said(own, sleeper)).toContainEqual(['Sleeper’s view', -13, null, -13])
+    expect([own, sleeper, books].map(startOf)).toEqual(['LAZER’s own', 'Sleeper’s', 'betting lines'])
+    for (const [a, b] of [[own, sleeper], [sleeper, own], [books, own], [sleeper, books]]) expect(reasons(a, b, 'steps').reduce((t, r) => t + r.gap, 0)).toBe(gapOf(a, b))
+    expect([own, held, sleeper, books].map(noLineYet)).toEqual([false, true, true, false])
+  })
+  it('never says what Sleeper thinks off a step that is only what mixing it in changed', () => {
+    for (const a of [own, held, sleeper, books]) for (const b of [own, held, sleeper, books]) {
+      const all = Object.values(leans(a, b, PPR)).flat().join()
+      expect(all).not.toMatch(/Sleeper/)
+    }
+    expect(leans(own, held, PPR).a).toEqual(expect.arrayContaining(['LAZER’s own number on him is higher (11.0 to 7.2)', 'ESPN’s view does more for him (+0.3 to −0.6)']))
   })
 })
 

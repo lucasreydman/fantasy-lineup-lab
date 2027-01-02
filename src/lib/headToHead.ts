@@ -30,7 +30,7 @@ const plus = (t: number) => `${t > 0 ? '+' : t < 0 ? '−' : ''}${one(Math.abs(t
 export type Say = (string | { id: string })[]
 
 /** One line of what a number is made of, in tenths of a point. */
-export interface Part { part: string; label: string; tenths: number }
+export interface Part { part: string; label: string; tenths: number; /** The number he starts from, whoever's it is. The steps after it are what each changed. */ first?: boolean }
 
 export interface Head {
   id: string
@@ -72,8 +72,21 @@ export interface HeadCtx {
 }
 
 /** The same words for the same step whoever it's about: some steps carry a player's own odds in their label. */
-const GENERIC: Record<string, string> = { sleeper: 'Sleeper’s starting number', game: 'Team’s expected score', hurt: 'Playing hurt', sits: 'Chance to play', played: 'The game itself' }
-const label = (part: string, own: string) => GENERIC[part] ?? own
+const GENERIC: Record<string, string> = { team: 'Fitting the team’s total', alone: 'Held down if only LAZER likes him', game: 'Team’s expected score', hurt: 'Playing hurt', sits: 'Chance to play', played: 'The game itself' }
+const label = (part: string, own: string, first = false) => (first && part === 'sleeper' ? 'Sleeper’s starting number' : (GENERIC[part] ?? own))
+
+/** Two players' first steps are held against each other, also when one starts from LAZER's own number and the other from Sleeper's. */
+export const START = 'start'
+export const STARTS = 'Where each one starts'
+export const rowOf = (x: Part) => (x.first ? START : x.part)
+/** Whose number he starts from, in a word or two. */
+const WHOSE: Record<string, string> = { own: 'LAZER’s own', sleeper: 'Sleeper’s', espn: 'ESPN’s', books: 'betting lines' }
+export function startOf(h: Head): string | undefined {
+  const x = h.steps.find((s) => s.first)
+  return x && (WHOSE[x.part] ?? x.label)
+}
+/** Nobody has a price on him yet, and his number isn't from the books either. */
+export const noLineYet = (h: Head) => h.priced === false && h.state === 'pre' && !h.steps.some((s) => s.part === 'books')
 
 const BUCKETS: [part: string, label: string, test: RegExp][] = [
   ['rec', 'Catches', /^(rec|bonus_rec_(rb|wr|te))$/],
@@ -121,7 +134,7 @@ export function headOf(id: string, { week, currentWeek, players, board, ranks, s
 
   const all = tenths(points)
   const card = cardSteps(scorer.detail(id, week), playing)
-  const steps: Part[] = card.steps.map((s) => ({ part: s.part, label: label(s.part, s.label), tenths: tenths(s.points) }))
+  const steps: Part[] = card.steps.map((s, i) => ({ part: s.part, label: label(s.part, s.label, !i), tenths: tenths(s.points), ...(!i && { first: true }) }))
   const before = steps.length ? tenths(card.total) : 0
   const going = playing && !card.scoreOnly ? tenths(playing.before) : playing ? 0 : all
   // Playing hurt and the chance he sits are the same lines here as in the steps.
@@ -237,10 +250,12 @@ export function reasons(a: Head, b: Head, of: 'steps' | 'from'): Reason[] {
   const parts = new Map<string, Reason>()
   for (const [side, h] of [['a', a], ['b', b]] as const)
     for (const x of h[of]) {
-      const r = parts.get(x.part) ?? { part: x.part, label: x.label, gap: 0, a: null, b: null }
+      const key = rowOf(x)
+      const r = parts.get(key) ?? { part: key, label: x.label, gap: 0, a: null, b: null }
+      if (r.label !== x.label && key === START) r.label = STARTS
       r[side] = (r[side] ?? 0) + x.tenths
       r.gap = (r.a ?? 0) - (r.b ?? 0)
-      parts.set(x.part, r)
+      parts.set(key, r)
     }
   return [...parts.values()].filter((r) => r.gap).sort((x, y) => Math.abs(y.gap) - Math.abs(x.gap))
 }
@@ -248,7 +263,8 @@ export function reasons(a: Head, b: Head, of: 'steps' | 'from'): Reason[] {
 /** Both have something to take apart. Someone on a bye or ruled out has nothing but the zero. */
 export const comparable = (a: Head, b: Head, of: 'steps' | 'from') => a[of].length > 0 && b[of].length > 0
 
-const sumOf = (h: Head, part: string) => h.steps.find((x) => x.part === part)?.tenths ?? 0
+/** What a step changed. The number he starts from isn't a change. */
+const sumOf = (h: Head, part: string) => h.steps.find((x) => x.part === part && !x.first)?.tenths ?? 0
 const RECEIVES = new Set(['RB', 'WR', 'TE'])
 /** The part of his stat line that can be held against another position's. */
 const has = (h: Head, key: string) => (h.detail?.stats ? statRows(h.detail, h.pos).find((r) => r.key === key)?.proj : undefined)
@@ -298,15 +314,20 @@ export function leans(a: Head, b: Head, scoring: Record<string, number>): { a: s
     const [x, y] = d ? [ga.oppImplied, gb.oppImplied] : [ga.implied, gb.implied]
     if (x != null && y != null) add(d ? y - x : x - y, 1.5, (x - y) * 0.3, (to) => `${d ? 'opponent expected to score less' : 'team expected to score more'} (${pair(x, y, (n) => String(n))(to)})`)
   }
+  const [fa, fb] = [a, b].map((h) => h.steps.find((x) => x.first))
   const step = (part: string, name: string, least: number) => {
+    // For someone who starts from it, it isn't a change to hold against the other's.
+    if (fa?.part === part || fb?.part === part) return
     const [x, y] = [sumOf(a, part), sumOf(b, part)]
     add(x - y, least, (x - y) / 10, (to) => `${name} (${!x || !y ? `${plus(x || y)}${(to === 'a') === !!x ? '' : ' for the other one'}` : pair(x, y, plus)(to)})`)
   }
-  const [sa, sb] = [sumOf(a, 'sleeper'), sumOf(b, 'sleeper')]
-  if (sa && sb) add(sa - sb, 5, (sa - sb) / 10, (to) => `Sleeper starts him higher (${pair(sa, sb, (n) => one(n / 10))(to)})`)
-  step('espn', 'ESPN likes him better than Sleeper does', 5)
+  const both = (part: string) => fa?.part === part && fb?.part === part
+  if (fa?.tenths && fb?.tenths && (both('sleeper') || both('own')))
+    add(fa.tenths - fb.tenths, 5, (fa.tenths - fb.tenths) / 10, (to) => `${both('own') ? 'LAZER’s own number on him is higher' : 'Sleeper starts him higher'} (${pair(fa.tenths, fb.tenths, (n) => one(n / 10))(to)})`)
+  // Only next to Sleeper's own number is a step what someone thinks compared with Sleeper.
+  step('espn', both('sleeper') ? 'ESPN likes him better than Sleeper does' : 'ESPN’s view does more for him', 5)
   step('weather', 'loses less to the weather', 2)
-  if (a.priced && b.priced) step('books', 'betting lines like him better than Sleeper does', 4)
+  if (a.priced && b.priced) step('books', both('sleeper') ? 'betting lines like him better than Sleeper does' : 'betting lines do more for him', 4)
   const top = (to: 'a' | 'b') => found.filter((f) => f.to === to).sort((p, q) => q.worth - p.worth).slice(0, 5).map((f) => f.text)
   return { a: top('a'), b: top('b') }
 }

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { HOW_MADE } from '../lib/lazer'
+import { HowMade } from './HowMade'
 import { Sheet } from './Sheet'
 import { GradeChip, posColor } from './ui'
 
@@ -49,7 +49,7 @@ const NUMBERS: Term[] = [
   },
   {
     word: 'LAZER or Sleeper projections',
-    body: `Sleeper's are the ones you see in Sleeper. LAZER is Lineup Lab's own projection engine. ${HOW_MADE} Weather and injury news count too, so this week's numbers move until kickoff. Pick which to use in Settings. Tap a player to see each step and when it was last checked.`,
+    body: <>Sleeper's are the ones you see in Sleeper. LAZER is Lineup Lab's own projection engine. <HowMade /> Weather and injury news count too, so this week's numbers move until kickoff. Pick which to use in Settings. Tap a player to see each step and when it was last checked.</>,
   },
   {
     word: 'Weather',
