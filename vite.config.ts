@@ -1,4 +1,5 @@
 import { execSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -120,6 +121,19 @@ export default defineConfig({
         cacheId: 'lineuplab-2',
         cleanupOutdatedCaches: true,
         globPatterns: ['**/*.{js,css,html,woff2}'],
+        // A page has the same address in every version, so while a deploy switches over, a new worker can be handed the
+        // old one, which asks for files that are gone. With its fingerprint here the browser refuses it: the install
+        // fails, the old version stays, and it's tried again a minute later (src/lib/update.ts). It only works where
+        // Vercel serves the pages untouched: previews get its toolbar added, and would never update. If the toolbar is
+        // ever turned on for the live site, this has to go.
+        manifestTransforms: [
+          (manifest) => ({
+            manifest: manifest.map((file) =>
+              file.url.endsWith('.html') && process.env.VERCEL_ENV !== 'preview' ? { ...file, integrity: `sha256-${createHash('sha256').update(readFileSync(`dist/${file.url}`)).digest('base64')}` } : file,
+            ),
+            warnings: [],
+          }),
+        ],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
