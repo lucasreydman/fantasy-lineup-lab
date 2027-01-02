@@ -25,6 +25,8 @@ A browser can't hold that token. Lineup Lab needs a small function of its own th
 - Never put other numbers in when LAZER is out. `state: 'none'` means show that there is none.
 - Never adjust a number. Points are `pointsOf(...)` and nothing else. The one thing an app adds is the score of a game in progress.
 - A player who isn't in the file is expected to do nothing. `null` is a bye, or a game that was cancelled or postponed.
+- `tag` is Sleeper's own word, and Out or Doubtful can be about the last game. Check `carried` first, and treat an Out the app reads itself early in the week the same way. Never bench on `tag.is` alone before this week's reports are due.
+- A tag the app reads itself after `tag.at` is newer when it was read past Sleeper's cache (a query used once, like `?_=<now>`). From the plain address it surely is only 15 minutes after `tag.at`, because Sleeper hands out copies up to that old.
 - A game with `held` keeps earlier numbers because the new ones looked wrong. `manifest.heldGames` lists them, with the reason.
 
 ## Alerts

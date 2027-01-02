@@ -186,7 +186,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
 
           {blend && !steps.length && !playing && opponent !== 'Bye' && opponent !== 'BYE' && (
             <Block title={`Week ${week} projection`}>
-              <p className="text-[13px] text-muted">Lineup Lab expects nothing from him this week.</p>
+              <p className="text-[13px] text-muted">{blend.left ?? 'Lineup Lab expects nothing from him this week.'}</p>
               <Checked blend={blend} />
             </Block>
           )}
@@ -206,6 +206,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
                   ))}
                 </ul>
               )}
+              {blend.espnZero && <p className="mt-2 text-[12px] leading-relaxed text-muted">ESPN lists him and projects nothing for him.</p>}
               <Checked blend={blend} />
             </Block>
           )}

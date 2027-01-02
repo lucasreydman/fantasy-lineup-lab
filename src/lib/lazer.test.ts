@@ -100,13 +100,65 @@ describe('who plays', () => {
     const d = (over: Partial<WeekPlayer> = {}) => row({ pos: 'LB', stats: { idp_sack: 2 }, steps: [], ...over })
     const l = lazer({ a: d(), ir: d(), well: d(), wr: row(), known: d({ status: 'Questionable', plays: 0.73 }), played: d({ frozenAt: 1 }) })
     const shown = withLazer(all, l, 17)
-    expect(shown.get('a')!.week).toEqual(out)
+    expect(shown.get('a')!.week).toMatchObject(out)
     expect(shown.get('known')!.week).toMatchObject({ status: 'Questionable', plays: 0.73 })
     // LAZER reads every source on an offensive player: no status there means he's fine.
     expect(shown.get('wr')!.week).toMatchObject({ status: null, plays: 1 })
     const s = makeScorer(new Map(), { ...PPR, idp_sack: 4 }, { lazer: l, players: shown, lab: true })
     expect(['a', 'ir', 'well', 'played'].map((id) => s.points(id, 17))).toEqual([0, 0, 8, 8])
     expect(s.detail('a', 17)!.steps.at(-1)).toMatchObject({ label: 'Ruled out', points: -8 })
+  })
+  it("knows a defender by LAZER's group, whatever Sleeper calls his position, and counts his status in the current week only", () => {
+    const hurt = people(player('cb', { pos: 'CB', injury: 'IR' }), player('edge', { pos: 'OLB', injury: 'Out' }))
+    const d = (pos: string) => row({ pos, stats: { idp_sack: 2 }, steps: [] })
+    const rows = { cb: d('DB'), edge: d('LB') }
+    const at = (l: Lazer, week: number) => {
+      const s = makeScorer(new Map(), { idp_sack: 4 }, { lazer: l, players: withLazer(hurt, l, 17), lab: true })
+      return ['cb', 'edge'].map((id) => s.points(id, week))
+    }
+    expect(at(lazer(rows), 17)).toEqual([0, 0])
+    // LAZER has moved on to Week 18, and Sleeper is still on 17.
+    const moved = { ...lazer({}), week: { season: 2026, week: 18, games: [], players: rows }, before: { season: 2026, week: 17, games: [], players: rows } } as unknown as Lazer
+    expect([at(moved, 17), at(moved, 18)]).toEqual([[0, 0], [8, 8]])
+  })
+  it("takes LAZER's word on a defender once it has read his tag", () => {
+    const all = people(player('a', { pos: 'CB', injury: 'Out' }))
+    const l = lazer({ a: row({ pos: 'DB', tag: { is: null, at: 100 } }) })
+    expect(withLazer(all, l, 17).get('a')!.week).toMatchObject({ status: null, plays: 1 })
+  })
+  it("shows a tag newer and worse than LAZER's without touching the number", () => {
+    const kickoff = Date.now() + 3_600_000
+    const show = (p: Partial<Player>, r: Partial<WeekPlayer>, k = kickoff) => {
+      const l = lazer({ a: row({ tag: { is: null, at: 100 }, ...r }) }, {}, [{ ...game, kickoff: k }])
+      const all = withLazer(people(player('a', p)), l, 17)
+      return { week: all.get('a')!.week, points: scorer(l, all).points('a', 17) }
+    }
+    const out = { injury: 'Out', injuryAt: 200 }
+    expect(show(out, {})).toMatchObject({ week: { status: 'Out', newer: true, plays: 1 }, points: 14 })
+    expect(show({ ...out, injuryAt: 50 }, {}).week?.status ?? null).toBeNull()
+    expect(show({ injury: 'Out' }, {}).week?.status ?? null).toBeNull()
+    // LAZER had this tag and weighed it, or already has him as bad.
+    expect(show(out, { tag: { is: 'Out', at: 100 }, carried: true, status: 'Out', plays: 0.4 }).week).toMatchObject({ carried: true, plays: 0.4 })
+    expect(show(out, { status: 'Out', plays: 0 }).week?.newer).toBeUndefined()
+    expect(show({ injury: 'Questionable', injuryAt: 200 }, { status: 'Doubtful', plays: 0.02 }).week).toMatchObject({ status: 'Doubtful' })
+    // Early in the week an Out is about the last game. Injured reserve never is.
+    const early = Date.now() + 4 * 86_400_000
+    expect(show(out, {}, early).week?.status ?? null).toBeNull()
+    expect(show({ injury: 'IR', injuryAt: 200 }, {}, early).week).toMatchObject({ status: 'IR', newer: true })
+  })
+  it('says why LAZER leaves someone out, and when ESPN projects nothing', () => {
+    const l = lazer({ z: row({ espnZero: true }) })
+    l.week.left = { a: { team: 'DAL', pos: 'RB', why: 'out', until: '2027-01-10' }, b: { team: null, pos: 'WR', why: 'no team' }, c: { team: 'DAL', pos: 'WR', why: 'nothing' } }
+    const s = scorer(l, people(...['a', 'b', 'c', 'z'].map((id) => player(id))))
+    expect(['a', 'b', 'c'].map((id) => s.detail(id, 17)!.left)).toEqual(['He isn’t expected back until Jan 10.', 'He isn’t on an NFL team.', undefined])
+    expect([s.detail('z', 17)!.espnZero, s.detail('a', 17)!.espnZero]).toEqual([true, undefined])
+  })
+  it("shows LAZER's betting lines beside Sleeper's numbers too, and the old ones only until it sends them", () => {
+    const quote = { rec_yds: { line: 79.5, over: 0.5, books: ['pinnacle'], at: 1 } }
+    const old = { week: 17, propsById: new Map([['a', { rec_yds: { line: 60.5 } }]]) } as never
+    const theirs = new Map([['a', { 17: { stats: { rec: 5 }, opponent: 'TB' } }]])
+    const line = (r: WeekPlayer) => makeScorer(theirs, PPR, { lazer: lazer({ a: r }), players: people(player('a')), odds: old, lab: false }).card!('a', 17)!.market!.props!.rec_yds!.line
+    expect([line(row({ lines: quote })), line(row())]).toEqual([79.5, 60.5])
   })
   it('gives an opponent to someone only LAZER has a line on', () => {
     expect(withOpponents(new Map(), lazer({ a: row({ team: 'TB', opp: 'DAL' }), b: null }, { a: later() }), [17, 18]).get('a')).toEqual({ 17: { stats: {}, opponent: 'DAL', away: true }, 18: { stats: {}, opponent: 'NYG' } })

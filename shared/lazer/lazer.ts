@@ -30,13 +30,28 @@ export interface WeekPlayer {
   plays: number
   /** Share of his line he keeps if he plays hurt, 0 to 1. */
   hurt: number
+  /** The one to plan on, after every source. A defender's is Sleeper's tag alone. */
   status: string | null
+  /**
+   * Sleeper's own tag, and when LAZER read it. `is` is null when he had none. Without `tag`, LAZER doesn't know: Sleeper couldn't be read.
+   * A game or a run that is held back keeps its tags and their times.
+   *
+   * Out or Doubtful can be about his LAST game: Sleeper leaves it up until the new week's reports. Check `carried` first, and treat an Out
+   * you read yourself early in the week the same way. Never bench on `tag.is` alone before this week's reports are due.
+   *
+   * Sleeper's own copies can be old when read: by its headers up to 20 minutes for the projections LAZER reads, 15 for the player list.
+   * A tag you read past that cache (with a query used once, like `?_=<now>`) after `at` is newer than this one. One from the plain address
+   * surely is only when you read it more than 15 minutes after `at`.
+   */
+  tag?: { is: string | null; at: number }
   reasons: string[]
   /** How the line came about, in order. The deltas add up to `stats` exactly. */
   steps: Step[]
   /** A book has a line on him beyond a touchdown price. */
   priced: boolean
   baselines: { sleeper: Stats | null; espn: Stats | null }
+  /** ESPN lists him and projects nothing. Without it, `baselines.espn: null` means ESPN doesn't list him, or hasn't put the week up. */
+  espnZero?: true
   spread?: { p10: number; p50: number; p90: number }
   /** His tag is about his last game: nobody has said anything about this one yet. */
   carried?: true
@@ -67,8 +82,14 @@ export interface Game {
   held?: Held
 }
 interface File { contract: number; snapshot: string; season: number; week: number; generatedAt: number; model: string }
-/** A bye is null, and so is a game that was called off. A player who isn't here is expected to do nothing. */
-export interface WeekFile extends File { games: Game[]; players: Record<string, WeekPlayer | null> }
+/**
+ * Sleeper has a line for him and LAZER doesn't use it. `out`: he is expected back only after this week, on `until`. `no team`: he is on
+ * no roster. `after kickoff`: his line came once his game had begun.
+ * `held`: his game is held back, and he wasn't in the numbers it keeps. `nothing`: nothing is left of the line once rounded.
+ */
+export interface LeftOut { team: string | null; pos: string; why: 'out' | 'no team' | 'after kickoff' | 'held' | 'nothing'; /** a date, like 2027-01-10 */ until?: string }
+/** A bye is null, and so is a game that was called off. Who isn't in `players` is expected to do nothing; `left` says why when Sleeper thinks otherwise. */
+export interface WeekFile extends File { games: Game[]; players: Record<string, WeekPlayer | null>; left?: Record<string, LeftOut> }
 export interface RosFile extends File { weeks: Record<string, Record<string, LaterPlayer | null>> }
 export interface SourceState { ok: boolean; at: number | null; count: number; warnAfter: number; errorAfter: number; use: 'fresh' | 'last good' | 'none'; effect: string; error: string | null; unused?: true }
 export interface Manifest extends File {

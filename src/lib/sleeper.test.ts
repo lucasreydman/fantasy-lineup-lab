@@ -108,6 +108,20 @@ describe('when Sleeper is down', () => {
     expect(now).toMatchObject({ team: 'KC', injury: null, status: null, practice: null })
   })
 
+  it("dates a tag by the newest news in the copy it came from, and an older copy changes nothing", async () => {
+    const { withLiveInjuries } = await import('./sleeper')
+    const was = { id: 'x', pos: 'RB', team: 'KC', injury: 'Questionable' } as unknown as Player
+    const copy = (week: number, tag: string, news: number) => {
+      reply = () => [...restOfWeek, { player_id: 'x', stats: {}, opponent: 'BUF', player: { team: 'KC', injury_status: tag } }, { player_id: 'y', stats: {}, opponent: 'BUF', player: { team: 'KC', news_updated: news } }]
+      return (m: Map<string, Player>) => withLiveInjuries(m, '2026', week)
+    }
+    const fresh = await copy(11, 'Out', 5_000_000)(new Map([['x', was]]))
+    expect(fresh.get('x')).toMatchObject({ injury: 'Out', injuryAt: 5_000_000 })
+    expect(await copy(12, 'Questionable', 4_000_000)(fresh)).toBe(fresh)
+    expect(await copy(13, 'Out', 5_060_000)(fresh)).toBe(fresh)
+    expect((await copy(14, 'Out', 6_000_000)(fresh)).get('x')).toMatchObject({ injury: 'Out', injuryAt: 6_000_000 })
+  })
+
   it('says so when there is no player list at all', async () => {
     const { getPlayers } = await import('./sleeper')
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined })

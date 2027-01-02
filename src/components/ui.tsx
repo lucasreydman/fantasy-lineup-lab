@@ -1,5 +1,5 @@
 import { Children, isValidElement, useState, type ReactNode, type SyntheticEvent } from 'react'
-import { tagOf } from '../lib/flags'
+import { INJURY, tagOf } from '../lib/flags'
 import { DAY_WORD, practiceDays, type DayMark } from '../lib/playOdds'
 import type { Player } from '../lib/types'
 import { SLOT_ELIGIBILITY, SLOT_LABEL } from '../lib/lineup'
@@ -233,6 +233,7 @@ export function PracticeNote({ player, plays }: { player: Player | undefined; /*
         out last game, {plays === undefined ? 'no word yet' : solid(`${Math.round(plays * 100)}% to play`)}
       </span>
     )
+  if (w?.newer) return <span className="font-semibold text-warn">newly {(INJURY[w.status!]?.label ?? w.status!).toLowerCase()} on Sleeper, not counted yet</span>
   if (!w || w.status !== 'Questionable') return null
   const days = practiceDays(player)
   const said = w.says ? null : w.cleared && w.practice !== 'none' ? 'no game status' : days.length ? null : w.practice ? { none: 'didn’t practice', limited: 'limited practice', full: 'full practice' }[w.practice] : null

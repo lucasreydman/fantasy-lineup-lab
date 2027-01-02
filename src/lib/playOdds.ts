@@ -1,4 +1,5 @@
 // The words behind a chance to play: what his week looked like, and how often players in the same spot have played.
+import { INJURY } from './flags'
 import { percentOf } from './percent'
 import type { Player } from './types'
 
@@ -28,6 +29,7 @@ function spell(days: string): string {
 export function oddsReason(p: Player): string | null {
   const w = p.week
   if (!w) return null
+  if (w.newer) return `Sleeper now lists him as ${(INJURY[w.status!]?.label ?? w.status!).toLowerCase()}. That’s newer than Lineup Lab’s projection, which doesn’t count it yet.`
   const pct = percentOf(w.plays)
   const who = p.pos === 'QB' ? 'quarterbacks' : 'players'
   if (w.plays === 0) return 'He’s been ruled out, so he counts for nothing this week.'

@@ -414,18 +414,24 @@ export async function withLiveInjuries(players: Map<string, Player>, season: str
   }
   const out = new Map(players)
   let changed = false
+  // However old a copy Sleeper, or this device, handed out, it isn't older than the newest news in it.
+  const at = Math.min(Date.now(), rows.reduce((t, r) => Math.max(t, r.player?.news_updated ?? 0), 0))
   for (const r of rows) {
     const p = out.get(r.player_id)
     const live = r.player
     if (!p || !live) continue
     const injury = live.injury_status ?? null
     const team = live.team ?? p.team
-    if (injury === p.injury && team === p.team) continue
+    // The time alone is only worth a new map now and then.
+    if (injury === p.injury && team === p.team && !(injury && at - (p.injuryAt ?? 0) > 10 * 60_000)) continue
+    // An older copy than the last one: what's known stands.
+    if (at < (p.injuryAt ?? 0)) continue
     changed = true
     out.set(p.id, {
       ...p,
       team,
       injury,
+      ...(at && { injuryAt: at }),
       bodyPart: live.injury_body_part ?? null,
       injuryNotes: live.injury_notes ?? null,
       injuryStart: live.injury_start_date ?? null,

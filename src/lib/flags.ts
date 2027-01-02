@@ -13,7 +13,7 @@ export interface Flag {
   about?: true
 }
 
-const INJURY: Record<string, { level: FlagLevel; label: string }> = {
+export const INJURY: Record<string, { level: FlagLevel; label: string }> = {
   IR: { level: 'danger', label: 'On injured reserve' },
   PUP: { level: 'danger', label: 'On the PUP list' },
   Out: { level: 'danger', label: 'Ruled out' },
@@ -58,7 +58,7 @@ export function playerFlags(
   const old = p.week?.carried ? OLD_TAG : null
   const inj = old ?? (tag ? INJURY[tag] ?? { level: 'warn' as const, label: tag } : null)
   if (inj) {
-    const lag = p.week?.fromReport ? (p.injury ? `Sleeper still says ${p.injury}` : 'not tagged on Sleeper yet') : null
+    const lag = p.week?.newer ? 'newer than his projection' : p.week?.fromReport ? (p.injury ? `Sleeper still says ${p.injury}` : 'not tagged on Sleeper yet') : null
     const detail = [p.bodyPart, p.injuryNotes, since(p.injuryStart), old ? 'not ruled out this week' : lag].filter(Boolean).join(' · ')
     flags.push({ ...inj, detail: detail || undefined, ...(!old && { about: true }) })
   } else if (p.status && p.status !== 'Active' && p.team && p.pos !== 'DEF') {
@@ -68,7 +68,7 @@ export function playerFlags(
 
   const prac = old ? null : (p.week ? p.week.practice : sleeperPractice(p.practice))
   // The odds go with the practice that moved them.
-  const odds = p.week?.status === 'Questionable' ? `${Math.round(p.week.plays * 100)}% to play` : null
+  const odds = p.week?.status === 'Questionable' && !p.week.newer ? `${Math.round(p.week.plays * 100)}% to play` : null
   const detail = [odds, p.practiceNote].filter(Boolean).join(' · ') || undefined
   if (p.week?.cleared && prac !== 'none') flags.push({ level: 'info', label: 'Listed without a game status', detail: odds ?? 'expected to play', about: true })
   // Without a tag it's a rest day as often as not.

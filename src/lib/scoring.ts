@@ -1,4 +1,4 @@
-import { gameFacts, lazerLines, type Detail, type Lazer } from './lazer'
+import { gameFacts, lazerLines, propsFor, type Detail, type Lazer } from './lazer'
 import { gameFor, type GameState, type LiveGame, type LiveWeek } from './live'
 import type { WeekLock } from './lineup'
 import type { OddsCtx } from './odds'
@@ -111,7 +111,7 @@ export function makeScorer(projections: Map<string, PlayerProjections>, scoring:
     card: (id, week) => {
       const wk = projections.get(id)?.[week]
       if (!wk) return null
-      const market = source && gameFacts(source.lazer, source.players.get(id), week, propsOf(id, week))
+      const market = source && gameFacts(source.lazer, source.players.get(id), week, propsFor(source.lazer, id, week, propsOf))
       return { ...plain(points(id, week)), stats: wk.stats, ...(market && { market }) }
     },
   }

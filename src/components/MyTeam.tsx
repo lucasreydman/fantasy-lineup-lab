@@ -548,6 +548,9 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
       </span>
     ))
 
+  /** He's in a line to start or add, and Sleeper has just tagged him worse than his projection knows. */
+  const newTag = (id: string) => players.get(id)?.week?.newer && <span className="block text-[11.5px] leading-snug"><PracticeNote player={players.get(id)} /></span>
+
   /** Who to start, over whom, and for a doubtful player who takes his place if he's out. */
   const startStep = (x: Swap | undefined, plan: Plan | undefined, by: number | null) => {
     const id = x?.in ?? plan!.id
@@ -583,6 +586,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
           </>
         )}
         {x && shiftsOf(x.shifts)}
+        {newTag(id)}
         {plan && (
           <>
             ; if he's out {dayLabel(plan.by)}, <Who id={plan.backup} players={players} onOpen={setCard} />
@@ -646,6 +650,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
         {pick.drops.map((id) => (
           <CutRisk key={id} drop={id} week={mine.liveWeeks[0]} risk={cutRisk} players={players} late={cutBlind(id, todo.addBy)} />
         ))}
+        {newTag(pick.id)}
       </Step>
     )
   }

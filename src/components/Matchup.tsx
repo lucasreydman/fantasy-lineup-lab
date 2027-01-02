@@ -573,7 +573,7 @@ function PlayerCell({
   )
   const vs = onOpen && !line.bye && opponent(line.id) ? <span>{solid(opponent(line.id))}{(!g || g.state === 'pre') && <WeatherMark weather={weather(line.id)} pos={pos} />}</span> : null
   const when = onOpen && status ? <span className={statusTone}>{status}</span> : null
-  const practice = onOpen && !line.bye && (!g || g.state === 'pre') && (p?.week?.carried || p?.week?.status === 'Questionable') ? <PracticeNote player={p} plays={line.plays} /> : null
+  const practice = onOpen && !line.bye && (!g || g.state === 'pre') && (p?.week?.carried || p?.week?.newer || p?.week?.status === 'Questionable') ? <PracticeNote player={p} plays={line.plays} /> : null
   return (
     <button
       type="button"

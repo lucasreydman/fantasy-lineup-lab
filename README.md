@@ -204,7 +204,7 @@ Lineup Lab's own projections are the default; Settings has the switch to Sleeper
 
 **What this app does with them** (`src/lib/lazer.ts`):
 
-1. **Scores them, and nothing else.** LAZER sends stat lines, the chance he plays and the share he keeps if he plays hurt. They're scored with the league's own settings by the scorer in LAZER's contract. No number is adjusted before kickoff. Once his game is on, the live layer above takes over.
+1. **Scores them, and nothing else.** LAZER sends stat lines, the chance he plays and the share he keeps if he plays hurt. They're scored with the league's own settings by the scorer in LAZER's contract. No number is adjusted before kickoff, with one exception: a hurt defender LAZER knows nothing about counts at this app's own status, in the current week only. When Sleeper's tag on someone is newer and worse than the one LAZER read, the newer one is shown and the card says the number doesn't count it yet. Once his game is on, the live layer above takes over.
 2. **Later weeks** come with LAZER's odds of a return in them, so `src/lib/availability.ts` is only used on Sleeper's numbers. The power simulation gets the line at full health and the odds apart, week by week, so a doubt is counted once.
 3. **Shows the steps.** His card has each step in the league's points, adding up to the number, LAZER's reasons, what moved it this week, and when it was last checked.
 4. **Says when something is off.** How old the numbers are is worked out from the clock on the device, so a dead connection can't look fresh. Old numbers, a source that's out and a game whose numbers were held back each get a plain line beside the projections.

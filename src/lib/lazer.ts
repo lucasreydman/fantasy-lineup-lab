@@ -2,10 +2,11 @@
 // settings and put in the shape the tabs use. No number is adjusted: what LAZER says is what's shown.
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { pointsOf, score, viewOf, type Game, type LaterPlayer, type Manifest, type Quote, type RosFile, type View, type WeekFile, type WeekPlayer } from '../../shared/lazer/lazer'
+import { pointsOf, score, viewOf, type Game, type LaterPlayer, type LeftOut, type Manifest, type Quote, type RosFile, type View, type WeekFile, type WeekPlayer } from '../../shared/lazer/lazer'
 import type { LazerFeed } from '../../shared/lazerFeed'
 import type { PropLine, PropMarket } from '../../shared/market'
 import type { GameWeather } from '../../shared/weather'
+import { outIsOld } from '../../shared/whoPlays'
 import { SITTING } from './availability'
 import { getJson } from './market'
 import { impliedOf, marketOf, type PlayerMarket, type Props, type TeamGame } from './odds'
@@ -110,30 +111,48 @@ export const isCarried = (row: WeekPlayer) => row.carried ?? (SITTING.has(row.st
 const onIr = (p: Player) => p.status === 'Injured Reserve' || p.status === 'PUP' || p.injury === 'IR' || p.injury === 'PUP'
 
 const DEFENDERS = new Set(['DL', 'LB', 'DB'])
-/** LAZER says nothing about this defender's health, and this app knows he's hurt. On everyone else its silence means he's fine. */
+/**
+ * LAZER doesn't know this defender's health, and this app knows he's hurt. By LAZER's position: Sleeper's own are finer (CB, OLB).
+ * On everyone else LAZER reads every source, so its silence means he's fine.
+ */
 const healthMissing = (row: WeekPlayer, p: Player) =>
-  DEFENDERS.has(p.pos) && !row.frozenAt && !row.status && row.plays >= 1 && ((p.week?.plays ?? 1) < 1 || onIr(p) || SITTING.has(p.injury ?? ''))
-/** His row by this app's own word on him, until LAZER has one. */
-const withOwnHealth = (row: WeekPlayer, p: Player): WeekPlayer => ({ ...row, plays: p.week?.plays ?? (p.injury === 'Doubtful' ? 0.02 : 0), status: p.week?.status ?? p.injury })
+  DEFENDERS.has(row.pos) && !row.tag && !row.status && row.plays >= 1 && ((p.week?.plays ?? 1) < 1 || onIr(p) || SITTING.has(p.injury ?? ''))
+
+/** How bad a tag is. */
+const badness = (tag: string | null) => (!tag ? 0 : tag === 'Questionable' ? 1 : tag === 'Doubtful' ? 2 : SITTING.has(tag) || ['IR', 'PUP', 'COV'].includes(tag) ? 3 : 0)
+/** Sleeper's tag on him here is newer than the one LAZER read, and worse than what LAZER goes by. Not an Out that can still be about his last game. */
+function newerTag(row: WeekPlayer, p: Player, kickoff: number | undefined, now: number): boolean {
+  if (!row.tag || !p.injury || p.injury === row.tag.is || (p.injuryAt ?? 0) <= row.tag.at) return false
+  if (badness(p.injury) <= badness(isCarried(row) ? 'Questionable' : row.status)) return false
+  return p.injury !== 'Out' && p.injury !== 'Doubtful' ? true : !!kickoff && !outIsOld(p.injury, undefined, kickoff, now)
+}
 
 /**
  * Who plays this week by LAZER's word, laid over the players: his chance, his status and what playing hurt costs.
  * The practice days and the quote are LAZER's too once it sends them, and the reports' until then. A game that has started is left alone: what LAZER
  * knew ends at kickoff, and the tags go on.
  */
-export function withLazer(players: Map<string, Player>, lazer: Lazer, week: number): Map<string, Player> {
+export function withLazer(players: Map<string, Player>, lazer: Lazer, week: number, clock = Date.now()): Map<string, Player> {
   const file = weekFile(lazer, week)
   if (!file) return players
   const out = new Map(players)
+  const kickoffs = new Map(file.games.flatMap((g) => [[g.home, g.kickoff], [g.away, g.kickoff]] as [string, number][]))
   for (const [id, row] of Object.entries(file.players)) {
     const p = players.get(id)
-    if (!row || !p || p.pos === 'DEF' || row.frozenAt || healthMissing(row, p) || (!p.week && !row.status && row.plays >= 1 && row.hurt >= 1)) continue
+    if (!row || !p || p.pos === 'DEF' || row.frozenAt) continue
+    if (healthMissing(row, p)) {
+      const plays = p.week?.plays ?? (p.injury === 'Doubtful' ? 0.02 : 0)
+      out.set(id, { ...p, week: { fromReport: false, practice: null, cleared: false, ...p.week, status: p.week?.status ?? p.injury ?? 'IR', plays, own: week } })
+      continue
+    }
+    if (!p.week && !p.injury && !row.status && !row.report && row.plays >= 1 && row.hurt >= 1) continue
     const { hurt: _hurt, carried: _carried, ...told } = p.week ?? { status: null, fromReport: false, practice: null, cleared: false, plays: 1 }
     const { part: _part, ...report } = row.report ?? {}
     const said = sends(file, 'report') ? { status: told.status, cleared: told.cleared, official: told.official, practice: null, ...report } : told
+    const newer = newerTag(row, p, kickoffs.get(row.team), clock)
     const now: ThisWeek = {
-      ...said, status: row.status, fromReport: !!row.status && row.status !== p.injury, plays: row.plays,
-      ...(row.hurt < 1 && { hurt: row.hurt }), ...(isCarried(row) && { carried: true }),
+      ...said, status: newer ? p.injury : row.status, fromReport: !newer && !!row.status && row.status !== p.injury, plays: row.plays,
+      ...(row.hurt < 1 && { hurt: row.hurt }), ...(newer ? { newer } : isCarried(row) && { carried: true }),
     }
     out.set(id, { ...p, week: now })
   }
@@ -183,6 +202,10 @@ export interface Detail {
   caution?: string
   /** Worked out after his game had started. */
   late?: boolean
+  /** Why there's nothing for him, when Sleeper thinks otherwise. */
+  left?: string
+  /** ESPN lists him and projects nothing. */
+  espnZero?: boolean
 }
 
 const LABEL: Record<string, string> = {
@@ -271,13 +294,29 @@ export function gameFacts(lazer: Lazer | null, p: Player | undefined, week: numb
 /** The weather at his game. */
 export const weatherAt = (lazer: Lazer | null, p: Player | undefined, week: number) => gameFacts(lazer, p, week)?.weather
 
+/** The betting lines on him: the ones LAZER used once it sends them, and this app's own read until then. */
+export function propsFor(lazer: Lazer | null, id: string, week: number, propsOf: (id: string, week: number) => Props | null): Props | null {
+  const file = lazer && weekFile(lazer, week)
+  return file && sends(file, 'lines') ? propsFrom(file.players[id]?.lines) : propsOf(id, week)
+}
+
+/** Why Sleeper has a line for him and LAZER doesn't. Nothing to add when it's only too small to count. */
+function whyLeft({ why, until }: LeftOut): string | undefined {
+  if (why === 'out') return until ? `He isn’t expected back until ${new Date(`${until}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}.` : 'He isn’t expected back this week.'
+  if (why === 'no team') return 'He isn’t on an NFL team.'
+  if (why === 'after kickoff') return 'Sleeper only projected him once his game had started, so it isn’t counted.'
+  if (why === 'held') return 'His game is keeping earlier numbers because newer ones looked wrong, and he wasn’t in those.'
+  return undefined
+}
+
 /** What a Scorer needs, straight from LAZER. `propsOf`: the books' lines on him, until LAZER sends the ones it used. */
 export function lazerLines(lazer: Lazer, players: Map<string, Player>, projections: Map<string, PlayerProjections>, scoring: Record<string, number>, propsOf: (id: string, week: number) => Props | null) {
   const cache = new Map<string, Detail>()
   const rowOf = (id: string, week: number) => {
     const row = rowsOf(lazer, week)?.[id]
-    const p = players.get(id)
-    return row && p && 'hurt' in row && healthMissing(row, p) ? withOwnHealth(row, p) : row
+    // This app's own word on him, in the one week it's about (`withLazer`).
+    const own = players.get(id)?.week
+    return row && own?.own === week ? { ...row, plays: own.plays, status: own.status } : row
   }
   const detail = (id: string, week: number): Detail => {
     const key = `${id}:${week}`
@@ -286,12 +325,13 @@ export function lazerLines(lazer: Lazer, players: Map<string, Player>, projectio
     const row = rowOf(id, week)
     const theirs = row && 'baselines' in row ? row.baselines.sleeper : null
     const file = weekFile(lazer, week)
-    const props = file && sends(file, 'lines') ? propsFrom(row && 'lines' in row ? row.lines : undefined) : propsOf(id, week)
+    const props = propsFor(lazer, id, week, propsOf)
+    const left = row === undefined ? file?.left?.[id] : undefined
     const market = gameFacts(lazer, players.get(id), week, props, row?.team ?? undefined)
     const game = file && row ? gamesOf(file).get(row.team)?.game : undefined
     d = {
       ...pointsOf(row, scoring), sleeper: score(theirs ?? projections.get(id)?.[week]?.stats ?? {}, scoring), steps: row ? stepsOf(row, scoring) : [],
-      ...(row && { stats: row.stats }), ...(market && { market }), ...(row && 'reasons' in row && { reasons: row.reasons, frozenAt: row.frozenAt, moves: movesOf(row, scoring) }), ...(game && { caution: cautionOf(game), late: !!game.late }),
+      ...(row && { stats: row.stats }), ...(market && { market }), ...(row && 'reasons' in row && { reasons: row.reasons, frozenAt: row.frozenAt, moves: movesOf(row, scoring) }), ...(left && { left: whyLeft(left) }), ...(row && 'espnZero' in row && row.espnZero && { espnZero: true }), ...(game && { caution: cautionOf(game), late: !!game.late }),
     }
     cache.set(key, d)
     return d
