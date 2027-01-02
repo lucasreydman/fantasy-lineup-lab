@@ -1,6 +1,7 @@
 import { Fragment, startTransition, useCallback, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { tagOf } from '../lib/flags'
 import { starterSlots } from '../lib/lineup'
+import { posFilters } from '../lib/posFilter'
 import {
   chanceToPlay, edgeReliability, liveReliability, rankPlayers, returnOdds, type PlayerRank, type PlayerRankings, type PositionMath, type ReturnOdds,
 } from '../lib/playerRanks'
@@ -241,19 +242,24 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, li
     )
   if (!board || !rankings || !arrived) return <Ranking loaded={!!board} done={!!board && !!rankings} />
 
-  const all = pos === 'ALL'
+  const filters = posFilters(league.roster_positions, rankings.positions.map((m) => m.pos))
+  const takes = filters.find((f) => f.v === pos)?.takes ?? null
+  /** More than one position on the list: FLEX is ranked and tiered across them, as All is. */
+  const mixed = takes?.length !== 1
+  const inPos = (p: string | undefined) => !takes || (!!p && takes.includes(p))
   const q = query.trim().toLowerCase()
   const nameOf = (id: string) => {
     const p = players.get(id)
     return p ? `${p.first} ${p.last}` : id
   }
   const passes = (r: PlayerRank) =>
-    (all || r.pos === pos) &&
+    inPos(r.pos) &&
     (owned === 'all' || (owned === 'fa' ? !ownerOf.has(r.id) : ownerOf.get(r.id)?.rosterId === meRosterId)) &&
     // A search reaches past the ranked pool; otherwise the list stops where the tiers do.
     // Anyone a manager is holding shows too, however deep: your RB6 belongs in your RB room.
-    (q ? nameOf(r.id).toLowerCase().includes(q) : (all ? r.tier : r.posTier) !== null || ownerOf.has(r.id))
+    (q ? nameOf(r.id).toLowerCase().includes(q) : (mixed ? r.tier : r.posTier) !== null || ownerOf.has(r.id))
   const rows = rankings.players.filter(passes)
+  const place = new Map(rankings.players.filter((r) => inPos(r.pos)).map((r, i) => [r.id, i + 1]))
   const top = Math.max(1, ...rows.map((r) => r.value))
   const unit =
     win === 'game'
@@ -428,7 +434,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, li
         <Seg
           value={pos}
           onChange={setPos}
-          options={[{ v: 'ALL', label: 'All' }, ...rankings.positions.map((m) => ({ v: m.pos, label: m.pos }))]}
+          options={filters}
         />
         <Seg
           value={owned}
@@ -473,7 +479,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, li
           ownerOf={ownerOf}
           meRosterId={meRosterId}
           passes={(id) =>
-            (all || players.get(id)?.pos === pos) &&
+            inPos(players.get(id)?.pos) &&
             (owned === 'all' || (owned === 'fa' ? !ownerOf.has(id) : ownerOf.get(id)?.rosterId === meRosterId)) &&
             (!q || nameOf(id).toLowerCase().includes(q))
           }
@@ -486,7 +492,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, li
       ) : layout === 'board' ? (
         <TierBoard
           rows={rows}
-          positions={rankings.positions.filter((m) => all || m.pos === pos)}
+          positions={rankings.positions.filter((m) => inPos(m.pos))}
           teams={teams.length}
           players={players}
           ownerOf={ownerOf}
@@ -498,7 +504,8 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, li
       ) : (
         <RankList
           rows={rows}
-          all={all}
+          mixed={mixed}
+          place={place}
           top={top}
           win={win}
           math={math}
@@ -565,6 +572,8 @@ function Help({ rankings, unit }: { rankings: PlayerRankings; unit: string }) {
 }
 
 function Seg<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { v: T; label: string }[] }) {
+  // Nine positions fit a 360 px phone when they sit closer together.
+  const tight = options.length > 7
   return (
     <div className="flex max-w-full overflow-x-auto rounded-full bg-panel-2 p-1 ring-1 ring-line max-sm:flex-auto">
       {options.map((o) => (
@@ -573,7 +582,7 @@ function Seg<T extends string>({ value, onChange, options }: { value: T; onChang
           type="button"
           onClick={() => onChange(o.v)}
           aria-pressed={value === o.v}
-          className={`flex-1 rounded-full px-2 py-1.5 text-[12px] font-semibold whitespace-nowrap transition sm:px-3 ${
+          className={`flex-1 rounded-full ${tight ? 'px-1.5' : 'px-2'} py-1.5 text-[12px] font-semibold whitespace-nowrap transition sm:px-3 ${
             value === o.v ? 'bg-panel-3 text-ink ring-1 ring-faint/60' : 'text-muted hover:text-ink'
           }`}
         >
@@ -604,10 +613,13 @@ const GRID =
   'grid items-center gap-x-3 grid-cols-[1.75rem_minmax(0,1fr)_3.5rem] lg:grid-cols-[2rem_minmax(0,1.5fr)_6.75rem_4.5rem_minmax(0,1fr)_3.5rem_3.5rem_3.5rem_8.5rem]'
 
 function RankList({
-  rows, all, top, win, math, board, players, ownerOf, meRosterId, currentWeek, weeks, backOf, onOpen,
+  rows, mixed, place, top, win, math, board, players, ownerOf, meRosterId, currentWeek, weeks, backOf, onOpen,
 }: {
   rows: PlayerRank[]
-  all: boolean
+  /** More than one position: tiers across all of them, and no starter line. */
+  mixed: boolean
+  /** His number on the list, which a search or a filter on managers doesn't change. */
+  place: Map<string, number>
   top: number
   win: Window
   math: Map<string, PositionMath>
@@ -623,7 +635,7 @@ function RankList({
 }) {
   // The first screenful shows at once; the rest is drawn in the background, so opening the tab doesn't freeze a phone.
   const whole = useDeferredValue(true, false)
-  const tierOf = (r: PlayerRank) => (all ? r.tier : r.posTier)
+  const tierOf = (r: PlayerRank) => (mixed ? r.tier : r.posTier)
   const counts = new Map<number | null, number>()
   for (const r of rows) counts.set(tierOf(r), (counts.get(tierOf(r)) ?? 0) + 1)
   const comparing = useCompare()
@@ -634,7 +646,7 @@ function RankList({
     return games.length ? games.reduce((a, b) => a + b, 0) / games.length : win === 'week' && opponentOf(board.projections.get(id), currentWeek) === 'BYE' ? undefined : 0
   }
   // In a position view, the first row past the league's starter count gets the starter line above it.
-  const lineAt = all ? -1 : rows.findIndex((r) => r.posRank > (math.get(r.pos)?.starters ?? Infinity))
+  const lineAt = mixed ? -1 : rows.findIndex((r) => r.posRank > (math.get(r.pos)?.starters ?? Infinity))
 
   return (
     <div className="overflow-hidden rounded-2xl bg-panel">
@@ -689,7 +701,7 @@ function RankList({
               className={`${GRID} ${whole ? 'lazy-row' : ''} w-full border-b border-line/60 px-3 py-2 text-left transition last:border-b-0 hover:bg-panel-2 sm:px-4 ${me ? 'bg-brand/[0.06]' : ''}`}
               style={{ boxShadow: tier ? `inset 3px 0 0 ${tierColor(tier)}` : undefined }}
             >
-              <span className="tabular text-[13px] font-semibold text-muted">{all ? r.rank : r.posRank}</span>
+              <span className="tabular text-[13px] font-semibold text-muted">{place.get(r.id)}</span>
               <span className="flex min-w-0 items-center gap-2.5">
                 <PlayerAvatar id={r.id} pos={r.pos} size={30} />
                 <span className="min-w-0">

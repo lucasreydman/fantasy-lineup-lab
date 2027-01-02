@@ -120,7 +120,7 @@ Every player ranked on points over replacement, sized to the league (`src/lib/pl
 - **Grades.** WR1 is the top `teams` receivers, WR2 the next `teams`, and so on.
 - **Tiers** are natural breaks in value (Fisher-Jenks), capped at about a point a game wide at replacement level and wider at the top.
 
-Rank on the rest of the season, per game, or this week; filter by position, free agents or your roster; view as a list or a tier board. Starters, replacement and how the value works are behind "What's Value?".
+Rank on the rest of the season, per game, or this week; filter by position, FLEX or SFLEX (the positions the league's own flex spots take), free agents or your roster; view as a list or a tier board. Starters, replacement and how the value works are behind "What's Value?".
 
 **Value trends**, beside the rankings (and on the Players tab once a season is over), draws any player's value going into each week (`src/lib/trend.ts`, `src/components/ValueTrends.tsx`). It's the value Trade history gives him in a deal made that day (`worthOn` in `src/lib/history.ts`), so it has no `EDGE_KEPT` discount and can differ from the rankings' value. It opens on value per game, because rest of season shrinks as the games run out. The current week counts the games to come at his odds of playing them; a past week he missed is shaded, and priced from when he did come back.
 

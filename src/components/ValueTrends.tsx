@@ -1,4 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { posFilters } from '../lib/posFilter'
 import { useArrived } from '../lib/arrive'
 import { firstUnplayed } from '../lib/history'
 import { isChopped, playoffWeeks } from '../lib/season'
@@ -45,7 +46,6 @@ const SORTS: { value: Sort; label: string; note?: string }[] = [
   { value: 'up', label: 'Rising', note: 'Worth more a game than three games ago or longer' },
   { value: 'down', label: 'Falling', note: 'Worth less a game than three games ago or longer. Hurt players are left out.' },
 ]
-const POSITIONS = ['QB', 'RB', 'WR', 'TE', 'K', 'DEF']
 
 const last = (t: PlayerTrend) => t.points[t.points.length - 1]
 /** How far a trend has gone, in points a game; 0 for anyone without one. */
@@ -125,6 +125,7 @@ export function ValueTrends({ league, nflSeason, teams, players, currentWeek: we
   }
   const rows = useMemo(() => {
     if (!data) return []
+    const takes = posFilters(league.roster_positions, data.positions).find((f) => f.v === pos)?.takes
     const move = (t: PlayerTrend) => movedBy(reads.get(t.id))
     const now = (t: PlayerTrend) => (data.live ? last(t)[measure] : average(t))
     const by = { now, up: move, down: (t: PlayerTrend) => -move(t) }[sort]
@@ -132,12 +133,12 @@ export function ValueTrends({ league, nflSeason, teams, players, currentWeek: we
       .filter((t) => {
         return (
           (sort === 'now' || by(t) > 0) &&
-          (pos === 'ALL' || t.pos === pos) &&
+          (!takes || takes.includes(t.pos)) &&
           (owned === 'all' || (owned === 'fa' ? !holders.has(t.id) : holders.get(t.id) === meRosterId))
         )
       })
       .sort((a, b) => by(b) - by(a) || Math.max(...b.points.map((p) => p.value)) - Math.max(...a.points.map((p) => p.value)) || a.id.localeCompare(b.id))
-  }, [data, reads, pos, owned, sort, measure, holders, meRosterId])
+  }, [data, reads, pos, owned, sort, measure, holders, meRosterId, league.roster_positions])
   // Anyone in the league's positions can be looked up, the most valuable this season first.
   const found = useMemo(() => {
     if (!data || !typed) return []
@@ -377,7 +378,7 @@ export function ValueTrends({ league, nflSeason, teams, players, currentWeek: we
         <Seg
           value={pos}
           onChange={filtered(setPos)}
-          options={[{ v: 'ALL', label: 'All' }, ...[...data.positions].sort((a, b) => (POSITIONS.indexOf(a) + 1 || 9) - (POSITIONS.indexOf(b) + 1 || 9)).map((p) => ({ v: p, label: p }))]}
+          options={posFilters(league.roster_positions, data.positions)}
         />
         <Seg
           value={owned}
@@ -523,6 +524,8 @@ function Whose({ holder, byId, me }: { holder: Holder; byId: Map<number, Team>; 
 }
 
 function Seg<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { v: T; label: string }[] }) {
+  // Nine positions fit a 360 px phone when they sit closer together.
+  const tight = options.length > 7
   return (
     <div className="flex max-w-full overflow-x-auto rounded-full bg-panel-2 p-1 ring-1 ring-line max-sm:flex-auto">
       {options.map((o) => (
@@ -531,7 +534,7 @@ function Seg<T extends string>({ value, onChange, options }: { value: T; onChang
           type="button"
           onClick={() => onChange(o.v)}
           aria-pressed={value === o.v}
-          className={`flex-1 rounded-full px-2 py-1.5 text-[12px] font-semibold whitespace-nowrap transition sm:px-3 ${
+          className={`flex-1 rounded-full ${tight ? 'px-1.5' : 'px-2'} py-1.5 text-[12px] font-semibold whitespace-nowrap transition sm:px-3 ${
             value === o.v ? 'bg-panel-3 text-ink ring-1 ring-faint/60' : 'text-muted hover:text-ink'
           }`}
         >
