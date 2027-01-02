@@ -267,6 +267,10 @@ export function leans(a: Head, b: Head, scoring: Record<string, number>): { a: s
   const whole = (n: number) => String(Math.round(n))
   if (RECEIVES.has(a.pos) && RECEIVES.has(b.pos)) {
     stat('rec', 'more catches', 0.5, scoring.rec ?? 0)
+    // Some leagues pay a position more for each catch: the same line is then worth more.
+    const pays = (h: Head) => (scoring.rec ?? 0) + (scoring[`bonus_rec_${h.pos.toLowerCase()}`] ?? 0)
+    const caught = Math.min(has(a, 'rec') ?? 0, has(b, 'rec') ?? 0)
+    add(pays(a) - pays(b), 0.1, (pays(a) - pays(b)) * caught, (to) => `each catch counts for more at his position here (${pair(pays(a), pays(b), (n) => String(r2(n)))(to)} points)`)
     const yards = (h: Head) => (h.detail?.stats?.rush_yd ?? 0) + (h.detail?.stats?.rec_yd ?? 0)
     if (a.detail?.stats && b.detail?.stats) {
       const both = pair(yards(a), yards(b), whole)
@@ -462,7 +466,7 @@ export function adviceOn(ids: string[], team: SharedTeam, pickups: { id: string;
     else if (!s.close)
       out.push({
         key: `s${s.in}`, kind: 'start', missing: not(s.in, s.out), pair: both(s.in, s.out),
-        say: [team.roster.includes(s.in) ? 'My team starts ' : 'Once added, My team starts ', { id: s.in }, ...(s.out ? [' over ', { id: s.out }, ', who’s in your Sleeper lineup now'] : [' in an empty spot']), `${said(s.in, s.out, gain) ? '' : ` (${plus(gain)} this week)`}${s.tossUp ? '. It’s close to a coin flip' : ''}.`],
+        say: [team.roster.includes(s.in) ? 'My team starts ' : 'After the pickup, My team starts ', { id: s.in }, ...(s.out ? [' over ', { id: s.out }, ', who’s in your Sleeper lineup now'] : [' in an empty spot']), `${said(s.in, s.out, gain) ? '' : ` (${plus(gain)} this week)`}${s.tossUp ? '. It’s close to a coin flip' : ''}.`],
       })
   }
   for (const p of team.plans)
