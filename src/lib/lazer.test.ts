@@ -4,7 +4,7 @@ import cases from '../../shared/lazer/cases.json'
 // @ts-expect-error plain JavaScript, kept as LAZER ships it
 import { good } from '../../shared/lazer/check.mjs'
 import { pointsOf, viewOf, type Copy, type LaterPlayer, type Manifest, type WeekPlayer } from '../../shared/lazer/lazer'
-import { ageText, lazerGap, lazerNotes, newer, withLazer, withOpponents, type Lazer } from './lazer'
+import { ageText, lazerGap, lazerNotes, newer, weatherTook, withLazer, withOpponents, type Lazer } from './lazer'
 import { buildLive } from './live'
 import { chanceToPlay } from './playerRanks'
 import { makeScorer, withLive } from './scoring'
@@ -41,6 +41,11 @@ describe("LAZER's numbers in a league's scoring", () => {
     expect(d.steps.map((x) => x.label)).toEqual(['Sleeper’s projection', 'Betting lines', 'Playing hurt', 'Only 57% to play'])
     expect(d.steps.reduce((t, x) => t + x.points, 0)).toBeCloseTo(d.points, 5)
     expect(chanceToPlay(s, 17)('a', 17)).toBeCloseTo(0.57, 2)
+  })
+  it('say what the weather took, as a share of the number before it', () => {
+    const steps = (weather: object) => scorer(lazer({ a: row({ steps: [{ part: 'sleeper', delta: { rec_yd: 200 } }, { part: 'weather', delta: weather }], stats: { rec_yd: 186 } } as Partial<WeekPlayer>) })).detail('a', 17)!.steps
+    expect(weatherTook(steps({ rec_yd: -14 }))).toEqual({ points: -1.4, share: expect.closeTo(0.07) })
+    expect(weatherTook([{ part: 'sleeper', label: '', points: 20 }])).toBeUndefined()
   })
   it('count the odds of a return once', () => {
     const out = player('a', { injury: 'Out' })

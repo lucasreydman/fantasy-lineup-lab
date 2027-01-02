@@ -1,14 +1,15 @@
 import type { ReactNode } from 'react'
+import { HOW_MADE } from '../lib/lazer'
 import { Overlay } from './Overlay'
 
 const STEPS: { title: string; body: ReactNode }[] = [
   {
-    title: 'Sportsbooks lead',
-    body: 'Player props from Pinnacle (the sharpest book) and Underdog: passing, rushing and receiving yards, receptions, attempts, anytime TD. Real money moves these lines, so wherever a book has a price, it carries 70–85% of the weight on that stat.',
+    title: 'Sleeper and ESPN',
+    body: 'Their two projections averaged, so neither site alone decides it. Where the books have no price (most bench and waiver players, kickers, defenses, fumbles and bonuses), that’s most of the number.',
   },
   {
-    title: 'Sleeper + ESPN fill the gaps',
-    body: 'Books only price some stats for some players, and only this week. Everything else (bench and waiver players, kickers, defenses, fumbles, bonuses) comes from Sleeper’s and ESPN’s projections averaged, so neither site alone decides it.',
+    title: 'The betting line',
+    body: 'Player props from Pinnacle (the sharpest book) and Underdog: passing, rushing and receiving yards, receptions, attempts, anytime TD. Real money moves these lines, so wherever a book has a price, it carries 70–85% of the weight on that stat.',
   },
   {
     title: 'Game script',
@@ -16,7 +17,7 @@ const STEPS: { title: string; body: ReactNode }[] = [
   },
   {
     title: 'Weather',
-    body: 'Bad weather takes a little off passing, catching and kicking: 5 to 8%.',
+    body: 'Bad weather takes a little off passing, catching and kicking. His card shows how much.',
   },
   {
     title: 'Health',
@@ -40,8 +41,7 @@ export function LabProjectionsIntro({ onClose }: { onClose: () => void }) {
             What are LAZER projections?
           </h2>
           <p className="mt-2 text-[14px] leading-relaxed text-muted">
-            LAZER is the projection engine behind Lineup Lab: it works out what every player should score each week. It goes by what the betting market expects, with projections filling in what it doesn't price. Every number is scored
-            with your league's exact settings.
+            LAZER is the projection engine behind Lineup Lab: it works out what every player should score each week. {HOW_MADE} Every number is scored with your league's exact settings.
           </p>
         </div>
         <ol className="space-y-3 px-6 py-3">

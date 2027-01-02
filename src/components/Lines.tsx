@@ -1,4 +1,4 @@
-import type { Detail } from '../lib/lazer'
+import { HOW_MADE, type Detail } from '../lib/lazer'
 import type { PlayerMarket } from '../lib/odds'
 import { bookNames, bookText, rankText, spreadText, statRows } from '../lib/lines'
 import { More } from './Card'
@@ -44,7 +44,7 @@ export function StatLines({ blend, pos, lab, compact }: { blend: Detail; pos: st
       </table>
       {!compact && lines.length > 0 && (
         <More label="How to read this">
-          <p>Lines from {bookNames(lines.flatMap((l) => l.sources))}. {lab && 'Our number is built mostly from them, with some of Sleeper and ESPN mixed in.'}</p>
+          <p>Lines from {bookNames(lines.flatMap((l) => l.sources))}. {lab && HOW_MADE}</p>
           {yards && <p>It’s normal for a projection to sit a little above a yardage line: the line is his middle game, the projection his average, and big games pull an average up.</p>}
           {lean && <p>“55% over” means the book’s price makes the over 55% likely.</p>}
         </More>

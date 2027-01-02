@@ -214,6 +214,9 @@ export interface Detail {
   espnZero?: boolean
 }
 
+/** How a number is made, in the one sentence every page uses. */
+export const HOW_MADE = 'Starts from Sleeper and ESPN, then moves most of the way to the betting line where there is one.'
+
 const LABEL: Record<string, string> = {
   sleeper: 'Sleeper’s projection', covering: 'Covering for the starter', espn: 'Averaged with ESPN', books: 'Betting lines', game: 'How his team should score', weather: 'Bad weather',
 }
@@ -261,6 +264,13 @@ function stepsOf(row: Row, scoring: Record<string, number>): DetailStep[] {
   if (row.plays > 0) steps.push({ part: 'hurt', label: 'hurt' in row ? 'Playing hurt' : 'Less at first after an injury', points: r2(ifPlays - healthy) })
   steps.push({ part: 'sits', label: row.plays > 0 ? `Only ${percentOf(row.plays)} to play` : 'hurt' in row ? 'Ruled out' : 'Not expected back', points: r2(points - (row.plays > 0 ? ifPlays : healthy)) })
   return steps.filter((s, i) => !i || Math.abs(s.points) >= 0.005)
+}
+
+/** What the weather took off him: the points, and their share of his number before it. */
+export function weatherTook(steps: DetailStep[]): { points: number; share: number } | undefined {
+  const i = steps.findIndex((s) => s.part === 'weather')
+  const from = steps.slice(0, Math.max(0, i)).reduce((sum, s) => sum + s.points, 0)
+  return i > 0 && from > 0 && steps[i].points < 0 ? { points: steps[i].points, share: -steps[i].points / from } : undefined
 }
 
 const gamesBy = new WeakMap<WeekFile, Map<string, { game: Game; team: TeamGame }>>()

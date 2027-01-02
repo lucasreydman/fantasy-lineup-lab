@@ -7,7 +7,7 @@ import { Overlay } from './Overlay'
 import { inDoubt, PlayCard } from './PlayCard'
 import { timeAgo } from './time'
 import { WeatherReport } from './Weather'
-import { ageText, useAge, useLazer, type Detail } from '../lib/lazer'
+import { ageText, useAge, useLazer, weatherTook, type Detail } from '../lib/lazer'
 import { newsVsTag, tagOf, type Flag, type FlagLevel } from '../lib/flags'
 import { opening } from '../lib/labWords'
 import { percentOf } from '../lib/percent'
@@ -243,7 +243,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
 
           {shown?.market?.weather && live?.state !== 'final' && (
             <Block title="Weather">
-              <WeatherReport weather={shown.market.weather} pos={pos} taken={blend?.steps.find((s) => s.part === 'weather')?.points} />
+              <WeatherReport weather={shown.market.weather} pos={pos} taken={blend ? weatherTook(blend.steps) : undefined} />
             </Block>
           )}
 

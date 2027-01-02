@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { rateWeather, type GameWeather, type WeatherKind } from '../../shared/weather'
 import { groupName, skyFacts, weatherCost, weatherHurts, weatherMeans, weatherShort, weatherTitle } from '../lib/weather'
+import { percentOf } from '../lib/percent'
 import { Columns, Line, Lines, More } from './Card'
 import { signed, solid } from './ui'
 
@@ -40,7 +41,7 @@ export function WeatherMark({ weather, pos }: { weather: GameWeather | undefined
 }
 
 /** On his card: the forecast for his game, and what weather like it has done to his position. */
-export function WeatherReport({ weather, pos, taken }: { weather: GameWeather; pos: string; /** What his projection lost to it. */ taken?: number }) {
+export function WeatherReport({ weather, pos, taken }: { weather: GameWeather; pos: string; /** What his projection lost to it, in points and as a share. */ taken?: { points: number; share: number } }) {
   const hurts = weatherHurts(weather, pos)
   const cost = weatherCost(weather, pos)
   const group = groupName(pos)
@@ -62,13 +63,13 @@ export function WeatherReport({ weather, pos, taken }: { weather: GameWeather; p
         <>
           <div className="mt-3">
             <Lines>
-              <Line label={`${Group} in this`} value={cost ? `${cost}% fewer points` : 'No clear drop'} tone={cost ? 'text-down' : ''} />
-              {hurts && <Line label={'Taken off his projection'} value={taken ? signed(taken) : 'Nothing'} />}
+              <Line label={`${Group} have scored`} value={cost ? `${cost}% fewer points` : 'About the same'} tone={cost ? 'text-down' : ''} />
+              {hurts && <Line label={'Taken off his projection'} value={taken ? `${percentOf(taken.share)} (${signed(taken.points, 1)})` : 'Nothing'} />}
             </Lines>
           </div>
           <More label="How we know">
             <p>{weatherMeans(weather, pos)}</p>
-            {!!taken && <p>About half the usual drop is taken off, since forecasts can be wrong.</p>}
+            {taken && <p>About half the usual drop is taken off, since forecasts can be wrong.</p>}
           </More>
         </>
       )}
