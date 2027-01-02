@@ -293,7 +293,7 @@ describe('freeAgentShortlist', () => {
     vi.stubGlobal('fetch', fetch)
     fetch.mockResolvedValueOnce({ ok: false, status: 503 })
     await expect(ask()).rejects.toThrow('503')
-    fetch.mockResolvedValue({ ok: true, json: async () => [{ player_id: 'fa', stats: { rush_yd: 50 } }, ...restOfWeek] })
+    fetch.mockResolvedValue({ ok: true, headers: new Headers(), json: async () => [{ player_id: 'fa', stats: { rush_yd: 50 } }, ...restOfWeek] })
     expect(await ask()).toEqual(['fa'])
     await ask()
     expect(fetch).toHaveBeenCalledTimes(2)

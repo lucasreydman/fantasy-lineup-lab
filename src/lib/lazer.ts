@@ -237,8 +237,8 @@ function sends(file: WeekFile, what: 'lines' | 'report'): boolean {
   return hit[what]
 }
 
-const propsFrom = (lines: Record<string, Quote> = {}): Props =>
-  Object.fromEntries(Object.entries(lines).map(([m, q]): [string, PropLine] => [m, { name: '', home: '', away: '', market: m as PropMarket, line: q.line, overProb: q.over, price: q.price, books: q.books.length, sources: q.books }]))
+const propsFrom = (lines: Record<string, Quote> | null | undefined): Props =>
+  Object.fromEntries(Object.entries(lines ?? {}).filter(([, q]) => q).map(([m, q]): [string, PropLine] => [m, { name: '', home: '', away: '', market: m as PropMarket, line: q.line, overProb: q.over, price: q.price, books: q.books?.length ?? 0, sources: q.books ?? [] }]))
 
 const r2 = (x: number) => Math.round(x * 100) / 100
 const clock = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })

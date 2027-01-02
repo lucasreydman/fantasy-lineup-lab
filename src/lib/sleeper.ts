@@ -23,10 +23,15 @@ const PROJ_API = 'https://api.sleeper.com/projections/nfl'
 const TIMEOUT = 20_000
 
 /** `fresh` skips the browser's own copy: for the feeds that move during a game. */
+/** Answers the service worker had kept, because Sleeper couldn't be reached (it marks them, vite.config.ts). */
+const kept = new WeakSet<object>()
+
 async function get<T>(url: string, fresh = false, timeout = TIMEOUT, priority?: RequestPriority): Promise<T> {
   const res = await fetch(url, { signal: AbortSignal.timeout(timeout), priority, ...(fresh || wantsFresh() ? { cache: 'no-store' } : {}) })
   if (!res.ok) throw new Error(`Sleeper request failed (${res.status})`)
-  return res.json() as Promise<T>
+  const body = (await res.json()) as T
+  if (body && typeof body === 'object' && res.headers.get('x-kept')) kept.add(body)
+  return body
 }
 
 function cacheRead<T>(key: string, maxAgeMs: number): T | null {
@@ -428,8 +433,9 @@ export async function withLiveInjuries(players: Map<string, Player>, season: str
   let changed = false
   // However old a copy Sleeper, or this device, handed out, it isn't older than the newest news in it.
   const at = Math.min(Date.now(), rows.reduce((t, r) => Math.max(t, r.player?.news_updated ?? 0), 0))
-  // And no newer than now, or than a few hours past that news: with no connection this is the copy on the device.
-  const read = at ? Math.min(Date.now(), at + 6 * 3_600_000) : Date.now()
+  // And no newer than now. The copy on the device says nothing of when it was made: a few hours past that news at most.
+  const old = kept.has(rows)
+  const read = old && at ? Math.min(Date.now(), at + 6 * 3_600_000) : Date.now()
   const moved = (now: number, then = 0) => now - then > 10 * 60_000
   for (const r of rows) {
     const p = out.get(r.player_id)
@@ -440,7 +446,7 @@ export async function withLiveInjuries(players: Map<string, Player>, season: str
     // The time alone is only worth a new map now and then.
     if (injury === p.injury && team === p.team && !(injury && (moved(at, p.injuryAt) || moved(read, p.injuryRead)))) continue
     // An older copy than the last one: what's known stands.
-    if (at < (p.injuryAt ?? 0)) continue
+    if (old && at < (p.injuryAt ?? 0)) continue
     changed = true
     out.set(p.id, {
       ...p,

@@ -186,6 +186,9 @@ export default defineConfig({
                 {
                   cacheKeyWillBeUsed: async ({ request, mode }) =>
                     mode === 'read' && /[?&]fresh=\d+$/.test(request.url) ? request : request.url.replace(/[?&](fresh|since)=\d+$/, ''),
+                  // Marked as kept, so the app knows its injury tags may be old (src/lib/sleeper.ts).
+                  cachedResponseWillBeUsed: async ({ cachedResponse }) =>
+                    cachedResponse && new Response(cachedResponse.body, { headers: { 'content-type': 'application/json', 'x-kept': '1' } }),
                 },
               ],
             },

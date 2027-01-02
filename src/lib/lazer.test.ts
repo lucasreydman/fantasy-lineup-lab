@@ -187,6 +187,12 @@ describe('who plays', () => {
       expect([early('Out'), early('Doubtful'), early('IR'), early('IR', { status: 'IR', plays: 0.5 })]).toEqual([14, 14, 0, 7])
     })
   })
+  it('puts up with betting lines that are missing or cut short', () => {
+    const quotes = (lines: unknown) => scorer(lazer({ a: row({ lines } as never), b: row({ lines: { rec_yds: { line: 1, over: 0.5, books: ['kambi'], at: 1 } } }) })).detail('a', 17)!.market!.props
+    expect(quotes(null)).toEqual({})
+    expect(quotes({ rec_yds: null })).toEqual({})
+    expect(quotes({ rec_yds: { line: 79.5, over: 0.5, at: 1 } })).toMatchObject({ rec_yds: { line: 79.5, books: 0, sources: [] } })
+  })
   it('says why LAZER leaves someone out, and when ESPN projects nothing', () => {
     const l = lazer({ z: row({ espnZero: true }) })
     l.week.left = { a: { team: 'DAL', pos: 'RB', why: 'out', until: '2027-01-10' }, b: { team: null, pos: 'WR', why: 'no team' }, c: { team: 'DAL', pos: 'WR', why: 'nothing' } }

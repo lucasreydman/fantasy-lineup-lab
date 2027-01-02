@@ -108,11 +108,11 @@ describe('when Sleeper is down', () => {
     expect(now).toMatchObject({ team: 'KC', injury: null, status: null, practice: null })
   })
 
-  it("dates a tag by the newest news in the copy it came from, and an older copy changes nothing", async () => {
+  it("dates a tag by the newest news in the copy it came from, and an older copy from the device changes nothing", async () => {
     const { withLiveInjuries } = await import('./sleeper')
     const was = { id: 'x', pos: 'RB', team: 'KC', injury: 'Questionable' } as unknown as Player
-    const copy = (week: number, tag: string, news: number) => {
-      reply = () => [...restOfWeek, { player_id: 'x', stats: {}, opponent: 'BUF', player: { team: 'KC', injury_status: tag } }, { player_id: 'y', stats: {}, opponent: 'BUF', player: { team: 'KC', news_updated: news } }]
+    const copy = (week: number, tag: string, news: number, kept = true) => {
+      reply = () => new Response(JSON.stringify([...restOfWeek, { player_id: 'x', stats: {}, opponent: 'BUF', player: { team: 'KC', injury_status: tag } }, { player_id: 'y', stats: {}, opponent: 'BUF', player: { team: 'KC', news_updated: news } }]), { headers: kept ? { 'x-kept': '1' } : {} })
       return (m: Map<string, Player>) => withLiveInjuries(m, '2026', week)
     }
     const fresh = await copy(11, 'Out', 5_000_000)(new Map([['x', was]]))
@@ -120,6 +120,11 @@ describe('when Sleeper is down', () => {
     expect(await copy(12, 'Questionable', 4_000_000)(fresh)).toBe(fresh)
     expect(await copy(13, 'Out', 5_060_000)(fresh)).toBe(fresh)
     expect((await copy(14, 'Out', 6_000_000)(fresh)).get('x')).toMatchObject({ injury: 'Out', injuryAt: 6_000_000, injuryRead: 6_000_000 + 6 * 3_600_000 })
+    // Straight from Sleeper: read now however old its news is, and newer than what's known though the man with the newest news is gone from it.
+    const now = Date.now()
+    const direct = (await copy(15, 'Doubtful', 4_000_000, false)(fresh)).get('x')!
+    expect(direct.injury).toBe('Doubtful')
+    expect(direct.injuryRead).toBeGreaterThanOrEqual(now)
   })
 
   it('knows a tag from the kept list is no newer than the list', async () => {
