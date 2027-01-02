@@ -10,7 +10,7 @@ import { LAST_NFL_WEEK, playoffWeeks } from '../lib/season'
 import { getProjectionsFor, preloadProjections } from '../lib/sleeper'
 import { emptyPlan, evaluateTeam, type EvalContext, type TeamEnv, type TeamPlan } from '../lib/trade'
 import type { League, Player, PlayerProjections, Team } from '../lib/types'
-import { freeAgentShortlist } from '../lib/waivers'
+import { freeAgentShortlist, positionLimit } from '../lib/waivers'
 import { HorizonPicker, Impact, type Horizon } from './Impact'
 import { useAbsences, useOdds, withOdds } from '../lib/useProjections'
 import { playerFlags, type Flag } from '../lib/flags'
@@ -237,7 +237,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
   // by the team trading for him.
   const env = (pool: string[] | null, team: Team): TeamEnv => {
     const lock = weekLock(scorer, team, bestBall)
-    return { view: { ...view, lock }, decide: { ...decide, lock }, irSlots, irEligible: isIrEligible, pool, posOf }
+    return { view: { ...view, lock }, decide: { ...decide, lock }, irSlots, irEligible: isIrEligible, pool, posOf, positionLimit: positionLimit(league.settings) }
   }
 
   // You first, then your partner from whatever free agents you didn't take.

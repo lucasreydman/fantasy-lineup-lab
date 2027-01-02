@@ -5,6 +5,7 @@ import { emptyPlan, evaluateTeam, type EvalContext } from './trade'
 import type { LiveWeek } from './live'
 import type { League, Player, Team } from './types'
 import type { LeagueBoard } from './useProjections'
+import { positionLimit } from './waivers'
 
 /** A team's best lineup in a week to come, and how its roster gets there. */
 export interface WeekAhead {
@@ -49,6 +50,7 @@ export function lineupsAhead(
     irSlots: Number(league.settings.reserve_slots) || 0,
     irEligible: (id) => irEligible(players.get(id)?.injury, league.settings),
     pool: [],
+    positionLimit: positionLimit(league.settings),
     posOf: (id) => players.get(id)?.pos ?? '?',
   })
   return ev.weeks.map(({ week, after }) => {

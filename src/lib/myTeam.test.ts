@@ -42,10 +42,12 @@ interface Setup {
   chopped?: number
   field?: number
   starters?: string[]
+  /** When someone let a free agent go (ms). */
+  dropped?: Record<string, number>
 }
 
 /** Roster 1's week in a four-team league: semifinals in Week 16, the final in Week 17. */
-function run({ points, active, reserve = [], week = 16, later, states = ['final', 'final'], brackets = semis(), type = 0, score = [100, 90], missing, slots = ['RB', 'BN'], chopped, field, kickoff, injured = {}, settings = {}, at, first = 1000, starters }: Setup) {
+function run({ points, active, reserve = [], week = 16, later, states = ['final', 'final'], brackets = semis(), type = 0, score = [100, 90], missing, slots = ['RB', 'BN'], chopped, field, kickoff, injured = {}, settings = {}, at, first = 1000, starters, dropped = {} }: Setup) {
   const league = {
     league_id: 'L', season: '2026', roster_positions: slots, scoring_settings: { rush_yd: 0.1 },
     settings: { playoff_week_start: 16, playoff_teams: 4, type, reserve_slots: 1, ...settings },
@@ -64,12 +66,12 @@ function run({ points, active, reserve = [], week = 16, later, states = ['final'
   const live = buildLive('2026', week, missing ? games.slice(0, 1) : games, [])
   const scorer = withLive(makeScorer(projections, league.scoring_settings), live, players, league.scoring_settings)
   const rosWeeks = [16, 17].filter((w) => w >= week)
-  const ctx = { league, teams, players, currentWeek: week, rosWeeks, slots: starterSlots(slots), bestBall: false, board: { projections, scorer } }
+  const ctx = { league, teams, players, currentWeek: week, rosWeeks, slots: starterSlots(slots), bestBall: settings.best_ball === 1, board: { projections, scorer } }
   const status = seasonStatus(1, brackets, league.settings, week)
   const rows = teams.map((t, i) => ({ roster_id: t.rosterId, matchup_id: i < 2 ? 1 : 2, points: score[i] ?? 80 })) as unknown as MatchupRow[]
   const now = teamNow({
     ...ctx, team: teams[0], leagueView: leagueNumbers({ ...ctx, rankWeeks: rosWeeks, live }), pairings: pairRows(rows),
-    week: { rows, roundWeeks: [week], earlier: new Map(), factorOf: () => 1 },
+    week: { rows, roundWeeks: [week], earlier: new Map(), factorOf: () => 1, dropped: new Map(Object.entries(dropped)) },
     brackets, status, seeds: null, noGame: sitsOut(status), live, chopped, field, at,
   })
   return { ...now, line: lineOf(now.todo, now.weighted), final: weekFinal(live, week, projections) }
@@ -216,6 +218,48 @@ describe('a better kicker on waivers', () => {
     const { todo, pickups } = offer(7.9)
     expect(todo.add).toBeNull()
     expect(pickups.map((p) => p.id)).toContain('k2')
+  })
+})
+
+describe('a third tight end who beats the flex', () => {
+  // Dropped Thursday night, he clears Saturday at 6:01 pm Eastern. Everyone plays Sunday at 1.
+  const thu = Date.parse('2027-01-01T00:01:00Z')
+  const clear = Date.parse('2027-01-02T23:01:00Z')
+  const sun = Date.parse('2027-01-03T18:00:00Z')
+  const week: Setup = {
+    week: 17, brackets: { winners: [match(1, 1, 1, 2, { w: 1, l: 2 }), match(2, 1, 3, 4, { w: 3, l: 4 }), final(1, 3)], losers: [] },
+    states: ['pre', 'pre'], first: sun, kickoff: sun, at: Date.parse('2027-01-02T02:00:00Z'),
+    slots: ['TE', 'FLEX', 'BN', 'BN'], starters: ['te1', 'rb1'], active: ['te1', 'rb1', 'te2', 'rb2'],
+    points: { te1: 14, rb1: 10.6, te2: 8, rb2: 7.6, te5: 11.7 }, dropped: { te5: thu },
+  }
+
+  it('is claimed before he clears, for whoever on the bench is worth least', () => {
+    const { todo, line } = run(week)
+    expect(todo).toMatchObject({ add: { id: 'te5', drops: ['rb2'], net: 1.1 }, claim: true, addBy: clear, moves: [{ swap: { slot: 'FLEX', in: 'te5', out: 'rb1' } }] })
+    expect(line).toMatchObject({ first: ['Claim', { id: 'te5' }, ',', 'drop', { id: 'rb2' }], lock: clear, claim: true })
+  })
+
+  it('is just added once he has cleared, and no use when he clears after his kickoff', () => {
+    expect(run({ ...week, dropped: { te5: thu - 2 * 86_400_000 } }).todo).toMatchObject({ add: { id: 'te5' }, claim: false, addBy: sun })
+    const late = run({ ...week, dropped: { te5: thu + 86_400_000 } })
+    expect([late.todo.add, late.pickups]).toEqual([null, []])
+  })
+
+  it('never costs someone who locks before he clears, or has locked already', () => {
+    const sat = clear - 3_600_000
+    const early = { ...week, active: ['te1', 'rb1', 'te2', 'rb9'], points: { te1: 14, rb1: 10.6, te2: 8, rb9: 2, te5: 11.7 }, kickoff: sat }
+    expect(run(early).todo.add).toMatchObject({ id: 'te5', drops: ['te2'] })
+    expect(run({ ...early, dropped: {}, states: ['pre', 'final'] }).todo.add).toMatchObject({ id: 'te5', drops: ['te2'] })
+  })
+
+  it('is no use once his own game is over, in best ball too', () => {
+    const over = { ...week, dropped: {}, points: { ...week.points, te9: 20 }, states: ['pre', 'final'] as [GameState, GameState], settings: { best_ball: 1 } }
+    expect(run(over).pickups.map((p) => p.id)).toEqual(['te5'])
+  })
+
+  it('takes a tight end’s place where the league itself has a limit', () => {
+    const { todo } = run({ ...week, settings: { position_limit_te: 2 } })
+    expect(todo.add).toMatchObject({ id: 'te5', drops: ['te2'], full: true })
   })
 })
 

@@ -17,7 +17,8 @@ import { firstLock, leagueNumbers, sitsOut, teamNow, tooClose, type Todo } from 
 import { withCurrentInjuries } from './reports'
 import { makeScorer, withLive, type ProjectionMode } from './scoring'
 import { isChopped, playoffWeeks, weekFor } from './season'
-import { buildTeams, carryPairs, getMatchupRows, getPlayers, getState, getWeekProjections, pairRows, startsDefenders } from './sleeper'
+import { buildTeams, carryPairs, getMatchupRows, getMoves, getPlayers, getState, getWeekProjections, pairRows, startsDefenders } from './sleeper'
+import { recentDrops } from './waivers'
 import type { League, LeagueUser, MatchupRow, NflState, Player, PlayerProjections, Roster, Team } from './types'
 import { hurtInGame, pointsSoFar, roundWeeksOf } from './useLiveWeek'
 import { loadBrackets, pairFromBracket } from './settle'
@@ -145,6 +146,8 @@ interface LeagueData {
   factors: Map<string, number>
   /** Auto-subs picked by hand, which the worker can't read for itself. */
   subs?: SubPicks
+  /** When each player was last let go (`recentDrops`). */
+  dropped: Map<string, number>
   /** Dynasty leagues: what everyone is worth for the years ahead; null if that couldn't be read. */
   values?: DynastySnapshot | null
 }
@@ -176,7 +179,7 @@ export function checkLeague({ season, week, players, absences, lazer }: Shared, 
   const rosWeeks = range(week, lastWeekOf(league, week))
   const ctx = { league, teams, players, currentWeek: week, rosWeeks, slots: starterSlots(league.roster_positions), bestBall: league.settings.best_ball === 1, board }
   const pairings = pairRows(data.rows)
-  const weekNow = { rows: data.rows, roundWeeks: roundWeeksOf(league.settings, week), earlier, factorOf: (id: string) => factors.get(id) ?? 1 }
+  const weekNow = { rows: data.rows, roundWeeks: roundWeeksOf(league.settings, week), earlier, factorOf: (id: string) => factors.get(id) ?? 1, dropped: data.dropped }
   const game = { ...weekNow, league, players, week, board, games: clocksFrom(live), subs: data.subs }
   const chop = chopped ? chopFor(everyone, game) : null
   const mine = chop?.teams.find((x) => x.side.team === team)
@@ -317,13 +320,14 @@ export function leagueChecker(state: NflState, mode: ProjectionMode): LeagueChec
       const me = teams.find((t) => t.ownerIds.includes(userId))
       if (!me) throw new Error('No team in this league')
       const roundWeeks = roundWeeksOf(league.settings, week)
-      const [{ players }, { key, live }, got, brackets, before, values] = await Promise.all([
+      const [{ players }, { key, live }, got, brackets, before, values, moves] = await Promise.all([
         shared,
         weeksFor(league),
         getMatchupRows(id, week).then((rows) => ({ rows, at: Date.now() })),
         roundOfWeek(league.settings, week) > 0 ? loadBrackets(league, week) : null,
         Promise.all(roundWeeks.filter((w) => w < week).map((w) => getMatchupRows(id, w))),
         isDynasty(league) ? getValues().catch(() => null) : null,
+        getMoves(id, week),
       ])
       const rows = pairFromBracket(carryPairs(got.rows, before[before.length - 1]), brackets, league.settings, week)
       const factors = live.anyLive
@@ -331,7 +335,7 @@ export function leagueChecker(state: NflState, mode: ProjectionMode): LeagueChec
         : new Map<string, number>()
       return new Promise((resolve, reject) => {
         waiting.set(++next, { resolve, reject })
-        send({ id: next, key, data: { league, teams, rosterId: me.rosterId, rows, at: got.at, brackets, earlier: pointsSoFar(before), factors, subs: subPicks(id, week), values } })
+        send({ id: next, key, data: { league, teams, rosterId: me.rosterId, rows, at: got.at, brackets, earlier: pointsSoFar(before), factors, subs: subPicks(id, week), dropped: recentDrops(moves), values } })
       })
     },
   }

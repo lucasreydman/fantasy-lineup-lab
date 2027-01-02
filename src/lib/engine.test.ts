@@ -238,8 +238,8 @@ describe('IR returns', () => {
   })
 })
 
-describe('swaps at a full position', () => {
-  // One defense, one kicker: a second is never held, but a better one can replace the first.
+describe('pickups at a position that has its starters', () => {
+  // One defense, one kicker: a better one takes the first one's place, unless holding both adds more.
   const pos: Record<string, string> = { qb: 'QB', rb: 'RB', d1: 'DEF', d2: 'DEF', d3: 'DEF', k1: 'K', k2: 'K' }
   const pts: Record<string, number[]> = {
     qb: [20, 20], rb: [10, 10], d1: [7, 7], d2: [11, 17], d3: [9, 0], k1: [0, 8], k2: [9, 8],
@@ -259,28 +259,31 @@ describe('swaps at a full position', () => {
   it('replaces the defense even with open spots, counting later weeks at their measured share', () => {
     const [pick] = planPickups(team, ['d2'], env())
     // +4 this week, and 0.14 of +10 next week.
-    expect(pick).toMatchObject({ id: 'd2', swap: 'd1', drops: ['d1'], net: 5.4 })
+    expect(pick).toMatchObject({ id: 'd2', drops: ['d1'], net: 5.4 })
     expect(pick.ev.rosterAfter.filter((id) => pos[id] === 'DEF')).toEqual(['d2'])
   })
 
   it('counts the gain over a kicker on bye in full, and stashes a hurt one instead of cutting him', () => {
-    expect(planPickups(team, ['k2'], env())[0]).toMatchObject({ swap: 'k1', drops: ['k1'], net: 9 })
+    expect(planPickups(team, ['k2'], env())[0]).toMatchObject({ drops: ['k1'], net: 9 })
     const hurt = planPickups(team, ['k2'], env(ctx(), { irSlots: 1, irEligible: (id) => id === 'k1' }))[0]
     expect(hurt).toMatchObject({ drops: [], toIr: ['k1'] })
   })
 
-  it('leaves a full QB spot alone where players carry over, but still swaps defenses', () => {
+  it('adds a third QB who starts, and cuts whoever costs the lineup least for him', () => {
     pos.qb2 = pos.qb3 = 'QB'
     pts.qb2 = [15, 15]
     pts.qb3 = [25, 25]
     const deep = { ...team, active: [...team.active, 'qb2'] }
-    const ids = (keepers: boolean) => planPickups(deep, ['qb3', 'd2'], env(ctx(), { keepers })).map((x) => [x.id, x.drops])
-    expect(ids(false)).toEqual([['qb3', ['qb2']], ['d2', ['d1']]])
-    expect(ids(true)).toEqual([['d2', ['d1']]])
+    const ids = (limit: number, over: Partial<TeamEnv> = {}) => planPickups(deep, ['qb3', 'd2'], env(ctx({ limit }), over)).map((x) => [x.id, x.drops, x.full])
+    expect(ids(6)).toEqual([['qb3', [], false], ['d2', ['d1'], false]])
+    expect(ids(5)[0]).toEqual(['qb3', ['qb2'], false])
+    // The league's own limit is another matter: a QB goes, even with a spot open.
+    expect(ids(6, { positionLimit: (p) => (p === 'QB' ? 2 : Infinity) })[0]).toEqual(['qb3', ['qb2'], true])
   })
 
-  it('looks past this week: a defense who is better now and on bye next week loses', () => {
-    expect(planPickups(team, ['d3'], env())).toEqual([])
+  it('looks past this week: one who is better now and on bye next week never costs the other, but both fit an open spot', () => {
+    expect(planPickups(team, ['d3'], env())[0]).toMatchObject({ drops: [], net: 2 })
+    expect(planPickups(team, ['d3'], env(ctx({ limit: 4 })))).toEqual([])
     expect(planPickups(team, ['d3'], env(ctx({ weeks: [16] })))[0].net).toBe(2)
   })
 })

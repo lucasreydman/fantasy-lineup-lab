@@ -93,7 +93,7 @@ describe('the worker that checks leagues', () => {
   ]
   const ask = (rosterId: number, over = {}): CheckMessage => ({
     id: rosterId, key: 'k',
-    data: { league, teams: [team(1, ['low', 'high']), team(2, ['x', 'y'])], rosterId, rows: [], at: 0, brackets: null, earlier: new Map(), factors: new Map(), ...over },
+    data: { league, teams: [team(1, ['low', 'high']), team(2, ['x', 'y'])], rosterId, rows: [], at: 0, brackets: null, earlier: new Map(), factors: new Map(), dropped: new Map(), ...over },
   })
   const row = (roster_id: number, starter: string, points = 0) =>
     ({ roster_id, matchup_id: 1, starters: [starter], players: [starter], players_points: { [starter]: points }, points }) as MatchupRow

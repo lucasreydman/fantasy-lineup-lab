@@ -3,9 +3,10 @@ import { roundOfWeek, type Brackets } from './bracket'
 import type { LiveWeek } from './live'
 import { clocksFrom, getGameClocks, inGameFactor, type GameClock } from './liveMatchup'
 import { playoffRounds } from './power'
-import { carryPairs, getMatchupRows, getPlayerNews } from './sleeper'
+import { carryPairs, getMatchupRows, getMoves, getPlayerNews } from './sleeper'
 import { loadBrackets, pairFromBracket } from './settle'
 import type { League, MatchupRow } from './types'
+import { recentDrops } from './waivers'
 
 const MINUTE = 60_000
 /** A copy this fresh isn't fetched again just because the tab came back to the front. */
@@ -26,6 +27,8 @@ export interface LiveMatchups {
   earlier: Map<number, number>
   /** In-game news for players whose game is on: 0 out for the game, 0.2 doubtful / 0.5 questionable to return. */
   factorOf: (id: string) => number
+  /** When each player was last let go in this league (`recentDrops`): he has to clear waivers. */
+  dropped: Map<string, number>
   updated: number | null
   error: string | null
   refresh: () => void
@@ -95,6 +98,7 @@ export function useLiveWeek(
   const games = useMemo(() => (shared ? clocksFrom(shared) : fetched), [shared, fetched])
   const [brackets, setBrackets] = useState<Brackets | null>(null)
   const [earlier, setEarlier] = useState<Map<number, number>>(new Map())
+  const [dropped, setDropped] = useState<Map<string, number>>(new Map())
   const [factors, setFactors] = useState<Map<string, number>>(new Map())
   const [updated, setUpdated] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -114,13 +118,15 @@ export function useLiveWeek(
       shared || league.replay ? Promise.resolve(null) : getGameClocks(league.season, week).catch(() => new Map<string, GameClock>()),
       round > 0 ? loadBrackets(league, week).catch(() => null) : Promise.resolve(null),
       Promise.all(before.map((w) => getMatchupRows(league.league_id, w))),
+      getMoves(league.league_id, week),
     ]).then(
-      ([r, g, b, prev]) => {
+      ([r, g, b, prev, moves]) => {
         if (!live) return
         setGot({ week, rows: pairFromBracket(carryPairs(r, prev[prev.length - 1]), b, league.settings, week) })
         if (g) setGames(g)
         if (b) setBrackets(b)
         setEarlier(pointsSoFar(prev))
+        setDropped(recentDrops(moves))
         setUpdated(Date.now())
         setError(null)
       },
@@ -179,10 +185,11 @@ export function useLiveWeek(
       roundWeeks,
       earlier,
       factorOf: (id: string) => factors.get(id) ?? 1,
+      dropped,
       updated,
       error,
       refresh: () => setTick((t) => t + 1),
     }),
-    [rows, games, brackets, anyLive, roundWeeks, earlier, factors, updated, error],
+    [rows, games, brackets, anyLive, roundWeeks, earlier, factors, dropped, updated, error],
   )
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EvalContext } from './trade'
-import { claimBy, rankPickups } from './waivers'
+import { claimBy, clearsAt, rankPickups, recentDrops } from './waivers'
 
 describe('claimBy', () => {
   const daily = { daily_waivers: 1, daily_waivers_days: 5461, daily_waivers_hour: 1 }
@@ -37,6 +37,23 @@ describe('claimBy', () => {
   })
 })
 
+describe('a player someone dropped', () => {
+  const HOUR = 3_600_000
+  const move = (at: number, adds: string[], drops: string[], status = 'complete') =>
+    ({ status, created: at, status_updated: at, adds: Object.fromEntries(adds.map((id) => [id, 1])), drops: Object.fromEntries(drops.map((id) => [id, 1])) })
+
+  it('clears an hour short of the days the league sets, from his last drop', () => {
+    const dropped = recentDrops([move(0, [], ['a']), move(50 * HOUR, [], ['a']), move(60 * HOUR, [], ['b'], 'failed')])
+    expect([...dropped]).toEqual([['a', 50 * HOUR]])
+    expect([clearsAt({ waiver_clear_days: 1 }, 50 * HOUR), clearsAt({}, 50 * HOUR)]).toEqual([73 * HOUR, 97 * HOUR])
+  })
+
+  it('is free again at once when he was added less than an hour before', () => {
+    expect([...recentDrops([move(10 * HOUR, ['a'], []), move(10.5 * HOUR, [], ['a'])])]).toEqual([])
+    expect([...recentDrops([move(10 * HOUR, ['a'], []), move(11.5 * HOUR, [], ['a'])])]).toHaveLength(1)
+  })
+})
+
 describe('rankPickups', () => {
   const pos: Record<string, string> = { qb1: 'QB', qb2: 'QB', rb1: 'RB', wr1: 'WR', wr2: 'WR', wr3: 'WR', faQB: 'QB', faRB: 'RB', faWR: 'WR' }
   const pts: Record<string, number> = { qb1: 20, qb2: 15, rb1: 12, wr1: 14, wr2: 11, wr3: 9, faQB: 30, faRB: 6, faWR: 5 }
@@ -49,10 +66,14 @@ describe('rankPickups', () => {
   }
   const roster = ['qb1', 'qb2', 'rb1', 'wr1', 'wr2', 'wr3']
 
-  it('never suggests a third QB, even one who would outscore the starter', () => {
-    // faQB (30) would beat qb1 (20), but two QBs is the cap in a one-QB league
+  it('suggests a third QB who outscores the starter: nobody is held to a number of players', () => {
     const out = rankPickups(roster, ['faQB', 'faRB', 'faWR'], ctx, (id) => pos[id])
-    expect(out.map((p) => [p.id, p.gain])).toEqual([['faRB', 6], ['faWR', 0]])
+    expect(out.map((p) => [p.id, p.gain])).toEqual([['faQB', 10], ['faRB', 6], ['faWR', 0]])
+  })
+
+  it('has no use for one who would never start, or at a position the league says is full', () => {
+    expect(rankPickups(roster, ['faQB'], { ...ctx, points: (id) => (id === 'faQB' ? 19 : pts[id]) }, (id) => pos[id])).toEqual([])
+    expect(rankPickups(roster, ['faQB'], ctx, (id) => pos[id], 6, (p, have) => p === 'QB' && have >= 2)).toEqual([])
   })
 
   it('does suggest a backup QB when there is only one', () => {

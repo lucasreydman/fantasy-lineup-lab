@@ -595,6 +595,10 @@ function getTransactions(leagueId: string): Promise<RawTrade[]> {
   return p
 }
 
+/** Every roster move made in a week and the one before it, read anew. */
+export const getMoves = (leagueId: string, week: number): Promise<RawTrade[]> =>
+  Promise.all([week - 1, week].filter((w) => w > 0).map((w) => ofLeague<RawTrade[] | null>(leagueId, `transactions/${w}`, true))).then((all) => all.flatMap((t) => t ?? []))
+
 export const getTrades = (leagueId: string) => getTransactions(leagueId).then((all) => all.filter((t) => t.type === 'trade'))
 
 /** Every roster move outside a trade that let a player go: waiver and free-agent swaps, plain drops, commissioner cuts. */

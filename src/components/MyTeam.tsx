@@ -501,7 +501,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
             <span key={id} className="block text-[11.5px] text-muted">
               Drop <Who id={id} players={players} tone="text-down" />
               {` (${players.get(id)?.pos ?? '?'}, ${fmt1(pick.dropProj[i])}\u00a0proj ${mine.liveWeeks.length > 1 ? 'left' : `W${mine.liveWeeks[0]}`})`}
-              {id === pick.swap && `, you're full at\u00a0${players.get(id)?.pos ?? 'his position'}`}
+              {pick.full && players.get(id)?.pos === p?.pos && `, this league allows no more at\u00a0${p?.pos}`}
               {forGood(id)}
               <CutRisk drop={id} week={mine.liveWeeks[0]} risk={cutRisk} players={players} late={cutBlind(id, pick.by)} />
             </span>

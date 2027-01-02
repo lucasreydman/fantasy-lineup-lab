@@ -14,7 +14,7 @@ import { emptyPlan, evaluateTeam, planPickups, type TeamEnv } from './trade'
 import type { League, Player, Team } from './types'
 import type { LiveMatchups } from './useLiveWeek'
 import type { LeagueBoard } from './useProjections'
-import { claimBy, pickupCandidates } from './waivers'
+import { claimBy, clearsAt, pickupCandidates, positionLimit } from './waivers'
 
 /** Chance a normal draw lands below x standard deviations. */
 function phi(x: number) {
@@ -98,7 +98,7 @@ interface TeamCtx extends LeagueCtx {
   team: Team
   leagueView: ReturnType<typeof leagueNumbers>
   pairings: [number, number][]
-  week: Pick<LiveMatchups, 'rows' | 'roundWeeks' | 'earlier' | 'factorOf'>
+  week: Pick<LiveMatchups, 'rows' | 'roundWeeks' | 'earlier' | 'factorOf' | 'dropped'>
   brackets: Brackets | null
   status: SeasonStatus | null
   seeds: Map<number, number> | null
@@ -220,10 +220,23 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
   // week counts at the chance it's still played.
   const lock = leagueView.lockOf(team)
   const kickoff = (id: string) => board.scorer.live(id)?.game.kickoff ?? null
-  const claim = (deadline: number | null) => claimBy(league.settings, deadline, at)
+  /**
+   * The last moment to claim `id` for something due by `deadline`: null when that's too late, undefined when he can just be added.
+   * One who was dropped has to clear first, and every pickup is a claim where waivers run daily.
+   */
+  const claim = (deadline: number | null, id: string) => {
+    const run = claimBy(league.settings, deadline, at)
+    const dropped = week.dropped.get(id)
+    const clear = dropped === undefined ? 0 : clearsAt(league.settings, dropped)
+    if (clear <= at) return run
+    return clear > (run === undefined ? (deadline ?? Infinity) : (run ?? 0)) ? null : (run ?? clear)
+  }
   const candidates = liveWeeks.length ? pickupCandidates(leagueView.ranks.players, leagueView.owned, players) : []
-  // No waiver run left before his game: he's no use this week.
-  const tooLate = new Set(next ? [] : candidates.filter((id) => claim(kickoff(id)) === null))
+  const started = (id: string) => (board.scorer.live(id)?.state ?? 'pre') !== 'pre'
+  /** Can't be moved until the week ends. */
+  const held = (id: string) => !next && started(id)
+  // His game is on or over, or no claim for him goes through before it: he's no use this week.
+  const tooLate = new Set(next ? [] : candidates.filter((id) => held(id) || claim(kickoff(id), id) === null))
   const ctx = {
     slots,
     limit: rosterLimit(league.roster_positions),
@@ -242,12 +255,11 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
     pool: [],
     posOf: leagueView.posOf,
     keepers: Number(league.settings.type) === 1 || Number(league.settings.type) === 2,
+    positionLimit: positionLimit(league.settings),
+    stuck: (id, pick) => held(id) || (!next && claim(kickoff(id), pick) === null),
   }
   // What happens anyway, with no pickup: players in the IR slot come back the week they're projected to play.
   const baseline = liveWeeks.length ? evaluateTeam(team, emptyPlan(), env) : null
-  const started = (id: string) => (board.scorer.live(id)?.state ?? 'pre') !== 'pre'
-  /** Can't be moved until the week ends. */
-  const held = (id: string) => !next && started(id)
   const first = baseline && movesNow(team, baseline, env, held, points)
   const after = first?.then ?? null
   const comingBack = ((after ?? baseline)?.returns ?? []).filter((r) => liveWeeks.includes(r.week))
@@ -274,7 +286,7 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
       const by = next ? null : firstOf([...(now ? [pick.id, now.over] : []), ...pick.drops].map((id) => (id ? kickoff(id) : null)))
       // A move to IR needs no waiver run: it only has to beat that player's own game.
       const room = next ? null : firstOf(pick.toIr.map(kickoff))
-      const run = claim(by)
+      const run = claim(by, pick.id)
       return {
         ...pick,
         weeks,
@@ -334,7 +346,7 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
     const list = add
       ? inOrderWith(
           { ...add, over, by: firstOf([...(plays ? [add.id] : []), ...(over ? [over] : []), ...add.drops].map(by)), room: firstOf(add.toIr.map(by)) },
-          steps, swaps, by, plans, team, ctx.limit, env.irSlots, claim,
+          steps, swaps, by, plans, team, ctx.limit, env.irSlots, (deadline) => claim(deadline, add.id),
         )
       : { moves: inOrder(steps, swaps, by, plans), addBy: null, addAt: 0, claim: undefined, roomBy: null }
     return { add, before, joined, swaps, close, plans, steps, list }
