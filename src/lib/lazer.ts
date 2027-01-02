@@ -268,15 +268,17 @@ function stepsOf(row: Row, scoring: Record<string, number>): DetailStep[] {
 
 /**
  * The steps at one decimal, without those that read 0.0. What the rounding and the hidden ones leave goes on the
- * largest step, as in Playcaller, so the lines always add up to `total` as it's shown.
+ * largest step after the first, as in Playcaller: the lines add up to `total` as it's shown, and Sleeper's own number
+ * stays what Sleeper shows.
  */
 export function shownSteps(steps: DetailStep[], total: number): DetailStep[] {
   const tenths = (x: number) => Math.round(Number(x.toFixed(1)) * 10)
-  const lines = steps.filter((s, i) => !i || Math.abs(s.points) >= 0.05).map((s) => ({ ...s, points: tenths(s.points) }))
-  if (!lines.length) return lines
-  const largest = lines.reduce((a, b) => (Math.abs(b.points) > Math.abs(a.points) ? b : a))
-  largest.points += tenths(total) - lines.reduce((sum, s) => sum + s.points, 0)
-  return lines.map((s) => ({ ...s, points: s.points / 10 }))
+  if (!steps.length) return []
+  const lines = steps.map((s) => ({ ...s, points: tenths(s.points) }))
+  const size = (i: number) => Math.abs(steps[i].points)
+  const largest = steps.reduce((best, _, i) => (i && (!best || size(i) > size(best)) ? i : best), 0)
+  lines[largest].points += tenths(total) - lines.reduce((sum, s) => sum + s.points, 0)
+  return lines.filter((s, i) => !i || s.points).map((s) => ({ ...s, points: s.points / 10 }))
 }
 
 /** What the weather took off him: the points, and their share of his number before it. */

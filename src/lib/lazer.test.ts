@@ -59,7 +59,15 @@ describe("LAZER's numbers in a league's scoring", () => {
       const d = scorer(lazer({ a: row({ stats, steps, plays: i % 3 ? 1 : 0.6, hurt: i % 2 ? 1 : 0.93 } as Partial<WeekPlayer>) })).detail('a', 17)!
       const shown = shownSteps(d.steps, d.points).map((s) => Number(s.points.toFixed(1)))
       expect(shown.reduce((t, x) => t + Math.round(x * 10), 0)).toBe(Math.round(Number(d.points.toFixed(1)) * 10))
+      // Sleeper's own number is never bent, and no line reads 0.0.
+      expect(shown[0]).toBe(Number(d.steps[0].points.toFixed(1)))
+      expect(shown.slice(1)).not.toContain(0)
     }
+    const step = (part: string, points: number) => ({ part, label: part, points })
+    // A hidden step shows when it's all there is to carry the rest.
+    expect(shownSteps([step('sleeper', 10.04), step('espn', 0.03)], 10.07).map((s) => s.points)).toEqual([10, 0.1])
+    expect(shownSteps([step('sleeper', 10.01), step('espn', 0.03)], 10.04).map((s) => s.points)).toEqual([10])
+    expect(shownSteps([step('sleeper', 10.04)], 10.06).map((s) => s.points)).toEqual([10.1])
   })
   it('say what the weather took, as a share of the number before it', () => {
     const steps = (weather: object) => scorer(lazer({ a: row({ steps: [{ part: 'sleeper', delta: { rec_yd: 200 } }, { part: 'weather', delta: weather }], stats: { rec_yd: 186 } } as Partial<WeekPlayer>) })).detail('a', 17)!.steps
