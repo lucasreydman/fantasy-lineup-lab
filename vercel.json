@@ -1,6 +1,6 @@
 {
   "rewrites": [
     { "source": "/(invite|share)", "destination": "/$1.html" },
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|assets/)[^.]*)", "destination": "/index.html" }
   ]
 }
