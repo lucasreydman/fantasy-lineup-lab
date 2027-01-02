@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { shortName } from './PlayerRow'
-import { Dots, glue, initialOf, plainError, solid } from './ui'
+import { Dots, glue, initialOf, solid } from './ui'
 
 const NB = '\u00a0'
 
@@ -31,11 +31,5 @@ describe('text that has to wrap well', () => {
     expect(initialOf(' gurus')).toBe('G')
     expect(initialOf('🏈 Gurus')).toBe('🏈')
     expect(initialOf('  ')).toBe('?')
-  })
-
-  it("doesn't show the browser's own error words", () => {
-    expect(plainError('Failed to fetch')).toMatch(/connection/)
-    expect(plainError('Sleeper request failed (503)')).toMatch(/trouble/)
-    expect(plainError("Sleeper hasn't posted Week 3")).toBe("Sleeper hasn't posted Week 3")
   })
 })

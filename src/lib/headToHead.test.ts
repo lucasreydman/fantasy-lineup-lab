@@ -120,7 +120,7 @@ describe('who to start', () => {
     const { heads } = setup()
     const r = weekRead(heads('wr3', 'wr1', 'wr2'))
     expect(r).toMatchObject({ order: [{ id: 'wr1' }, { id: 'wr3' }, { id: 'wr2' }], close: [] })
-    expect(text(r.say)).toBe('wr1 has the edge: 5.5 points more than wr3.')
+    expect(text(r.say)).toBe('wr1 is ahead: 5.5 points more than wr3.')
     expect(weekRead(heads('wr2', 'wr3')).close).toEqual(['wr3', 'wr2'])
     expect(text(weekRead(heads('wr2', 'wr3')).say)).toMatch(/^wr3 and wr2 are a coin flip: 0\.\d points apart, too close/)
     // Kickers take three points.

@@ -123,8 +123,13 @@ export function headOf(id: string, { week, currentWeek, players, board, ranks, s
   const card = cardSteps(scorer.detail(id, week), playing)
   const steps: Part[] = card.steps.map((s) => ({ part: s.part, label: label(s.part, s.label), tenths: tenths(s.points) }))
   const before = steps.length ? tenths(card.total) : 0
-  const from: Part[] = detail?.stats && detail.healthy > 0 && !card.scoreOnly ? pointsFrom(detail.stats, scoring, tenths(detail.healthy), pos) : []
   const going = playing && !card.scoreOnly ? tenths(playing.before) : playing ? 0 : all
+  // Playing hurt and the chance he sits are the same lines here as in the steps.
+  const doubt = steps.filter((s) => s.part === 'hurt' || s.part === 'sits')
+  const well = going - doubt.reduce((s, x) => s + x.tenths, 0)
+  const from: Part[] = !detail?.stats || detail.healthy <= 0 || card.scoreOnly ? []
+    : Math.abs(well - tenths(detail.healthy)) <= 2 ? [...pointsFrom(detail.stats, scoring, well, pos), ...doubt]
+    : pointsFrom(detail.stats, scoring, tenths(detail.healthy), pos)
   const sits = going - from.reduce((s, x) => s + x.tenths, 0)
   if (from.length && sits) from.push({ part: 'sits', label: GENERIC.sits, tenths: sits })
   // Once he's playing, what the game itself has done to his number is a line like any other.
@@ -154,7 +159,7 @@ export const tooCloseTo = (a: Head, b: Head) => b.points > 0 && tossUp(r2(a.poin
 const list = (ids: string[], word = 'and'): Say => ids.flatMap((id, i): Say => [...(i ? [i === ids.length - 1 ? ` ${word} ` : ', '] : []), { id }])
 /** The gap as the numbers on screen have it. */
 export const gapOf = (a: Head, b: Head) => tenths(a.points) - tenths(b.points)
-const pts = (t: number) => `${one(Math.abs(t) / 10)} point${Math.abs(t) === 10 ? '' : 's'}`
+export const pts = (t: number) => `${one(Math.abs(t) / 10)} point${Math.abs(t) === 10 ? '' : 's'}`
 
 export interface WeekRead {
   /** Most points first. */
@@ -202,7 +207,7 @@ export function weekRead(heads: Head[]): WeekRead {
       ],
     }
   }
-  return { ...done, say: [{ id: top.id }, ' has the edge: ', `${pts(gapOf(top, free[1]))} more than `, { id: free[1].id }, '.'] }
+  return { ...done, say: [{ id: top.id }, gapOf(top, free[1]) < 20 ? ' has a slight edge: ' : ' is ahead: ', `${pts(gapOf(top, free[1]))} more than `, { id: free[1].id }, '.'] }
 }
 
 // ── the rest of the season ──────────────────────────────────────────────────
@@ -248,7 +253,7 @@ const RECEIVES = new Set(['RB', 'WR', 'TE'])
 /** The part of his stat line that can be held against another position's. */
 const has = (h: Head, key: string) => (h.detail?.stats ? statRows(h.detail, h.pos).find((r) => r.key === key)?.proj : undefined)
 
-/** What speaks for each of two players, in facts: for a choice the totals can't make. At most four each, what moves the points most first. */
+/** What speaks for each of two players, in facts: for a choice the totals can't make. At most five each, what moves the points most first. */
 export function leans(a: Head, b: Head, scoring: Record<string, number>): { a: string[]; b: string[] } {
   const found: { to: 'a' | 'b'; text: string; worth: number }[] = []
   /** `x` and `y` are theirs, as shown. Above zero speaks for the first. */
@@ -270,7 +275,7 @@ export function leans(a: Head, b: Head, scoring: Record<string, number>): { a: s
     // Some leagues pay a position more for each catch: the same line is then worth more.
     const pays = (h: Head) => (scoring.rec ?? 0) + (scoring[`bonus_rec_${h.pos.toLowerCase()}`] ?? 0)
     const caught = Math.min(has(a, 'rec') ?? 0, has(b, 'rec') ?? 0)
-    add(pays(a) - pays(b), 0.1, (pays(a) - pays(b)) * caught, (to) => `each catch counts for more at his position here (${pair(pays(a), pays(b), (n) => String(r2(n)))(to)} points)`)
+    add(pays(a) - pays(b), 0.1, (pays(a) - pays(b)) * caught, (to) => `each catch counts for more at his position here (${pair(pays(a), pays(b), (n) => String(r2(n)))(to).replace(' to ', ' points to ')})`)
     const yards = (h: Head) => (h.detail?.stats?.rush_yd ?? 0) + (h.detail?.stats?.rec_yd ?? 0)
     if (a.detail?.stats && b.detail?.stats) {
       const both = pair(yards(a), yards(b), whole)
@@ -297,9 +302,12 @@ export function leans(a: Head, b: Head, scoring: Record<string, number>): { a: s
     const [x, y] = [sumOf(a, part), sumOf(b, part)]
     add(x - y, least, (x - y) / 10, (to) => `${name} (${pair(x, y, (n) => (n ? plus(n) : 'nothing'))(to)})`)
   }
+  const [sa, sb] = [sumOf(a, 'sleeper'), sumOf(b, 'sleeper')]
+  if (sa && sb) add(sa - sb, 5, (sa - sb) / 10, (to) => `Sleeper starts him higher (${pair(sa, sb, (n) => one(n / 10))(to)})`)
+  step('espn', 'ESPN likes him better than Sleeper does', 5)
   step('weather', 'loses less to the weather', 2)
   if (a.priced && b.priced) step('books', 'betting lines like him better than Sleeper does', 4)
-  const top = (to: 'a' | 'b') => found.filter((f) => f.to === to).sort((p, q) => q.worth - p.worth).slice(0, 4).map((f) => f.text)
+  const top = (to: 'a' | 'b') => found.filter((f) => f.to === to).sort((p, q) => q.worth - p.worth).slice(0, 5).map((f) => f.text)
   return { a: top('a'), b: top('b') }
 }
 
@@ -367,7 +375,7 @@ export function stillOpen(h: Head): string[] {
   if (ahead.length && h.plays > 0) out.push(`Practice still to come: ${ahead.join(', ')}.`)
   if (h.state === 'off') return out
   if (h.detail?.steps.some((s) => s.part === 'covering')) out.push('Part of his number is for the starter ahead of him possibly being out.')
-  if (h.priced === false && h.pos !== 'DEF') out.push('No betting line on him yet. One could move his number.')
+  if (h.priced === false && h.pos !== 'DEF') out.push(Object.keys(h.detail?.market?.props ?? {}).length ? 'Only a few betting lines on him so far. The rest could move his number.' : 'No betting line on him yet. One could move his number.')
   const sky = h.detail?.market?.weather
   const r = sky && rateWeather(sky)
   if (sky && !sky.roof && !r) out.push('No forecast for his game yet.')
@@ -459,8 +467,11 @@ export function adviceOn(ids: string[], team: SharedTeam, pickups: { id: string;
   const not = (...who: (string | null | undefined)[]) => [...new Set(who.filter((x): x is string => !!x && !on(x)))]
   const both = (a: string, b: string | null | undefined): [string, string] | null => (on(a) && on(b) ? [a, b!] : null)
   const out: Advice[] = []
+  const known = (x: { id: string; drops: string[] }) => both(x.id, team.over[x.id]) ?? both(x.id, x.drops[0])
   for (const s of team.swaps) {
     if (!on(s.in) && !on(s.out)) continue
+    // Part of a pickup told below, which has who he'd start over.
+    if (!team.roster.includes(s.in) && pickups.some((x) => x.id === s.in && known(x))) continue
     const gain = tenths(s.gain)
     if (s.close && s.out) out.push({ key: `t${s.in}`, kind: 'toss', say: ['My team calls ', { id: s.in }, ' or ', { id: s.out }, ` a toss-up${said(s.in, s.out, gain) ? '' : ` (${gain ? pts(gain) : 'nothing'} between them)`}.`], missing: not(s.in, s.out), pair: both(s.in, s.out) })
     else if (!s.close)
@@ -476,9 +487,9 @@ export function adviceOn(ids: string[], team: SharedTeam, pickups: { id: string;
     if (!on(x.id)) continue
     const over = team.over[x.id] ?? null
     out.push({
-      key: `a${x.id}`, kind: 'add', missing: not(over, ...x.drops), pair: both(x.id, over) ?? both(x.id, x.drops[0]),
+      key: `a${x.id}`, kind: 'add', missing: not(over), pair: known(x),
       say: [
-        'My team lists ', { id: x.id }, ` as a pickup worth ${plus(tenths(x.net))} ${unit}`, ...(x.drops.length ? [' if you drop ', ...list(x.drops)] : []),
+        'My team suggests adding ', { id: x.id }, ...(x.drops.length ? [' and dropping ', ...list(x.drops)] : []), ...(said(x.id, over, tenths(x.net)) ? [] : [`: ${plus(tenths(x.net))} ${unit}`]),
         ...(over ? ['. In your best lineup he’d start over ', { id: over }] : []), '.',
       ],
     })

@@ -26,7 +26,8 @@ import { HeadToHead } from './HeadToHead'
 import { NoNumbers } from './NoNumbers'
 import { ProjectionNote } from './ProjectionNote'
 import { LostForGood, Who } from './bits'
-import { Dots, fmt1, gainOf, GradeChip, InjuryTag, PlayerAvatar, plainError, posColor, PosText, PracticeNote, signed, solid, TeamAvatar } from './ui'
+import { plainError } from '../lib/links'
+import { Dots, fmt1, gainOf, GradeChip, InjuryTag, PlayerAvatar, posColor, PosText, PracticeNote, signed, solid, TeamAvatar } from './ui'
 
 export type PlayersTab = 'ranks' | 'trends' | 'compare'
 
@@ -203,7 +204,7 @@ const tradeFor = (id: string, { league, currentWeek, meRosterId, teams }: Pick<P
 
 const Broken = ({ error, retry }: { error: string; retry: () => unknown }) => (
   <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
-    <p className="text-[13px] text-down">Couldn't build the rankings: {plainError(error)}</p>
+    <p className="text-[13px] text-down">Couldn't load the numbers. {plainError(error)}</p>
     <button type="button" onClick={retry} className="mt-3 rounded-full bg-panel-3 px-4 py-2 text-[13px] font-semibold hover:bg-line">
       Try again
     </button>

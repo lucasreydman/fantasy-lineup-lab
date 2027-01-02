@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { useLongTerm } from '../lib/useLongTerm'
 import {
-  adviceOn, bestLineup, comparable, gapOf, headsOf, leans, rangeOf, reasons, seasonRead, seatOf, stillOpen, tooCloseTo, topChance, weekRead,
+  adviceOn, bestLineup, comparable, gapOf, headsOf, leans, rangeOf, reasons, seasonRead, seatOf, stillOpen, tooCloseTo, topChance, pts, weekRead,
   type Advice, type Head, type Reason, type Say, type Seat,
 } from '../lib/headToHead'
 import { HOW_MADE } from '../lib/lazer'
@@ -120,10 +120,12 @@ export function HeadToHead({ league, teams, everyone, players, currentWeek, rosW
   }
   // The choices still open come first.
   const toGo = (p: readonly [Head, Head]) => p.filter((h) => h.state === 'pre').length
-  const pairs = read.order.flatMap((a, i) => read.order.slice(i + 1).map((b) => [a, b] as const)).sort((p, q) => toGo(q) - toGo(p))
+  const all = read.order.flatMap((a, i) => read.order.slice(i + 1).map((b) => [a, b] as const)).sort((p, q) => toGo(q) - toGo(p))
+  // Nobody asks why someone who's out is behind, or weighs a finished game against one to come.
+  const askable = all.filter(([a, b]) => (comparable(a, b, 'steps') || comparable(a, b, 'from')) && (a.state === 'final') === (b.state === 'final'))
+  const pairs = askable.length ? askable : all.slice(0, 1)
   const keyOf = (a: string, b: string) => [a, b].sort().join()
-  const recommended = advice.find((x) => x.pair)?.pair
-  const chosen = pairs.find(([a, b]) => keyOf(a.id, b.id) === pair) ?? (recommended && pairs.find(([a, b]) => keyOf(a.id, b.id) === keyOf(...recommended))) ?? pairs[0]
+  const chosen = pairs.find(([a, b]) => keyOf(a.id, b.id) === pair) ?? pairs[0]
   const starting = heads.filter((h) => seats?.get(h.id)?.mine && seats.get(h.id)!.slot)
   const allStart = n > 1 && starting.length === n
 
@@ -161,7 +163,7 @@ export function HeadToHead({ league, teams, everyone, players, currentWeek, rosW
                     <InjuryTag player={h.player} />
                   </span>
                   <span className="tabular mt-1 text-[20px] leading-tight font-semibold">{fmt1(h.main)}</span>
-                  <span className="text-[11px] leading-tight text-muted">{h.note}</span>
+                  <span className="text-[11px] leading-tight text-muted">{h.state === 'bye' ? 'bye' : h.state === 'off' ? (h.plays > 0 ? 'no projection' : 'not playing') : h.note}</span>
                 </button>
                 <span className="mt-auto flex items-center justify-center pt-1">
                   <button type="button" onClick={() => setFinding({ out: h.id })} className="min-h-9 rounded-full px-2 text-[12px] font-semibold text-brand hover:bg-panel-2">
@@ -190,7 +192,7 @@ export function HeadToHead({ league, teams, everyone, players, currentWeek, rosW
       )}
 
       {n > 0 && (
-        <Card title={week === currentWeek ? 'Start this week' : `Start in Week ${week}`}>
+        <Card title={`${n > 1 ? 'Who’s ahead ' : ''}${week === currentWeek ? 'this week' : `in Week ${week}`}`.replace(/^[ti]/, (c) => c.toUpperCase())}>
           <div className="space-y-2.5 px-4 py-3.5">
             <p className="text-[15px] leading-7 text-pretty">{say(read.say)}</p>
             {read.also.map((x, i) => (
@@ -348,11 +350,11 @@ function AdviceLine({ x, say, full, nameOf }: { x: Advice; say: (x: Say) => Reac
 // ── why ─────────────────────────────────────────────────────────────────────
 
 /** "betting lines +0.9, weather +0.6, and +0.1 from the rest": as many as fit in a sentence, adding up to the gap. */
-function inWords(list: Reason[]) {
-  const top = list.length > 4 ? list.slice(0, 3) : list
+function inWords(list: Reason[], most = 3) {
+  const top = list.length > most + 1 ? list.slice(0, most) : list
   const rest = list.slice(top.length).reduce((s, r) => s + r.gap, 0)
   const words = top.map((r) => `${/^(Sleeper|ESPN)/.test(r.label) ? r.label : r.label[0].toLowerCase() + r.label.slice(1)}\u00a0${plusOf(r.gap)}`)
-  return words.join(', ') + (list.length > top.length ? `, everything else\u00a0${rest ? plusOf(rest) : 'evens out'}` : '')
+  return words.join(', ') + (list.length > top.length ? `, the rest\u00a0${plusOf(rest)}` : '')
 }
 
 function Why({ a, b, scoring, who, nameOf }: { a: Head; b: Head; scoring: Record<string, number>; who: (id: string) => ReactNode; nameOf: (id: string) => string }) {
@@ -376,7 +378,7 @@ function Why({ a, b, scoring, who, nameOf }: { a: Head; b: Head; scoring: Record
       {main.length > 0 ? (
         <p className="text-[14px] leading-7 text-pretty">
           {gap ? <>{who(a.id)} is {close ? 'only ' : ''}{t1(gap)} ahead of {who(b.id)}: </> : <>{who(a.id)} and {who(b.id)} come out the same, by different roads: </>}
-          {inWords(main)}.
+          {[inWords(main.filter((r) => r.gap > 0)), inWords(main.filter((r) => r.gap < 0))].filter(Boolean).join('. Against that: ')}.
         </p>
       ) : (
         <p className="text-[13.5px] leading-7 text-muted">
@@ -384,8 +386,8 @@ function Why({ a, b, scoring, who, nameOf }: { a: Head; b: Head; scoring: Record
         </p>
       )}
       <div className={`grid gap-4 ${from.length && steps.length ? 'lg:grid-cols-2 lg:gap-8' : ''}`}>
-        {from.length > 0 && <Reasons title="Where the points come from" list={from} a={a} b={b} gap={gap} nameOf={nameOf} />}
-        {steps.length > 0 && <Reasons title="How LAZER got to each number" list={steps} a={a} b={b} gap={gap} nameOf={nameOf} />}
+        {from.length > 0 && <Reasons title="Where the points come from" of="from" list={from} a={a} b={b} gap={gap} nameOf={nameOf} />}
+        {steps.length > 0 && <Reasons title="How LAZER got to each number" of="steps" list={steps} a={a} b={b} gap={gap} nameOf={nameOf} />}
       </div>
       {(lean.a.length > 0 || lean.b.length > 0) && (
         <div>
@@ -413,8 +415,9 @@ function Why({ a, b, scoring, who, nameOf }: { a: Head; b: Head; scoring: Record
 }
 
 /** Each reason as a bar toward the player it helps, biggest first. */
-function Reasons({ title, list, a, b, gap, nameOf }: { title: string; list: Reason[]; a: Head; b: Head; gap: number; nameOf: (id: string) => string }) {
+function Reasons({ title, of, list, a, b, gap, nameOf }: { title: string; of: 'steps' | 'from'; list: Reason[]; a: Head; b: Head; gap: number; nameOf: (id: string) => string }) {
   const most = Math.max(...list.map((r) => Math.abs(r.gap)))
+  const same = Math.round(a[of].reduce((s, x) => s + x.tenths, 0) - list.reduce((s, r) => s + (r.a ?? 0), 0))
   const val = (h: Head, x: number | null, r: Reason) => (x === null ? (r.part === 'books' && h.priced === false ? 'no line yet' : '–') : t1(x))
   return (
     <section>
@@ -448,6 +451,13 @@ function Reasons({ title, list, a, b, gap, nameOf }: { title: string; list: Reas
             </li>
           )
         })}
+        {same !== 0 && (
+          <li className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-baseline gap-2 py-2 text-[12.5px] text-muted">
+            <span>{t1(same)}</span>
+            <span>The same for both</span>
+            <span className="text-right">{t1(same)}</span>
+          </li>
+        )}
       </ul>
       <p className="tabular border-t border-line pt-2 text-[12.5px] font-semibold">
         {gap ? `Adds up to ${t1(gap)} for ${nameOf(a.id)}` : 'Adds up to nothing between them'} <span className="font-normal text-muted">({fmt1(a.points)} to {fmt1(b.points)})</span>
@@ -493,7 +503,7 @@ function Ranges({ heads, nameOf }: { heads: Head[]; nameOf: (id: string) => stri
 function SeatLine({ h, seat, who }: { h: Head; seat: Seat; who: (id: string) => ReactNode }) {
   const { mine, slot, over, adds, locked } = seat
   const at = slot && <span className="font-semibold">{SLOT_LABEL[slot] ?? slot}</span>
-  const by = adds === null ? '' : `${fmt1(Math.abs(adds))} points`
+  const by = adds === null ? '' : pts(Math.round(adds * 10))
   if (locked) return <>{slot ? <>is locked in at {at}.</> : mine ? 'has started his game on your bench, so he can’t go in.' : 'has started his game, so he can’t help you this week.'}</>
   if (slot && mine) return <>starts at {at}.{over ? <> Without him it’s {who(over)}, {by} fewer.</> : ` Nobody else can fill in: ${by} fewer without him.`}</>
   if (slot) return <>isn’t on your team. He’d start at {at}{over ? <> over {who(over)}</> : ''}, {by} more.</>
@@ -608,6 +618,8 @@ function Metrics({ heads, week, currentWeek, board, rankings, league, everyone, 
   const rowsOf: Record<Group, () => Row[]> = {
     'This week': () => {
       const game = (h: Head) => h.detail?.market?.game
+      const ahead = (h: Head) => h.state !== 'final' && h.state !== 'live'
+      const missing = (h: Head, what = 'no line yet') => none(game(h) && ahead(h) ? what : '–')
       const out: Row[] = [{ label: heads.every((h) => h.state === 'pre') ? 'Projection' : 'Projection, pace or score', best: 'high', cells: heads.map((h) => ({ value: fmt1(h.points), n: Number(fmt1(h.points)) })) }]
       if (heads.some((h) => h.detail && h.detail.ifPlays > h.points + 0.05 && h.state === 'pre'))
         out.push({ label: 'If he plays', best: 'high', cells: heads.map((h) => (h.detail && h.state === 'pre' ? { value: fmt1(h.detail.ifPlays), n: Number(fmt1(h.detail.ifPlays)) } : none('–'))) })
@@ -616,13 +628,13 @@ function Metrics({ heads, week, currentWeek, board, rankings, league, everyone, 
         out.push({ label: 'Practice', cells: heads.map((h) => { const d = practiceDays(h.player); return d.length ? { value: <span className="text-[11.5px]">{d.map((x) => <span key={x.day} className="block">{x.day} {DAY_WORD[x.mark].toLowerCase()}</span>)}</span> } : none('not listed') }) })
       if (board.lab)
         out.push({ label: 'Sleeper’s projection', best: 'high', cells: heads.map((h) => (h.detail && h.state !== 'bye' ? { value: fmt1(h.detail.sleeper), n: Number(fmt1(h.detail.sleeper)) } : none('–'))) })
-      out.push({ label: 'Opponent', cells: heads.map((h) => { const o = opponentOf(board.projections.get(h.id), week); return o ? { value: o === 'BYE' ? 'Bye' : o } : none('–') }) })
+      out.push({ label: 'Opponent', cells: heads.map((h) => { const o = opponentOf(board.projections.get(h.id), week); const g = game(h); return o ? { value: o === 'BYE' ? 'Bye' : o } : g ? { value: `${g.home ? 'vs' : '@'}\u00a0${g.opp}` } : none('–') }) })
       out.push({ label: 'Kickoff', cells: heads.map((h) => { const k = h.live ? gameLabel(h.live.game) : game(h)?.kickoff ? kickLabel(game(h)!.kickoff) : ''; return k ? { value: <span className="text-[12px]">{k.replace(/\u00a0/g, ' ')}</span> } : none('–') }) })
-      out.push({ label: 'Weather', cells: heads.map((h) => { const w = h.detail?.market?.weather; return !w ? none('–') : w.roof || w.sky ? { value: <span className={`text-[12px] ${weatherHurts(w, h.pos) ? 'text-down' : ''}`}>{weatherShort(w) ?? weatherTitle(w)}</span> } : none('no forecast yet') }) })
-      out.push({ label: 'His team’s expected score', best: 'high', cells: heads.map((h) => (game(h)?.implied == null ? none(game(h) ? 'no line yet' : '–') : { value: game(h)!.implied, n: h.pos === 'DEF' ? undefined : game(h)!.implied! })) })
-      if (heads.some((h) => h.pos === 'DEF')) out.push({ label: 'Opponent’s expected score', best: 'low', cells: heads.map((h) => (game(h)?.oppImplied == null ? none(game(h) ? 'no line yet' : '–') : { value: game(h)!.oppImplied, n: h.pos === 'DEF' ? game(h)!.oppImplied! : undefined })) })
-      out.push({ label: 'Spread', cells: heads.map((h) => (game(h)?.spread == null ? none(game(h) ? 'no line yet' : '–') : { value: spreadText(game(h)!.spread!) })) })
-      out.push({ label: 'Over/under', cells: heads.map((h) => (game(h)?.total == null ? none(game(h) ? 'no line yet' : '–') : { value: game(h)!.total })) })
+      out.push({ label: 'Weather', cells: heads.map((h) => { const w = h.detail?.market?.weather; return !w ? none('–') : w.roof || w.sky ? { value: <span className={`text-[12px] ${weatherHurts(w, h.pos) ? 'text-down' : ''}`}>{weatherShort(w) ?? weatherTitle(w)}</span> } : none(ahead(h) ? 'no forecast yet' : '–') }) })
+      out.push({ label: 'His team’s expected score', best: 'high', cells: heads.map((h) => (game(h)?.implied == null ? missing(h) : { value: game(h)!.implied, n: h.pos === 'DEF' ? undefined : game(h)!.implied! })) })
+      if (heads.some((h) => h.pos === 'DEF')) out.push({ label: 'Opponent’s expected score', best: 'low', cells: heads.map((h) => (game(h)?.oppImplied == null ? missing(h) : { value: game(h)!.oppImplied, n: h.pos === 'DEF' ? game(h)!.oppImplied! : undefined })) })
+      out.push({ label: 'Spread', cells: heads.map((h) => (game(h)?.spread == null ? missing(h) : { value: spreadText(game(h)!.spread!) })) })
+      out.push({ label: 'Over/under', cells: heads.map((h) => (game(h)?.total == null ? missing(h) : { value: game(h)!.total })) })
       return out
     },
     'Projected stats': () => {

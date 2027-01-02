@@ -26,7 +26,8 @@ import { nameWrap, shortName } from './PlayerRow'
 import { CompareSwitch, VsSleeper } from './Compare'
 import { NoNumbers, PlainRoster } from './NoNumbers'
 import { ProjectionNote } from './ProjectionNote'
-import { Dots, fmt1, glue, InjuryTag, PlayerAvatar, PosText, plainError, PracticeNote, SlotBadge, solid, TeamAvatar } from './ui'
+import { plainError } from '../lib/links'
+import { Dots, fmt1, glue, InjuryTag, PlayerAvatar, PosText, PracticeNote, SlotBadge, solid, TeamAvatar } from './ui'
 
 interface Props {
   league: League
@@ -224,7 +225,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
   if (error || loadError)
     return (
       <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
-        <p className="text-[13px] text-down">Couldn't load the matchup: {plainError(error ?? loadError ?? '')}</p>
+        <p className="text-[13px] text-down">Couldn't load the matchup. {plainError(error ?? loadError ?? '')}</p>
         <button
           type="button"
           onClick={() => {

@@ -24,7 +24,8 @@ import { Loader } from './Loader'
 import { NoNumbers } from './NoNumbers'
 import { ProjectionNote } from './ProjectionNote'
 import { shortName } from './PlayerRow'
-import { Dots, fmt1, PlayerAvatar, plainError, PosText, signed, TeamAvatar } from './ui'
+import { plainError } from '../lib/links'
+import { Dots, fmt1, PlayerAvatar, PosText, signed, TeamAvatar } from './ui'
 
 interface Props {
   league: League
@@ -312,7 +313,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
   if (error)
     return (
       <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
-        <p className="text-[13px] text-down">Couldn't build the rankings: {plainError(error)}</p>
+        <p className="text-[13px] text-down">Couldn't build the rankings. {plainError(error)}</p>
         <button
           type="button"
           onClick={() => {
