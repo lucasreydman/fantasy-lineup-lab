@@ -1,8 +1,8 @@
 import type { InjurySnapshot } from '../../shared/injuries'
 import type { MarketSnapshot } from '../../shared/market'
 import { gameStatus, isLastPractice, mergeReports, outIsOld, playChance, playingHurt, practiceDue, sleeperPractice, thisWeeks, type InjuryReport } from '../../shared/whoPlays'
-import { buildBlendCtx, matchRows } from './blend'
 import { getJson, loadMarket } from './market'
+import { buildOddsCtx, matchRows } from './odds'
 import { withLiveInjuries } from './sleeper'
 import type { Player, ThisWeek } from './types'
 
@@ -18,7 +18,7 @@ export function withReports(
   market: MarketSnapshot | null,
   now = Date.now(),
 ): Map<string, Player> {
-  const ctx = market ? buildBlendCtx(market, null, players) : null
+  const ctx = market ? buildOddsCtx(market, players) : null
   const byId = new Map<string, InjuryReport>()
   // Two rows for one player: NFL.com spells his name another way. ESPN's row has the id.
   for (const [id, rows] of matchRows(reports, players))
@@ -26,7 +26,7 @@ export function withReports(
 
   let out: Map<string, Player> | null = null
   for (const p of players.values()) {
-    const kickoff = p.team ? ctx?.gamesByTeam.get(p.team)?.kickoff : undefined
+    const kickoff = p.team ? ctx?.kickoffs.get(p.team) : undefined
     const listed = byId.get(p.id)
     const r = listed && thisWeeks(listed, kickoff, now)
     const espn = ctx?.espnById.get(p.id)?.status

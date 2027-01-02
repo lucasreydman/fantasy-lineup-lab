@@ -117,7 +117,7 @@ export function Settings({ account, league, team, mode, onMode, onColors, onLeag
               ))}
             </div>
             <p className="mt-2 text-[12px] text-muted">
-              {mode === 'lab' ? 'A blend of sportsbook odds, ESPN and Sleeper.' : 'The same numbers you see in Sleeper.'}{' '}
+              {mode === 'lab' ? 'From Sleeper, ESPN, sportsbooks, injury reports and the weather.' : 'The same numbers you see in Sleeper.'}{' '}
               <button type="button" onClick={() => setOver('how')} className="relative font-semibold text-brand after:absolute after:-inset-x-2 after:-inset-y-3 after:content-[''] hover:underline">
                 How Lineup Lab's work
               </button>

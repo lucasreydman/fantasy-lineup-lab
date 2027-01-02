@@ -213,23 +213,23 @@ describe('finished weeks', () => {
     // A week of stats that can't be had is the tab's to report, not a crash.
     await preloadAdvice({ season: '2026', settings: { playoff_week_start: 15, playoff_teams: 6 }, roster_positions: ['QB'] } as unknown as League, 16)
     expect(asked.map((u) => u.match(/(projections|stats)\/nfl\/2026\/(\d+)/)!.slice(1).join(' '))).toEqual(
-      expect.arrayContaining(['projections 12', 'projections 15', 'projections 16', 'projections 17', 'stats 1', 'stats 15']),
+      expect.arrayContaining(['projections 16', 'projections 17', 'stats 1', 'stats 15']),
     )
-    expect(asked).toHaveLength(21)
+    expect(asked).toHaveLength(17)
     await getWeekProjections('2026', [16, 17])
-    expect(asked).toHaveLength(21)
+    expect(asked).toHaveLength(17)
     await expect(getWeekStats('2026', [15])).rejects.toThrow('500')
   })
 })
 
-describe('past weeks a backup is held by', () => {
-  it("don't keep the page waiting when one stalls", async () => {
+describe('a player hurt past this week', () => {
+  it("has no line before Sleeper expects him back, and a date on his next game says nothing", async () => {
     const { getWeekProjections } = await import('./sleeper')
-    reply = (url) => (/\/2026\/1[2-5]\?/.test(url) ? new Promise(() => {}) : restOfWeek)
-    const started = Date.now()
-    expect((await getWeekProjections('2026', [16], false, true)).size).toBeGreaterThan(0)
-    expect(Date.now() - started).toBeLessThan(4_500)
-  }, 8_000)
+    const back = (player_id: string, injury_return_date: string) => ({ player_id, stats: { rush_yd: 80 }, opponent: 'BUF', team: 'NYJ', date: '2026-12-27', player: { position: 'RB', metadata: { injury_return_date } } })
+    reply = () => [back('out', '2027-02-15'), back('soon', '2026-12-27'), ...restOfWeek]
+    const all = await getWeekProjections('2026', [16], false, true)
+    expect([all.get('out')![16], all.get('soon')![16]?.stats]).toEqual([undefined, { rush_yd: 80 }])
+  })
 })
 
 describe('defenders', () => {

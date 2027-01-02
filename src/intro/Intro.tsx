@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { calledName, readAccount } from '../lib/account'
 import { still, wait } from '../lib/arrive'
 import { openingLeagueIn } from '../lib/early'
-import { loadBlendFeeds } from '../lib/market'
+import { loadLazer } from '../lib/lazer'
+import { loadMarket } from '../lib/market'
 import { markRefreshed, wantsFresh } from '../lib/refresh'
 import { loadReports } from '../lib/reports'
 import { getPlayers } from '../lib/sleeper'
@@ -23,7 +24,7 @@ const ready = () => !wait.on && !document.querySelector('#root .splash')
 
 /** After "Refresh and check for updates": the downloads the page is using, not new ones. Notes the time once they're all in. */
 const feeds = () =>
-  Promise.allSettled([openingLeagueIn(), getPlayers(), loadBlendFeeds(), loadReports()]).then((all) => {
+  Promise.allSettled([openingLeagueIn(), getPlayers(), loadLazer(), loadMarket(), loadReports()]).then((all) => {
     if (all.every((x) => x.status === 'fulfilled')) markRefreshed()
   })
 

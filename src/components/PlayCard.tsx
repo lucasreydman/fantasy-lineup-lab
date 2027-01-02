@@ -1,4 +1,4 @@
-import type { BlendResult } from '../lib/blend'
+import type { Detail } from '../lib/lazer'
 import { DAY_WORD, oddsReason, practiceDays, type DayMark } from '../lib/playOdds'
 import { percentOf } from '../lib/percent'
 import type { Player } from '../lib/types'
@@ -12,7 +12,7 @@ const TONE: Record<DayMark, string> = { missed: 'text-down', limited: 'text-warn
 export const inDoubt = (p: Player | undefined) => !!p?.week && !p.week.carried && (!!p.week.status || /[NLP]/.test(p.week.days ?? ''))
 
 /** His chance of playing this week, and everything it comes from. */
-export function PlayCard({ player, blend }: { player: Player; blend: BlendResult | null }) {
+export function PlayCard({ player, blend }: { player: Player; blend: Detail | null }) {
   const w = player.week!
   const days = practiceDays(player)
   const sure = w.plays >= 1

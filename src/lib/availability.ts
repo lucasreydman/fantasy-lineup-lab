@@ -206,7 +206,7 @@ export interface AvailabilityCtx {
 }
 
 /**
- * Weeks after the current one, scaled for who's hurt now: a hurt player's projection times his
+ * For Sleeper's numbers only: LAZER's have their own odds in them already. Weeks after the current one, scaled for who's hurt now: a hurt player's projection times his
  * chance of playing (and the points he keeps if he does), and the next man up at his position
  * on his NFL team gets the measured share of what the starter would miss.
  */
@@ -270,8 +270,7 @@ export function withAvailability(base: Scorer, ctx: AvailabilityCtx): Scorer & {
         const pts = base.points(x, week)
         if (pts > best) [next, best] = [x, pts]
       }
-      // A book's line on the backup already counts the starter's chances.
-      if (next && !base.priced?.(next, week)) out.set(next, (out.get(next) ?? 0) + share * (1 - a.plays) * raw)
+      if (next) out.set(next, (out.get(next) ?? 0) + share * (1 - a.plays) * raw)
     }
     // Sleeper sometimes has no line at all for a starter who's out, and his backups back at a backup's
     // points. He isn't expected to play (`ruledOut`), so they're worth what they're projected this week, without him.
@@ -287,7 +286,7 @@ export function withAvailability(base: Scorer, ctx: AvailabilityCtx): Scorer & {
       // Nobody with a line that week is a bye, or no projections yet.
       const gains = ids.flatMap((id) => {
         const gain = base.proj(id, ctx.week) - base.proj(id, week)
-        return base.proj(id, week) > 0 && gain > 0 && availability(id, week).plays >= 0.9 && !base.priced?.(id, week) ? [{ id, gain }] : []
+        return base.proj(id, week) > 0 && gain > 0 && availability(id, week).plays >= 0.9 ? [{ id, gain }] : []
       })
       const sum = gains.reduce((s, g) => s + g.gain, 0)
       // Between them they can't pick up more than what's missing.
@@ -314,19 +313,8 @@ export function withAvailability(base: Scorer, ctx: AvailabilityCtx): Scorer & {
     const x = points(id, ctx.week)
     return { ...lv, proj: x, before: x, ahead: x, total: x, plays: availability(id, ctx.week).plays }
   }
-  const detail: Scorer['detail'] = (id, week) => {
-    const d = base.detail(id, week)
-    if (!d || week !== ctx.week || !moved(id)) return d
-    const cover = covers(id, week)
-    const x = points(id, week)
-    const health = Math.round((x - cover - d.points) * 100) / 100
-    return {
-      ...d, points: x, ifPlays: d.ifPlays + cover,
-      contrib: { ...d.contrib, ...(health && { health: (d.contrib.health ?? 0) + health }), ...(cover && { covering: (d.contrib.covering ?? 0) + cover }) },
-    }
-  }
   return {
-    ...base, points, proj: adjust(base.proj), ahead: adjust(base.ahead), availability, covers, live, detail,
+    ...base, points, proj: adjust(base.proj), ahead: adjust(base.ahead), availability, covers, live,
     ifPlays: (id, week) => base.ifPlays(id, week) + (week === ctx.week ? covers(id, week) : 0),
   }
 }

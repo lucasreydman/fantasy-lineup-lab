@@ -1,3 +1,5 @@
+// KEPT FOR LAZER: its recorder reads this address in production. The app shows its practice days and quotes; the odds he plays are LAZER's.
+// Don't remove or change it until LAZER reads the sources itself.
 // GET /api/injuries: this week's practice reports and game statuses, from ESPN's injury feed
 // NFL.com's official report and the teams' own day-by-day ones. Any of them failing leaves the rest standing.
 

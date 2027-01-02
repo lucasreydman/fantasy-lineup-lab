@@ -39,7 +39,7 @@ function NumberKey({ lab, onClose }: { lab: boolean; onClose: () => void }) {
             <Source word="Points">Sleeper's live stats, in your league's scoring.</Source>
             <Source word="Projections">
               {lab
-                ? "Lineup Lab's: Sleeper's and ESPN's averaged, then adjusted for sportsbook prices and his chance of playing. Tap a player to see how his was worked out."
+                ? "Lineup Lab's: Sleeper's and ESPN's averaged, then adjusted for sportsbook prices, the weather and his chance of playing. They move through the week as news comes in. Tap a player to see how his was worked out."
                 : "Sleeper's, in your league's scoring."}{' '}
               You can change which to use in Settings.
             </Source>

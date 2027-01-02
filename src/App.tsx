@@ -20,6 +20,7 @@ import { gameLabel, useLive, type LiveWeek } from './lib/live'
 import { withLineups } from './lib/liveMatchup'
 import type { SharedPickups } from './lib/trade'
 import { buildTeams, getLeague, getMatchupRows, getPlayers, getRosters, getState, getWeekProjections, leagueAvatar, NoProjections, olderPlayers, preloadAdvice, preloadProjections, leagueLabel, startsDefenders } from './lib/sleeper'
+import { useLazer, withLazer } from './lib/lazer'
 import { withCurrentInjuries } from './lib/reports'
 import type { ProjectionMode } from './lib/scoring'
 import { markTourSeen, tourSeen } from './lib/tour'
@@ -631,6 +632,16 @@ export default function App() {
     setLoaded({ ...loaded, mine: rosterId, initial })
   }
 
+  // Who plays this week, by the same word as the numbers.
+  const { lazer } = useLazer(refresh)
+  const known = loaded?.players
+  const players = useMemo(
+    () => (known && lazer && !loaded.league.replay && String(lazer.week.season) === loaded.league.season ? withLazer(known, lazer, loaded.currentWeek) : (known ?? NOBODY)),
+    [known, lazer, loaded?.league.replay, loaded?.league.season, loaded?.currentWeek],
+  )
+  // A replay and a finished season are past weeks, which only Sleeper still has numbers for.
+  const shownMode: ProjectionMode = loaded?.league.replay || over ? 'sleeper' : mode
+
   const chooseMode = (m: ProjectionMode) => {
     setMode(m)
     safeSet(MODE_KEY, m)
@@ -790,7 +801,7 @@ export default function App() {
                 key={`over:${loaded.league.league_id}`}
                 league={loaded.league}
                 teams={loaded.teams}
-                players={loaded.players}
+                players={players}
                 meRosterId={loaded.mine}
                 over={over}
                 userId={accountId}
@@ -809,7 +820,7 @@ export default function App() {
               <NotStarted
                 league={loaded.league}
                 team={me!}
-                players={loaded.players}
+                players={players}
                 why={waiting}
                 view={view}
                 title={VIEWS.find((v) => v.id === view)!.label}
@@ -825,10 +836,10 @@ export default function App() {
                   league={loaded.league}
                   teams={stillIn}
                   everyone={loaded.teams}
-                  players={loaded.players}
+                  players={players}
                   currentWeek={loaded.currentWeek}
                   meRosterId={loaded.mine}
-                  mode={mode}
+                  mode={shownMode}
                   onNavigate={onNavigate}
                   active={view === 'team'}
                   onMyPickups={shareMyPickups}
@@ -843,11 +854,11 @@ export default function App() {
                   key={loaded.league.league_id}
                   league={loaded.league}
                   teams={loaded.teams}
-                  players={loaded.players}
+                  players={players}
                   currentWeek={over ? finalWeek(loaded.league) : loaded.currentWeek}
                   over={over}
                   meRosterId={loaded.mine}
-                  mode={mode}
+                  mode={shownMode}
                   active={view === 'matchup'}
                   pick={game && game.leagueId === loaded.league.league_id ? game.key : null}
                   onPick={pickGame}
@@ -862,10 +873,10 @@ export default function App() {
                   key={loaded.league.league_id}
                   league={loaded.league}
                   teams={asSet}
-                  players={loaded.players}
+                  players={players}
                   currentWeek={loaded.currentWeek}
                   initial={loaded.initial}
-                  mode={mode}
+                  mode={shownMode}
                   onStateChange={onLab}
                   live={live}
                   refresh={refresh}
@@ -881,10 +892,10 @@ export default function App() {
                   everyone={loaded.teams}
                   nflSeason={state.season}
                   active={view === 'players'}
-                  players={loaded.players}
+                  players={players}
                   currentWeek={loaded.currentWeek}
                   meRosterId={loaded.mine}
-                  mode={mode}
+                  mode={shownMode}
                   live={live}
                   refresh={refresh}
                   undrafted={waiting === 'draft'}
@@ -898,10 +909,10 @@ export default function App() {
                   key={loaded.league.league_id}
                   league={loaded.league}
                   teams={asSet}
-                  players={loaded.players}
+                  players={players}
                   currentWeek={loaded.currentWeek}
                   meRosterId={loaded.mine}
-                  mode={mode}
+                  mode={shownMode}
                   onOpenGame={openGame}
                   active={view === 'power'}
                   live={live}
@@ -916,7 +927,7 @@ export default function App() {
                   league={loaded.league}
                   nflSeason={state.season}
                   teams={loaded.teams}
-                  players={loaded.players}
+                  players={players}
                   currentWeek={loaded.currentWeek}
                   seasonStart={loaded.league.season === state.season ? state.season_start_date : undefined}
                   meRosterId={loaded.mine}
@@ -1082,6 +1093,7 @@ const Opening = ({ then }: { then?: string }) => <Loader id="page" then={then} b
 /** Projections and sportsbook lines are fetched again this often. */
 const SLOW_BEAT = 5 * 60_000
 /** Injury tags and practice reports, this often. */
+const NOBODY = new Map<string, Player>()
 const INJURY_BEAT = 3 * 60_000
 
 /** In the header: the game that's on right now, or that the week's scores are all in. */

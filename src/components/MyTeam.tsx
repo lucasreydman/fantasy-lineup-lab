@@ -23,7 +23,8 @@ import { useLeagueBoard } from '../lib/useProjections'
 import type { SharedPickups } from '../lib/trade'
 import { BEST_BALL_LOW, Card, Empty, LostForGood, WeekNav, Who } from './bits'
 import { NumberKeyButton } from './NumberKey'
-import { BoardSheet, opponentOf, weatherOf } from './BoardSheet'
+import { weatherAt } from '../lib/lazer'
+import { BoardSheet, opponentOf } from './BoardSheet'
 import { WeatherMark } from './Weather'
 import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
@@ -332,7 +333,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
             {opp && (
               <span className="text-faint">
                 {opp === 'BYE' ? 'bye' : opp}
-                {opp !== 'BYE' && (!lv || lv.state === 'pre') && <WeatherMark weather={weatherOf(board, p, w)} pos={pos} />}
+                {opp !== 'BYE' && (!lv || lv.state === 'pre') && <WeatherMark weather={weatherAt(board.lazer, p, w)} pos={pos} />}
               </span>
             )}
             {when && <span className={lv?.state === 'live' ? 'font-semibold text-up' : 'text-faint'}>{when}</span>}
@@ -685,7 +686,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
             {null}
           </Picker>
         </div>
-        <ProjectionNote mode={mode} blend={board.blend} />
+        <ProjectionNote mode={mode} replay={league.replay} />
       </div>
 
       {(todo.moves.length > 0 || todo.add || waiting.length > 0 || todo.forWeek || (!noGame && !weekDone)) && (

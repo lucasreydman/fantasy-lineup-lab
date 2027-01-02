@@ -1,0 +1,174 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import cases from '../../shared/lazer/cases.json'
+// @ts-expect-error plain JavaScript, kept as LAZER ships it
+import { good } from '../../shared/lazer/check.mjs'
+import { pointsOf, viewOf, type Copy, type LaterPlayer, type Manifest, type WeekPlayer } from '../../shared/lazer/lazer'
+import { ageText, lazerGap, lazerNotes, newer, withLazer, withOpponents, type Lazer } from './lazer'
+import { buildLive } from './live'
+import { chanceToPlay } from './playerRanks'
+import { makeScorer, withLive } from './scoring'
+import type { Player, PlayerProjections } from './types'
+
+const PPR = { rec: 1, rec_yd: 0.1, rush_yd: 0.1 }
+const row = (over: Partial<WeekPlayer> = {}): WeekPlayer => ({
+  team: 'DAL', opp: 'TB', pos: 'WR', stats: { rec: 6, rec_yd: 80 }, plays: 1, hurt: 1, status: null, reasons: [], priced: true,
+  steps: [{ part: 'sleeper', delta: { rec: 5, rec_yd: 70 } }, { part: 'books', delta: { rec: 1, rec_yd: 10 } }], baselines: { sleeper: { rec: 5, rec_yd: 70 }, espn: null }, ...over,
+})
+const later = (over: Partial<LaterPlayer> = {}): LaterPlayer => ({ team: 'DAL', opp: 'NYG', pos: 'WR', stats: { rec: 5, rec_yd: 50 }, plays: 1, kept: 1, ...over })
+const manifest = (over: Partial<Manifest> = {}) => ({ contract: 1, snapshot: 's1', season: 2026, week: 17, generatedAt: 0, model: 'v0.1', changedAt: 0, checkedAt: 1000, expiresAt: 2_000_000, status: 'ok', heldGames: [], sources: {}, files: {}, ...over }) as Manifest
+const game = { home: 'DAL', away: 'TB', kickoff: 5000, state: 'pre', neutral: false, roof: null, venue: null, sky: { temp: 60, wind: 18, gust: 20, rain: 0, snow: 0, chance: 0, cloudy: false, night: false }, lines: { kambi: { spread: -1, total: 40, homeTT: null, awayTT: null }, pinnacle: { spread: -3, total: 50, homeTT: 29, awayTT: 24 } }, frozenAt: null }
+const lazer = (now: Record<string, WeekPlayer | null>, next: Record<string, LaterPlayer | null> = {}, games: object[] = [game]) =>
+  ({ week: { season: 2026, week: 17, games, players: now }, ros: { season: 2026, week: 17, weeks: { 18: next } }, before: null }) as unknown as Lazer
+const player = (id: string, over: Partial<Player> = {}) => ({ id, first: 'A', last: id, pos: 'WR', positions: ['WR'], team: 'DAL', injury: null, status: 'Active', bodyPart: null, injuryNotes: null, ...over }) as Player
+const people = (...ps: Player[]) => new Map(ps.map((p) => [p.id, p]))
+const scorer = (l: Lazer, players = people(player('a')), projections = new Map<string, PlayerProjections>()) => makeScorer(projections, PPR, { lazer: l, players, lab: true })
+
+describe("LAZER's contract", () => {
+  it('is the copy LAZER ships, unedited', () => expect(good()).toBe(true))
+  it('scores every example the way LAZER does', () => {
+    for (const c of cases.cases as unknown as { name: string; player: WeekPlayer; scoring: keyof typeof cases.scoring; want: object }[])
+      if (c.player) expect(pointsOf(c.player, cases.scoring[c.scoring] as Record<string, number>), c.name).toEqual(c.want)
+  })
+})
+
+describe("LAZER's numbers in a league's scoring", () => {
+  it('are shown as they are, with steps that add up to them', () => {
+    const s = scorer(lazer({ a: row({ plays: 0.57, hurt: 0.95 }) }))
+    const d = s.detail('a', 17)!
+    expect(d).toMatchObject({ points: 7.58, ifPlays: 13.3, healthy: 14, sleeper: 12 })
+    expect(d.steps.map((x) => x.label)).toEqual(['Sleeper’s projection', 'Betting lines', 'Playing hurt', 'Only 57% to play'])
+    expect(d.steps.reduce((t, x) => t + x.points, 0)).toBeCloseTo(d.points, 5)
+    expect(chanceToPlay(s, 17)('a', 17)).toBeCloseTo(0.57, 2)
+  })
+  it('count the odds of a return once', () => {
+    const out = player('a', { injury: 'Out' })
+    const s = scorer(lazer({ a: row({ plays: 0, status: 'Out' }) }, { a: later({ plays: 0.5, kept: 0.8 }) }), people(out))
+    expect([s.points('a', 17), s.points('a', 18)]).toEqual([0, 4])
+    expect(s.availability!('a', 18)).toEqual({ plays: 0.5, kept: 0.8 })
+    // The simulation gets the full line, and the odds apart.
+    expect(s.detail('a', 18)!.healthy).toBe(10)
+    expect(s.detail('a', 17)!.steps.at(-1)).toMatchObject({ label: 'Ruled out', points: -14 })
+  })
+  it('give nothing to someone LAZER has no line for, whatever Sleeper says', () => {
+    const s = scorer(lazer({ b: row() }, { b: later() }), people(player('a', { injury: 'IR' })), new Map([['a', { 17: { stats: { rec: 9 }, opponent: 'TB' } }]]))
+    expect(s.points('a', 17)).toBe(0)
+    expect(s.detail('a', 17)).toMatchObject({ sleeper: 9, steps: [] })
+    expect(s.availability!('a', 18).plays).toBe(0)
+  })
+  it('have the sharpest book on his game, and the sky', () => {
+    const m = scorer(lazer({ a: row() })).detail('a', 17)!.market!
+    expect(m.game).toMatchObject({ source: 'pinnacle', spread: -3, implied: 26.5, oppImplied: 23.5 })
+    expect(m).toMatchObject({ rank: { team: 'DAL', at: 1, of: 2 }, weather: { sky: { wind: 18 } }, props: null })
+  })
+  it("say what moved them, and the lines they used, once LAZER sends those", () => {
+    const a = row({
+      moves: [{ at: 9, part: 'health', delta: {}, plays: [0.5, 1] }, { at: 8, part: 'books', delta: { rec_yd: 12 } }, { at: 7, part: 'espn', delta: { rec_yd: 0.1 } }],
+      lines: { rec_yds: { line: 79.5, over: 0.5, books: ['pinnacle'], at: 1 } },
+    })
+    const d = scorer(lazer({ a, b: row() }), people(player('a'), player('b')))
+    expect(d.detail('a', 17)!.moves).toEqual([{ at: 9, label: 'Word on his health', points: 0, plays: [0.5, 1] }, { at: 8, label: 'Betting lines moved', points: 1.2 }])
+    expect(d.detail('a', 17)!.market!.props!.rec_yds).toMatchObject({ line: 79.5, books: 1, sources: ['pinnacle'] })
+    expect(d.detail('b', 17)!.market!.props).toEqual({})
+  })
+  it('stay put in a game under way, with only the time left taken from them', () => {
+    const clock = { home: 'DAL', away: 'TB', kickoff: 5000, state: 'live' as const, left: 0.5, period: 3, clock: '', halftime: false, homeScore: 0, awayScore: 0 }
+    const live = buildLive('2026', 17, [clock], [{ player_id: 'a', team: 'DAL', opponent: 'TB', stats: { gp: 1, rec: 2, rec_yd: 30 } }] as never)
+    const s = withLive(scorer(lazer({ a: row({ plays: 0.5 }) })), live, people(player('a')), PPR)
+    // On the field: the odds he'd sit are gone. 5 so far, and half of 14.
+    expect(s.live('a')).toMatchObject({ actual: 5, before: 7, proj: 14, total: 12 })
+  })
+})
+
+describe('who plays', () => {
+  it("is LAZER's word, over the reports' practice days", () => {
+    const p = player('a', { injury: 'Questionable', week: { status: 'Questionable', fromReport: false, practice: 'limited', cleared: false, plays: 0.8, days: 'NL', on: ['Wed', 'Thu'], hurt: 0.9 } })
+    expect(withLazer(people(p), lazer({ a: row({ plays: 0.57, status: 'Questionable' }) }), 17).get('a')!.week).toEqual({ status: 'Questionable', fromReport: false, practice: 'limited', cleared: false, plays: 0.57, days: 'NL', on: ['Wed', 'Thu'] })
+    const sent = withLazer(people(p), lazer({ a: row({ plays: 0.57, status: 'Out', carried: true, report: { days: 'F', on: ['Wed'] } }) }), 17).get('a')!.week
+    expect(sent).toMatchObject({ status: 'Out', fromReport: true, days: 'F', on: ['Wed'], practice: null, carried: true })
+  })
+  it('leaves a game under way, a healthy player and other weeks alone', () => {
+    const all = people(player('a', { injury: 'Out' }), player('b'))
+    const l = lazer({ a: row({ plays: 0.5, status: 'Questionable', frozenAt: 1 }), b: row() })
+    expect([...withLazer(all, l, 17).values()].map((p) => p.week)).toEqual([undefined, undefined])
+    expect(withLazer(all, l, 16)).toBe(all)
+  })
+  it('gives an opponent to someone only LAZER has a line on', () => {
+    expect(withOpponents(new Map(), lazer({ a: row({ team: 'TB', opp: 'DAL' }), b: null }, { a: later() }), [17, 18]).get('a')).toEqual({ 17: { stats: {}, opponent: 'DAL', away: true }, 18: { stats: {}, opponent: 'NYG' } })
+  })
+})
+
+describe('when something is missing', () => {
+  const copy = (m: Partial<Manifest>) => ({ manifest: manifest(m) }) as Copy
+  it('no numbers, the wrong season or an empty week stop the page, in words', () => {
+    expect(lazerGap(null, '/api/lazer unavailable (503)', '2026', [17])).toBe("Lineup Lab's projections can't be reached right now (error 503). Nothing else is shown in their place.")
+    expect(lazerGap(null, 'Failed to fetch', '2026', [17])).not.toContain('fetch')
+    const l = lazer({ a: row() })
+    expect(lazerGap(l, null, '2027', [1])).toContain('2027 season')
+    expect(lazerGap(l, null, '2026', [17, 18])).toContain('Week 18')
+    expect(lazerGap(l, null, '2026', [17])).toBeNull()
+  })
+  it('old numbers say how old by this clock, and an older copy never replaces a newer one', () => {
+    expect(lazerNotes(viewOf(copy({}), 1000))).toEqual([])
+    expect(lazerNotes(viewOf(copy({}), 3 * 3_600_000, 'down'))).toEqual(['These projections were last checked 3 hours ago, so they may miss the latest news.'])
+    expect(lazerNotes(viewOf(copy({}), 301_000, 'down'))).toEqual(["Couldn't get newer projections just now. These were checked 5 minutes ago."])
+    expect([newer(manifest(), manifest({ checkedAt: 999 })), newer(manifest(), manifest({ checkedAt: 1000 }))]).toEqual([false, true])
+    expect([30_000, 3_600_000, 50 * 3_600_000].map(ageText)).toEqual(['1 minute', '1 hour', '2 days'])
+  })
+  it('a source that is out is named with what it costs, and one nobody uses is not', () => {
+    const source = { ok: false, at: null, count: 0, warnAfter: 0, errorAfter: 0, error: 'x' }
+    const sources: Manifest['sources'] = {
+      espn_projections: { ...source, at: 1, use: 'last good', effect: 'last good rows used' },
+      pinnacle: { ...source, use: 'none', effect: 'Fewer betting lines in the numbers' },
+      bovada: { ...source, use: 'none', effect: 'none', unused: true },
+    }
+    const notes = lazerNotes(viewOf(copy({ sources, status: 'degraded' }), 1000))
+    expect(notes).toHaveLength(2)
+    expect(notes[0]).toBe('Pinnacle’s lines are missing. Fewer betting lines in the numbers.')
+    expect(notes[1]).toMatch(/^ESPN’s projections are from .*: the latest read failed\.$/)
+  })
+})
+
+describe('/api/lazer', () => {
+  const saved = new Map<string, unknown>()
+  let answer: (path: string) => Response | Promise<Response>
+  const sha = async (s: string) => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))).toString('hex')
+  const serve = async () => {
+    const file = (name: string, more: object) => JSON.stringify({ contract: 1, snapshot: 's1', season: 2026, week: 17, ...more, name })
+    const files = { week: file('week', { games: [], players: {} }), ros: file('ros', { weeks: {} }) }
+    const m = manifest({ files: { week: { path: '', sha256: await sha(files.week) }, ros: { path: '', sha256: await sha(files.ros) } } })
+    return (path: string) => (path.includes('state/nfl') ? Response.json({ season: '2026', season_type: 'regular', week: 17, leg: 17 }) : path.includes('manifest') ? Response.json(m) : new Response(path.includes('/ros') ? files.ros : files.week))
+  }
+  const get = async () => {
+    const { GET } = await import('../../api/lazer')
+    return async () => {
+      const r = await GET()
+      return { status: r.status, cache: r.headers.get('cache-control'), body: await r.json() }
+    }
+  }
+  beforeEach(() => {
+    vi.resetModules()
+    saved.clear()
+    vi.useFakeTimers({ toFake: ['Date'], now: 2000 })
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.doMock('@vercel/oidc', () => ({ getVercelOidcToken: async () => 'token' }))
+    vi.doMock('@vercel/functions', () => ({ getCache: () => ({ get: async (k: string) => saved.get(k), set: async (k: string, v: unknown) => void saved.set(k, v) }) }))
+    vi.stubGlobal('fetch', async (url: string) => answer(url))
+  })
+  afterEach(() => void (vi.useRealTimers(), vi.unstubAllGlobals(), vi.restoreAllMocks(), vi.doUnmock('@vercel/oidc'), vi.doUnmock('@vercel/functions')))
+
+  it('passes LAZER on, and its last good copy with the reason once LAZER is down', async () => {
+    answer = await serve()
+    const ask = await get()
+    expect(await ask()).toMatchObject({ status: 200, body: { copy: { manifest: { snapshot: 's1' } }, before: null, problem: null } })
+    answer = () => new Response('', { status: 500 })
+    vi.setSystemTime(120_000)
+    expect(await ask()).toMatchObject({ status: 200, body: { copy: { manifest: { snapshot: 's1', checkedAt: 1000 } }, problem: 'LAZER answered 500' } })
+    // A new instance has never seen it, and finds the shared copy.
+    vi.resetModules()
+    expect(await (await get())()).toMatchObject({ status: 200, body: { copy: { manifest: { snapshot: 's1' } }, problem: 'LAZER answered 500' } })
+  })
+  it('is an error nobody caches when there has never been a copy', async () => {
+    answer = () => Promise.reject(new Error('no route'))
+    expect(await (await get())()).toMatchObject({ status: 503, cache: 'no-store', body: { copy: null, problem: 'no route' } })
+  })
+})

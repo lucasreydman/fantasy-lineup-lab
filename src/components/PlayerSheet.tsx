@@ -7,10 +7,10 @@ import { Overlay } from './Overlay'
 import { inDoubt, PlayCard } from './PlayCard'
 import { timeAgo } from './time'
 import { WeatherReport } from './Weather'
-import { blendLabel, type BlendPart, type BlendResult } from '../lib/blend'
+import { ageText, useAge, useLazer, type Detail } from '../lib/lazer'
 import { newsVsTag, type Flag, type FlagLevel } from '../lib/flags'
-import { percentOf } from '../lib/percent'
 import { opening } from '../lib/labWords'
+import { percentOf } from '../lib/percent'
 import { gameLabel } from '../lib/live'
 import { inGameFactor } from '../lib/liveMatchup'
 import { withNews, type PlayerLive } from '../lib/scoring'
@@ -59,9 +59,9 @@ interface Props {
   week: number
   opponent: string
   points: number
-  blend: BlendResult | null
+  blend: Detail | null
   /** His stats and betting lines when there's no `blend`, in Sleeper mode. */
-  card?: BlendResult | null
+  card?: Detail | null
   /** Where his game stands, when `week` is the week in progress. */
   live?: PlayerLive | null
   actions?: RowAction[]
@@ -97,7 +97,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
   const cleared = !!playing && !!blend && playing.before !== blend.points
   const shown = blend ?? card
   const kickoff = live?.state === 'pre' && gameLabel(live.game)
-  const parts = blend ? (Object.entries(blend.contrib) as [BlendPart, number][]).filter(([k]) => !cleared || k !== 'health') : []
+  const steps = blend?.steps.filter((s) => !cleared || (s.part !== 'hurt' && s.part !== 'sits')) ?? []
   // The odds are about the week the books are pricing, and settled once he's playing.
   const doubt = !!player && !!shown?.market && !playing && inDoubt(player)
   const also = flags.filter((f) => !NOISE.has(f.label) && !(doubt && f.about))
@@ -178,20 +178,49 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
             </Block>
           )}
 
-          {!playing && !parts.length && points > 0 && (
+          {!playing && !blend && points > 0 && (
             <Block title={`Week ${week} projection`}>
               <p className="text-[13px] text-muted">Sleeper's projection, in your league's scoring.</p>
             </Block>
           )}
 
-          {parts.length > 0 && blend && (
+          {blend && !steps.length && !playing && opponent !== 'Bye' && opponent !== 'BYE' && (
+            <Block title={`Week ${week} projection`}>
+              <p className="text-[13px] text-muted">Lineup Lab expects nothing from him this week.</p>
+              <Checked blend={blend} />
+            </Block>
+          )}
+
+          {steps.length > 0 && blend && (
             <Block title={`Week ${week} projection${playing ? ' before kickoff' : ''}`}>
               <Lines>
-                <Line label="Sleeper’s projection" value={fmt(blend.sleeper)} />
-                {parts.flatMap(([k, v]) => stepRows(k, v, blend, doubt ? player.week : undefined)).map((r) => (
-                  <Line key={r.label} label={r.label} value={signed(r.value)} tone={r.value > 0 ? 'text-up' : 'text-down'} />
+                {steps.map((s, i) => (
+                  <Line key={s.part} label={s.label} value={i ? signed(s.points) : fmt(s.points)} tone={!i ? '' : s.points > 0 ? 'text-up' : 'text-down'} />
                 ))}
                 <Line strong label="Lineup Lab projection" value={fmt(cleared ? playing.before : blend.points)} />
+              </Lines>
+              {!!blend.reasons?.length && (
+                <ul className="mt-2.5 space-y-1 text-[12.5px] leading-relaxed text-pretty">
+                  {blend.reasons.map((r) => (
+                    <li key={r}>{r}.</li>
+                  ))}
+                </ul>
+              )}
+              <Checked blend={blend} />
+            </Block>
+          )}
+
+          {!!blend?.moves?.length && (
+            <Block title="What moved it this week">
+              <Lines>
+                {blend.moves.map((m, i) => (
+                  <Line
+                    key={i}
+                    label={`${m.label}, ${timeAgo(m.at)}`}
+                    value={m.plays ? `${percentOf(m.plays[0])} → ${percentOf(m.plays[1])} to play` : m.hurt ? `${percentOf(m.hurt[0])} → ${percentOf(m.hurt[1])} if he plays` : signed(m.points)}
+                    tone={(m.plays ? m.plays[1] - m.plays[0] : m.hurt ? m.hurt[1] - m.hurt[0] : m.points) > 0 ? 'text-up' : 'text-down'}
+                  />
+                ))}
               </Lines>
             </Block>
           )}
@@ -210,7 +239,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
 
           {shown?.market?.weather && live?.state !== 'final' && (
             <Block title="Weather">
-              <WeatherReport weather={shown.market.weather} pos={pos} taken={blend?.contrib.weather} />
+              <WeatherReport weather={shown.market.weather} pos={pos} taken={blend?.steps.find((s) => s.part === 'weather')?.points} />
             </Block>
           )}
 
@@ -295,16 +324,15 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
 /** News is further down the card, so a note that there is some says nothing. */
 const NOISE = new Set(['News in the last 3 days'])
 
-/** One step of the projection, in a row or two. His health is split into the odds he sits and what playing hurt costs. */
-function stepRows(part: BlendPart, change: number, blend: BlendResult, week: Player['week']): { label: string; value: number }[] {
-  if (part === 'consensus' && !blend.sleeper) return [{ label: 'ESPN’s projection', value: change }]
-  if (part !== 'health' || !week || change > 0) return [{ label: blendLabel(part, change), value: change }]
-  const hurt = blend.ifPlays > 0 ? blend.ifPlays - blend.healthy : 0
-  const sits = change - hurt
-  return [
-    ...(hurt < -0.005 ? [{ label: 'Playing hurt', value: hurt }] : []),
-    ...(sits < -0.005 ? [{ label: week.plays > 0 ? `Only ${percentOf(week.plays)} to play` : 'Ruled out', value: sits }] : []),
-  ]
+/** When the number was last looked at, or fixed, and anything odd about it. */
+function Checked({ blend }: { blend: Detail }) {
+  const { age, state } = useAge(useLazer())
+  const at = blend.frozenAt && new Date(blend.frozenAt).toLocaleTimeString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+  return (
+    <p className={`mt-2 text-[12px] leading-relaxed ${blend.caution || (state === 'stale' && !at) ? 'text-warn' : 'text-muted'}`}>
+      {blend.caution ?? (at ? `Final since kickoff (${at}).` : age !== null && `Last checked ${ageText(age)} ago.`)}
+    </p>
+  )
 }
 
 const ACTION_TONE = {

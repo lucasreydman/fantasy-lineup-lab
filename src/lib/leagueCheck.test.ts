@@ -82,7 +82,7 @@ describe('the worker that checks leagues', () => {
     settings: { playoff_week_start: 15, playoff_teams: 4 },
   } as unknown as League
   const feeds: CheckMessage[] = [
-    { shared: { season: '2026', week: 5, players: new Map(ids.map((id) => [id, player(id)])), absences: { last: new Map(), teamWeeks: new Map() }, market: null } },
+    { shared: { season: '2026', week: 5, players: new Map(ids.map((id) => [id, player(id)])), absences: { last: new Map(), teamWeeks: new Map() }, lazer: null } },
     {
       key: 'k',
       weeks: {

@@ -1,15 +1,10 @@
 import { wantsFresh } from './refresh'
-import type { DvpSnapshot, GameLine, MarketSnapshot } from '../../shared/market'
-import type { GameWeather } from '../../shared/weather'
+import type { GameLine, MarketSnapshot } from '../../shared/market'
 
 /**
- * Books pull a game's lines and props the moment it kicks off, and the projection they
- * fed would change with them: a player's "projected before kickoff" number, and what he's
- * expected to add in the time left, would drift mid-game. So the last prices seen before
- * each kickoff are kept (on this device, for the week) and laid back in once the books
- * have dropped them: ESPN goes on listing a game after kickoff, only without its numbers, so
- * a row with no spread or total counts as dropped. First opened after a kickoff, there's nothing to restore and that
- * game's players fall back to the Sleeper + ESPN consensus.
+ * The books' lines on players, for the card only: no projection comes from them. Books pull a game's lines the moment it
+ * kicks off, so the last ones seen before are kept (on this device, for the week) and laid back in. ESPN goes on listing
+ * a game after kickoff, only without its numbers, so a row with no spread or total counts as dropped.
  */
 const KEEP_KEY = 'market:prekick:v1'
 const pairOf = (x: { home: string; away: string }) => `${x.home}|${x.away}`
@@ -46,20 +41,10 @@ function remember(snap: MarketSnapshot): MarketSnapshot {
 }
 
 let market: Promise<MarketSnapshot> | null = null
-let dvp: Promise<DvpSnapshot | null> | null = null
-let weather: Promise<WeatherWeek | null> | null = null
 let marketAt = 0
-let weatherAt = 0
-let dvpAt = 0
 
-/** Lines move and props come off the board as games kick off; matchup tables only change when a week ends. */
+/** Lines move, and props come off the board as games kick off. */
 const MARKET_TTL = 4 * 60_000
-const DVP_TTL = 60 * 60_000
-const WEATHER_TTL = 30 * 60_000
-/** A slow forecast doesn't hold the projections up for long: a late one counts from the next refresh. */
-const WEATHER_WAIT = 5_000
-
-export interface WeatherWeek { season: string; week: number; games: GameWeather[] }
 
 export async function getJson<T>(url: string): Promise<T> {
   // A hung request should fail (and be retried), not spin forever.
@@ -85,49 +70,3 @@ export function loadMarket(): Promise<MarketSnapshot> {
   return market
 }
 
-const SKY_KEY = 'weather:prekick:v1'
-
-/** A game that has kicked off keeps the last forecast from before it, so what a player was projected for doesn't move. */
-export function keepForecast(fresh: WeatherWeek, kept: WeatherWeek | null, now = Date.now()): WeatherWeek {
-  if (kept?.season !== fresh.season || kept.week !== fresh.week) return fresh
-  const was = new Map(kept.games.map((g) => [pairOf(g), g]))
-  return { ...fresh, games: fresh.games.map((g) => (g.kickoff <= now && was.get(pairOf(g))) || g) }
-}
-
-function rememberWeather(fresh: WeatherWeek): WeatherWeek {
-  try {
-    const raw = localStorage.getItem(SKY_KEY)
-    const week = keepForecast(fresh, raw ? (JSON.parse(raw) as WeatherWeek) : null)
-    localStorage.setItem(SKY_KEY, JSON.stringify(week))
-    return week
-  } catch {
-    return fresh
-  }
-}
-
-function loadWeather(): Promise<WeatherWeek | null> {
-  const now = Date.now()
-  if (!weather || now - weatherAt > WEATHER_TTL) {
-    weatherAt = now
-    const p: Promise<WeatherWeek | null> = getJson<WeatherWeek>('/api/weather').then(rememberWeather).catch(() => {
-      if (weather === p) weather = null
-      return null
-    })
-    weather = p
-  }
-  return Promise.race([weather, new Promise<null>((done) => setTimeout(() => done(null), WEATHER_WAIT))])
-}
-
-/** The priced week's market, with its weather, and the DvP tables. Weather and DvP are optional: the Blend works without them. */
-export function loadBlendFeeds(): Promise<[MarketSnapshot, DvpSnapshot | null]> {
-  const now = Date.now()
-  if (!dvp || now - dvpAt > DVP_TTL) {
-    dvpAt = now
-    const p: Promise<DvpSnapshot | null> = getJson<DvpSnapshot>('/api/dvp').catch(() => {
-      if (dvp === p) dvp = null
-      return null
-    })
-    dvp = p
-  }
-  return Promise.all([loadMarket(), dvp, loadWeather()]).then(([m, d, w]) => [w && w.season === m.season && w.week === m.week ? { ...m, weather: w.games } : m, d])
-}

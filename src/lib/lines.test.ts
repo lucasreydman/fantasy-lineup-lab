@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { MarketSnapshot, PropLine, PropMarket } from '../../shared/market'
-import { buildBlendCtx, type BlendResult } from './blend'
+import type { PropLine, PropMarket } from '../../shared/market'
+import type { Detail, Lazer } from './lazer'
 import { bookText, ordinal, rankText, spreadText, statRows } from './lines'
 import { makeScorer } from './scoring'
 import type { Player } from './types'
@@ -8,10 +8,10 @@ import type { Player } from './types'
 const prop = (market: PropMarket, line: number | null, overProb: number | null, price?: number): PropLine => ({
   name: 'x', home: 'DAL', away: 'TB', market, line, overProb, price, books: 1, sources: ['underdog'],
 })
-const result = (stats: Record<string, number>, props: Partial<Record<PropMarket, PropLine>> = {}): BlendResult => ({
-  points: 1, sleeper: 1, ifPlays: 1, healthy: 1, contrib: {}, stats, market: { props, team: 'DAL', game: null, rank: null },
+const result = (stats: Record<string, number>, props: Partial<Record<PropMarket, PropLine>> = {}): Detail => ({
+  points: 1, sleeper: 1, ifPlays: 1, healthy: 1, steps: [], stats, market: { props, team: 'DAL', game: null, rank: null },
 })
-const keys = (r: BlendResult, pos: string) => statRows(r, pos).map((x) => x.key)
+const keys = (r: Detail, pos: string) => statRows(r, pos).map((x) => x.key)
 
 describe('statRows', () => {
   it('pairs each stat with its line, and adds rushing to receiving', () => {
@@ -49,13 +49,11 @@ it('reads spreads and ranks', () => {
 it("shows the lines in Sleeper mode without touching Sleeper's number", () => {
   const p = { id: '1', first: 'A', last: 'B', pos: 'RB', positions: ['RB'], team: 'DAL' } as unknown as Player
   const players = new Map([['1', p]])
-  const market = {
-    updatedAt: 0, season: '2026', week: 5, espn: [], sources: {},
-    games: [{ home: 'DAL', away: 'TB', kickoff: 0, spread: -3, total: 50, homeTT: null, awayTT: null, source: 'espn' }],
-    props: [{ ...prop('rush_yds', 90.5, 0.5), name: 'A B' }],
-  } as unknown as MarketSnapshot
+  const game = { home: 'DAL', away: 'TB', kickoff: 0, roof: null, sky: null, lines: { draftkings: { spread: -3, total: 50, homeTT: null, awayTT: null } } }
+  const lazer = { week: { week: 5, games: [game], players: {} }, ros: { weeks: {} }, before: null } as unknown as Lazer
+  const odds = { season: '2026', week: 5, kickoffs: new Map(), espnById: new Map(), propsById: new Map([['1', { rush_yds: prop('rush_yds', 90.5, 0.5) }]]) }
   const wk = { stats: { rush_yd: 50 }, opponent: 'TB', away: false }
-  const s = makeScorer(new Map([['1', { 5: wk, 6: wk }]]), { rush_yd: 0.1 }, null, { ctx: buildBlendCtx(market, null, players), players })
+  const s = makeScorer(new Map([['1', { 5: wk, 6: wk }]]), { rush_yd: 0.1 }, { lazer, players, odds, lab: false })
   expect(s.points('1', 5)).toBe(5)
   expect(s.detail('1', 5)).toBeNull()
   expect(statRows(s.card!('1', 5)!, 'RB')[0]).toMatchObject({ proj: 50, line: { line: 90.5 } })

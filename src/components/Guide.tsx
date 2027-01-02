@@ -48,7 +48,7 @@ const NUMBERS: Term[] = [
   },
   {
     word: 'Lineup Lab or Sleeper projections',
-    body: "Sleeper's are the ones you see in Sleeper. Lineup Lab's combine those with ESPN's, and with sportsbook prices for this week's games. Pick which to use in Settings. Tap a player to see Sleeper's number and what changed it.",
+    body: "Sleeper's are the ones you see in Sleeper. Lineup Lab's combine those with ESPN's, and with sportsbook prices, weather and injury news for this week's games, so they move through the week and stop at kickoff. Pick which to use in Settings. Tap a player to see each step and when it was last checked.",
   },
   {
     word: 'Weather',

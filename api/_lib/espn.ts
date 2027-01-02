@@ -87,7 +87,7 @@ export async function fetchEspnProjections(season: string, week: number): Promis
       const key = STAT[id]
       if (key && typeof v === 'number' && v) stats[key] = Math.round(v * 100) / 100
     }
-    // A player ESPN lists with no projection is kept: that's an opinion too (see blendPlayer).
+    // A player ESPN lists with no projection is kept: that's an opinion too.
     out.push({
       espnId: player.id, name: player.fullName, team: PRO_TEAM[player.proTeamId] ?? null, pos: POS[player.defaultPositionId] ?? null,
       stats, status: player.injuryStatus ?? null,

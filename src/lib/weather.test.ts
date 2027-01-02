@@ -1,10 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fetchWeather, skyAt } from '../../api/_lib/weather'
 import { rateWeather, type GameWeather, type Sky } from '../../shared/weather'
-import { blendPlayer, buildBlendCtx } from './blend'
-import { keepForecast } from './market'
-import type { MarketSnapshot } from '../../shared/market'
-import type { Player } from './types'
 import { weatherHurts, weatherMeans, weatherShort, weatherTitle } from './weather'
 
 const fair: Sky = { temp: 60, wind: 5, gust: 10, rain: 0, snow: 0, chance: 0, cloudy: false, night: false }
@@ -26,25 +22,6 @@ describe('rating the weather', () => {
     expect(weatherMeans(at({ wind: 18 }), 'QB')).toContain('15% less')
     expect(weatherMeans(at({ wind: 18 }), 'RB')).toContain('about the same')
     expect(weatherMeans(at({ temp: 10 }), 'K')).toContain('small sample')
-  })
-})
-
-describe('weather in the projections', () => {
-  const points = (pos: string, sky: Partial<Sky> | null, week = 5) => {
-    const p = { id: '1', first: 'A', last: 'B', pos, team: 'BUF', injury: null, status: 'Active', week: { plays: 1 } } as unknown as Player
-    const market = { season: '2026', week: 5, games: [], props: [], espn: [], sources: {}, weather: [at(sky)] } as unknown as MarketSnapshot
-    const r = blendPlayer(buildBlendCtx(market, null, new Map([['1', p]])), '1', p, week, { stats: { rec_yd: 50, rush_yd: 50 }, opponent: 'MIA' } as never, { rec_yd: 0.1, rush_yd: 0.1 })
-    return [r.points, r.contrib.weather]
-  }
-  it('takes a little off catching in bad weather only, for the positions it has hurt', () => {
-    expect([points('WR', { wind: 18 }), points('WR', { wind: 12 }), points('RB', { wind: 18 }), points('WR', null), points('WR', { wind: 18 }, 6)]).toEqual([
-      [9.6, -0.4], [10, undefined], [10, undefined], [10, undefined], [10, undefined],
-    ])
-  })
-  it('holds the last forecast from before kickoff', () => {
-    const week = (wind: number, n = 5) => ({ season: '2026', week: n, games: [{ ...at({ wind }), kickoff: 100 }] })
-    const wind = (kept: ReturnType<typeof week> | null, now: number) => keepForecast(week(18), kept, now).games[0].sky!.wind
-    expect([wind(week(5), 50), wind(week(5), 150), wind(week(5, 4), 150), wind(null, 150)]).toEqual([18, 5, 18, 18])
   })
 })
 

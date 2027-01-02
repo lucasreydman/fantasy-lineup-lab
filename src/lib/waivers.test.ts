@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { claimBy } from './waivers'
+import type { EvalContext } from './trade'
+import { claimBy, rankPickups } from './waivers'
 
 describe('claimBy', () => {
   const daily = { daily_waivers: 1, daily_waivers_days: 5461, daily_waivers_hour: 1 }
@@ -33,5 +34,29 @@ describe('claimBy', () => {
     for (const over of [{ daily_waivers: 0 }, { daily_waivers_days: 5460 }, { daily_waivers_days: undefined }, { daily_waivers_hour: undefined }, { daily_waivers_hour: 24 }])
       expect(claimBy({ ...daily, ...over }, et(27, '13:00'), thu)).toBeUndefined()
     expect(claimBy({}, et(27, '13:00'), thu)).toBeUndefined()
+  })
+})
+
+describe('rankPickups', () => {
+  const pos: Record<string, string> = { qb1: 'QB', qb2: 'QB', rb1: 'RB', wr1: 'WR', wr2: 'WR', wr3: 'WR', faQB: 'QB', faRB: 'RB', faWR: 'WR' }
+  const pts: Record<string, number> = { qb1: 20, qb2: 15, rb1: 12, wr1: 14, wr2: 11, wr3: 9, faQB: 30, faRB: 6, faWR: 5 }
+  const ctx: EvalContext = {
+    slots: ['QB', 'RB', 'RB', 'WR', 'WR', 'FLEX'],
+    limit: 9,
+    weeks: [5],
+    points: (id) => pts[id] ?? 0,
+    positionsOf: (id) => [pos[id]],
+  }
+  const roster = ['qb1', 'qb2', 'rb1', 'wr1', 'wr2', 'wr3']
+
+  it('never suggests a third QB, even one who would outscore the starter', () => {
+    // faQB (30) would beat qb1 (20), but two QBs is the cap in a one-QB league
+    const out = rankPickups(roster, ['faQB', 'faRB', 'faWR'], ctx, (id) => pos[id])
+    expect(out.map((p) => [p.id, p.gain])).toEqual([['faRB', 6], ['faWR', 0]])
+  })
+
+  it('does suggest a backup QB when there is only one', () => {
+    const out = rankPickups(['qb1', 'rb1', 'wr1', 'wr2', 'wr3'], ['faQB'], ctx, (id) => pos[id])
+    expect(out.map((p) => p.id)).toEqual(['faQB'])
   })
 })

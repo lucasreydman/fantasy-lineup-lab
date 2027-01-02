@@ -10,7 +10,8 @@ import { playoffWeeks, tradesOpen } from '../lib/season'
 import type { League, Player, Team } from '../lib/types'
 import { useLeagueBoard, type LeagueBoard } from '../lib/useProjections'
 import type { SharedPickups } from '../lib/trade'
-import { BoardSheet, opponentOf, weatherOf } from './BoardSheet'
+import { weatherAt } from '../lib/lazer'
+import { BoardSheet, opponentOf } from './BoardSheet'
 import { WeatherMark } from './Weather'
 import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
@@ -311,7 +312,7 @@ function PlayerBoard({ league, teams, players, currentWeek, meRosterId, mode, li
             What's Value?
           </button>
         </div>
-        <ProjectionNote mode={mode} blend={board.blend} />
+        <ProjectionNote mode={mode} replay={league.replay} />
       </div>
 
       {help && <Help rankings={rankings} unit={unit} />}
@@ -705,7 +706,7 @@ function RankList({
                     {opp && (
                       <span className="text-faint">
                         {opp === 'BYE' ? 'bye' : opp}
-                        {opp !== 'BYE' && (!lv || lv.state === 'pre') && <WeatherMark weather={weatherOf(board, p, currentWeek)} pos={r.pos} />}
+                        {opp !== 'BYE' && (!lv || lv.state === 'pre') && <WeatherMark weather={weatherAt(board.lazer, p, currentWeek)} pos={r.pos} />}
                       </span>
                     )}
                     {lv && lv.state !== 'pre' && (

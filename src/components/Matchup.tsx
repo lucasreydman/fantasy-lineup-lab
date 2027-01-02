@@ -14,7 +14,8 @@ import { useLeagueBoard } from '../lib/useProjections'
 import { NumberKeyButton } from './NumberKey'
 import { useLiveWeek } from '../lib/useLiveWeek'
 import type { LiveWeek } from '../lib/live'
-import { BoardSheet, opponentOf, weatherOf } from './BoardSheet'
+import { weatherAt } from '../lib/lazer'
+import { BoardSheet, opponentOf } from './BoardSheet'
 import { WeatherMark } from './Weather'
 import { BEST_BALL_LOW } from './bits'
 import { useArrived } from '../lib/arrive'
@@ -178,7 +179,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
 
   const sleeperOf = (id: string) => board.scorer.detail(id, currentWeek)?.sleeper
   const opponent = (id: string) => opponentOf(board.projections.get(id), currentWeek)
-  const weather = (id: string) => weatherOf(board, players.get(id), currentWeek)
+  const weather = (id: string) => weatherAt(board.lazer, players.get(id), currentWeek)
   const starterCell = (s: Starter | undefined, right = false) => (
     <div className="min-w-0">
       <PlayerCell line={s?.line ?? null} players={players} sleeper={sleeperOf} opponent={opponent} weather={weather} onOpen={seasonOver ? undefined : setCard} right={right} />
@@ -208,7 +209,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
           </Dots>}
           {!seasonOver && myStatus?.unofficial && <p className="mt-0.5 text-[12px] text-muted">{unofficialNote(myStatus.unofficial)}</p>}
         </div>
-        {!seasonOver && <ProjectionNote mode={mode} blend={board.blend} />}
+        {!seasonOver && <ProjectionNote mode={mode} replay={league.replay} />}
       </div>
 
       {!seasonOver && status && status.kind !== 'regular' && !playing && myStatus && (

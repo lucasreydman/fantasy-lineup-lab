@@ -1,4 +1,3 @@
-import { backLater, heldLines, lastDay, LOOK_BACK } from './held'
 import { DEMO_ID } from './demoId'
 import { trimPlayers, type PlayerRow, type PlayersSnapshot } from '../../shared/players'
 import { missedFresh, PLAYERS_KEY, stamped, wantsFresh } from './refresh'
@@ -316,13 +315,6 @@ const weeksRows = (kind: 'projections' | 'stats', season: string, weeks: number[
     }),
   )
 
-/** How long the page waits for a finished week's projections (ms). They only fine-tune a few backups, so a stalled one goes without until the next refresh. */
-const PAST_WAIT = 3_000
-const pastRows = (season: string, week: number): Promise<StatRow[]> =>
-  Promise.race([
-    weekRows('projections', season, week, { ttl: Infinity, settled: true }).catch(() => []),
-    new Promise<StatRow[]>((done) => setTimeout(done, PAST_WAIT, [])),
-  ])
 
 /** Every projected player's row for one week. */
 export const getWeekRows = (season: string, week: number, defenders = false): Promise<StatRow[]> =>
@@ -353,23 +345,29 @@ function roadTeams(season: string): Promise<Set<string> | null> {
   return p
 }
 
+/** The day of a week's last game (YYYY-MM-DD), or null when the rows don't say. */
+export const lastDay = (rows: StatRow[]): string | null => rows.reduce<string | null>((max, r) => (r.date && (!max || r.date > max) ? r.date : max), null)
+
+/** Sleeper expects him back only after the week's games. A date on his next game is what everyone hurt gets, so it says nothing. */
+export const backLater = (r: StatRow, day: string | null): boolean => {
+  const back = r.player?.metadata?.injury_return_date
+  return !!day && !!back && back > day
+}
+
 /**
  * Projections for every player over a run of weeks, one call per week (a whole league
  * is ~200 players, far too many for the per-player endpoint). Bye = null, as there.
  * A player with no game listed while his team plays is hurt, not on bye: that week is
  * left without a line (0 points) instead.
  * `current`: the first week is the one in progress, so what's known now about who's hurt applies: nobody has a
- * line before Sleeper expects him back, and a backup can be held at last week's (held.ts).
+ * line before Sleeper expects him back.
  * `finished`: these weeks are over, so they're kept and never asked for twice.
  */
 export async function getWeekProjections(season: string, weeks: number[], defenders = false, current = false, finished = false): Promise<Map<string, PlayerProjections>> {
-  const [all, road, past] = await Promise.all([
+  const [all, road] = await Promise.all([
     weeksRows('projections', season, weeks, defenders, undefined, finished),
     roadTeams(season),
-    // Finished weeks don't change, so they're only ever downloaded once.
-    current ? Promise.all(range(Math.max(1, weeks[0] - LOOK_BACK), weeks[0] - 1).reverse().map((w) => pastRows(season, w))) : [],
   ])
-  const held = past.length ? heldLines(past, all[0] ?? []) : null
   const out = new Map<string, PlayerProjections>()
   all.forEach((rows, i) => {
     const playing = new Set<string>()
@@ -379,8 +377,7 @@ export async function getWeekProjections(season: string, weeks: number[], defend
       let p = out.get(r.player_id)
       if (!p) out.set(r.player_id, (p = {}))
       if (r.opponent && backLater(r, day)) continue
-      const hold = i === 0 ? held?.get(r.player_id) : undefined
-      if (r.opponent) p[weeks[i]] = { stats: r.stats ?? {}, opponent: r.opponent, away: road?.has(`${weeks[i]}:${r.team}`), ...(hold && { held: hold }) }
+      if (r.opponent) p[weeks[i]] = { stats: r.stats ?? {}, opponent: r.opponent, away: road?.has(`${weeks[i]}:${r.team}`) }
       else if (!playing.has(r.team ?? r.player?.team ?? '')) p[weeks[i]] = null
     }
   })

@@ -147,7 +147,7 @@ export interface PowerInput {
    * played it), whether he's on IR, and his outlook for each week after this one. Anyone left
    * out is healthy.
    */
-  injured?: Record<string, { first: number; missed: number; ir: boolean; ahead: Availability[]; carried?: boolean }>
+  injured?: Record<string, { first: number; missed: number; ir: boolean; ahead: Availability[]; carried?: boolean; /** `ahead` is the word on every week of it, so nobody is brought back at the usual rate. */ known?: boolean }>
   /** Sleeper has scored this week already, so `weeks` starts with the next one. */
   scored?: boolean
   sims?: number
@@ -326,10 +326,16 @@ interface SimPlayer {
   /** Best ball, the week in progress: his score as it stands, not to be drawn again. */
   fixed?: number
   /** Hurt now (see PowerInput.injured), or null. */
-  hurt: { first: number; missed: number; ir: boolean; carried?: boolean } | null
+  hurt: { first: number; missed: number; ir: boolean; carried?: boolean; known?: boolean; ahead: Availability[] } | null
 }
 
 const MIN_SIMS = 1000
+
+/** The chance he's back in week `i`, given that he wasn't before it, from the chance he plays each week. */
+function comesBack(ahead: Availability[], i: number): number {
+  const before = i ? ahead[i - 1].plays : 0
+  return before >= 1 ? 1 : Math.max(0, (ahead[i].plays - before) / (1 - before))
+}
 
 export function powerRankings(input: PowerInput): PowerResult {
   const { teams, slots, weeks } = input
@@ -460,7 +466,7 @@ export function powerRankings(input: PowerInput): PowerResult {
             avail[i] = state[i] === 0
             continue
           }
-          const chance = injured[i] && p.hurt ? (wi === since ? p.hurt.first : p.hurt.ir ? IR_WEEKLY : undefined) : undefined
+          const chance = injured[i] && p.hurt ? (p.hurt.known ? comesBack(p.hurt.ahead, wi - since) : wi === since ? p.hurt.first : p.hurt.ir ? IR_WEEKLY : undefined) : undefined
           const next = stepAvailability(state[i], p.pos, rng(), MISS[p.pos] ?? 0.07, chance)
           avail[i] = next.plays
           state[i] = next.state

@@ -8,11 +8,15 @@ const STEPS: { title: string; body: ReactNode }[] = [
   },
   {
     title: 'Sleeper + ESPN fill the gaps',
-    body: 'Books only price some stats for some players, and only this week. Everything else (bench and waiver players, kickers, defenses, fumbles, bonuses, future weeks) comes from Sleeper’s and ESPN’s projections averaged, so neither site alone decides it.',
+    body: 'Books only price some stats for some players, and only this week. Everything else (bench and waiver players, kickers, defenses, fumbles, bonuses) comes from Sleeper’s and ESPN’s projections averaged, so neither site alone decides it.',
   },
   {
     title: 'Game script',
     body: "Each team's implied point total and the spread, applied to the stats the books didn't price. A team expected to score 30 gets more touchdowns than one expected to score 17; big favorites run more, big underdogs throw more.",
+  },
+  {
+    title: 'Weather',
+    body: 'Bad weather takes a little off passing, catching and kicking: 5 to 8%.',
   },
   {
     title: 'Health',
@@ -20,7 +24,7 @@ const STEPS: { title: string; body: ReactNode }[] = [
   },
   {
     title: 'During games',
-    body: 'A game in progress counts the points scored so far plus the projection for the time left; a finished game counts what was actually scored. Lineups are the best projected one for each week, but a player whose game has kicked off stays where his manager had him.',
+    body: 'A projection is fixed at kickoff. A game in progress counts the points scored so far plus the projection for the time left; a finished game counts what was actually scored. Lineups are the best projected one for each week, but a player whose game has kicked off stays where his manager had him.',
   },
 ]
 
@@ -54,8 +58,8 @@ export function LabProjectionsIntro({ onClose }: { onClose: () => void }) {
           ))}
         </ol>
         <div className="mx-6 rounded-xl bg-panel-2 px-4 py-3 text-[12.5px] leading-relaxed text-muted">
-          Books only price the current week, so later weeks use Sleeper's projection. Tap a
-          player's points to see how each step moved them; the small number underneath is Sleeper's.
+          The numbers are worked out again all week as lines, reports and forecasts change. Later weeks are Sleeper's
+          projection with the chance a hurt player is back. Tap a player to see each step, and when it was last checked.
         </div>
         </div>
         <div className="shrink-0 border-t border-line px-6 pt-4 pb-5">

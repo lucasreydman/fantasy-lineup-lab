@@ -5,16 +5,14 @@
 // finish must never read as nothing to do.
 
 import type { DynastySnapshot } from '../../shared/dynasty'
-import type { DvpSnapshot, MarketSnapshot } from '../../shared/market'
 import { subPicks, type SubPicks } from './autoSubs'
-import { buildBlendCtx, type BlendCtx } from './blend'
 import { playoffSeeds, roundOfWeek, seasonStatus, standingOrder, type Brackets } from './bracket'
 import { chopFor } from './chopped'
 import { getValues, isDynasty, keepWorth } from './dynasty'
+import { lazerGap, loadLazer, withLazer, withOpponents, type Lazer } from './lazer'
 import { starterSlots } from './lineup'
 import { loadLive, type LiveWeek } from './live'
 import { clocksFrom, gameFor, withLineups } from './liveMatchup'
-import { loadBlendFeeds } from './market'
 import { firstLock, leagueNumbers, sitsOut, teamNow, tooClose, type Todo } from './myTeam'
 import { withCurrentInjuries } from './reports'
 import { makeScorer, withLive, type ProjectionMode } from './scoring'
@@ -23,7 +21,7 @@ import { buildTeams, carryPairs, getMatchupRows, getPlayers, getState, getWeekPr
 import type { League, LeagueUser, MatchupRow, NflState, Player, PlayerProjections, Roster, Team } from './types'
 import { hurtInGame, pointsSoFar, roundWeeksOf } from './useLiveWeek'
 import { loadBrackets, pairFromBracket } from './settle'
-import { availabilityOn, getAbsences, type Absences } from './useProjections'
+import { getAbsences, withOdds, type Absences } from './useProjections'
 
 /** A move in words, with a player where one is named. */
 export type Words = (string | { id: string })[]
@@ -124,7 +122,7 @@ interface Shared {
   players: Map<string, Player>
   absences: Absences
   /** Null on Sleeper's own projections. */
-  market: [MarketSnapshot, DvpSnapshot | null] | null
+  lazer: Lazer | null
 }
 
 /** The week by week feeds, which depend on the league's last week and whether it starts defenders. */
@@ -163,15 +161,15 @@ const range = (a: number, b: number) => Array.from({ length: Math.max(0, b - a +
 const lastWeekOf = (league: League, week: number) => Math.max(week, playoffWeeks(league.settings).end)
 
 /** One league's list and score, worked out the way its My team and Matchup tabs do (MyTeam.tsx, Matchup.tsx, useLeagueBoard). */
-export function checkLeague({ season, week, players, absences }: Shared, blend: BlendCtx | null, { projections, live }: Weeks, data: LeagueData): LeagueCheck {
+export function checkLeague({ season, week, players, absences, lazer }: Shared, { projections, live }: Weeks, data: LeagueData): LeagueCheck {
   const { league, rosterId, brackets, earlier, factors } = data
   const chopped = isChopped(league)
   // A chopped league's advice is about the teams still in it.
   const everyone = withLineups(data.teams, data.rows)
   const teams = chopped ? everyone.filter((t) => !t.eliminated) : everyone
-  const base = makeScorer(projections, league.scoring_settings, blend ? { ctx: blend, players, current: week } : null)
+  const base = makeScorer(projections, league.scoring_settings, { lazer, players, lab: !!lazer })
   const now = live.week === week && live.season === season ? live : null
-  const board = { projections, scorer: availabilityOn(withLive(base, now, players, league.scoring_settings), players, week, absences, now) }
+  const board = { projections, scorer: withOdds(withLive(base, now, players, league.scoring_settings), !!lazer, players, week, absences, now) }
   const team = teams.find((t) => t.rosterId === rosterId)
   if (!team) throw new Error('No team in this league')
   const status = brackets ? seasonStatus(rosterId, brackets, league.settings, week) : null
@@ -214,17 +212,14 @@ export function checkLeague({ season, week, players, absences }: Shared, blend: 
 /** The worker's side: keeps the feeds, answers each league. */
 export function checkDesk(reply: (r: CheckReply) => void): (m: CheckMessage) => void {
   let shared: Shared | null = null
-  let blend: BlendCtx | null = null
   const weeks = new Map<string, Weeks>()
   return (m) => {
-    if ('shared' in m) {
-      shared = m.shared
-      blend = shared.market && buildBlendCtx(...shared.market, shared.players)
-    } else if ('weeks' in m) weeks.set(m.key, m.weeks)
+    if ('shared' in m) shared = m.shared
+    else if ('weeks' in m) weeks.set(m.key, m.weeks)
     else {
       let check: LeagueCheck | null = null
       try {
-        check = checkLeague(shared!, blend, weeks.get(m.key)!, m.data)
+        check = checkLeague(shared!, weeks.get(m.key)!, m.data)
       } catch {
         // No answer: the picker says it couldn't check.
       }
@@ -274,16 +269,17 @@ export function leagueChecker(state: NflState, mode: ProjectionMode): LeagueChec
   }
 
   const shared = (async () => {
-    const [players, absences, market, now] = await Promise.all([
+    const [known, absences, lazer, now] = await Promise.all([
       getPlayers().then((all) => withCurrentInjuries(all, season, week, true)),
       getAbsences(season, week),
-      mode === 'lab' ? loadBlendFeeds() : null,
+      mode === 'lab' ? loadLazer() : null,
       getState(),
     ])
     // Left open past the end of the week: this one's list is no longer the one to follow.
     if (weekFor(now, season) !== week) throw new Error('The week is over')
-    send({ shared: { season, week, players, absences, market } })
-    return players
+    const players = lazer ? withLazer(known, lazer, week) : known
+    send({ shared: { season, week, players, absences, lazer } })
+    return { players, lazer }
   })()
   shared.catch(() => undefined)
 
@@ -297,8 +293,10 @@ export function leagueChecker(state: NflState, mode: ProjectionMode): LeagueChec
     if (!p) {
       const live = lives.get(defenders) ?? loadLive(season, week, defenders)
       lives.set(defenders, live)
-      p = Promise.all([getWeekProjections(season, range(week, last), defenders, true), live]).then(([projections, live]) => {
-        send({ key, weeks: { projections, live } })
+      p = Promise.all([getWeekProjections(season, range(week, last), defenders, true), live, shared]).then(([projections, live, { lazer }]) => {
+        const gap = lazer && lazerGap(lazer, null, season, range(week, last))
+        if (gap) throw new Error(gap)
+        send({ key, weeks: { projections: lazer ? withOpponents(projections, lazer, range(week, last)) : projections, live } })
         return live
       })
       sent.set(key, p)
@@ -308,7 +306,7 @@ export function leagueChecker(state: NflState, mode: ProjectionMode): LeagueChec
 
   let next = 0
   return {
-    players: shared,
+    players: shared.then((s) => s.players),
     stop: () => {
       stopped = true
       worker.terminate()
@@ -319,7 +317,7 @@ export function leagueChecker(state: NflState, mode: ProjectionMode): LeagueChec
       const me = teams.find((t) => t.ownerIds.includes(userId))
       if (!me) throw new Error('No team in this league')
       const roundWeeks = roundWeeksOf(league.settings, week)
-      const [players, { key, live }, got, brackets, before, values] = await Promise.all([
+      const [{ players }, { key, live }, got, brackets, before, values] = await Promise.all([
         shared,
         weeksFor(league),
         getMatchupRows(id, week).then((rows) => ({ rows, at: Date.now() })),
