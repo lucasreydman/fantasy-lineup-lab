@@ -8,7 +8,7 @@ import { playerFlags, unsaid } from '../lib/flags'
 import { gameLabel, type LiveWeek } from '../lib/live'
 import { chopFor, chopLabel, chopTone } from '../lib/chopped'
 import { useSubPicks } from '../lib/autoSubs'
-import { bestNote, gameFor, winLabel, withLineups } from '../lib/liveMatchup'
+import { gameFor, winLabel, withLineups } from '../lib/liveMatchup'
 import { tossUp, type RosterStep, type Swap } from '../lib/moves'
 import { keepWorth } from '../lib/dynasty'
 import { useLongTerm } from '../lib/useLongTerm'
@@ -289,7 +289,6 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
   const rankTone = (rank: number) => (rank <= Math.max(1, Math.round(n / 3)) ? 'text-up' : rank > n - Math.max(1, Math.round(n / 3)) ? 'text-warn' : 'text-ink')
   const playedThisSeason = team.record.wins + team.record.losses + team.record.ties > 0
   const [us, them] = game?.sides ?? []
-  const best = game && bestNote(game)
   const chopAt = chop ? chop.teams.findIndex((x) => x.side.team.rosterId === team.rosterId) : -1
   const atRisk = chop?.teams[chopAt]
   // Every starter's game is over: the number on the board is the week's score.
@@ -415,6 +414,9 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
   /** The total of the lineup listed below, which a plan can leave short of the projection. */
   const shownTotal = instead.length ? mine.shown.reduce((sum, s) => sum + s.points, 0) : mine.lineup.total
   const swapsLeft = todo.moves.flatMap((m) => (m.swap ? [m.swap] : []))
+  /** The chance with the swaps above made, and the other team as it is. */
+  const swapped = swapsLeft.length && game && !game.over ? game.ifBest[0] : null
+  const best = swapped === null ? null : `${winLabel(swapped)} if ${isMe ? 'you' : 'they'} ${todo.joined ? 'set the best lineup without the pickup' : 'make the swaps'}`
   const notAsSet = swapsLeft.length > 0 || todo.close.length > 0
   /** When a step has to be done by, marked when it's the first to lock. `claim`: it's a waiver run. */
   const lockNote = (by: number | null, claim = false) =>

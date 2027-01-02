@@ -4,7 +4,7 @@ import { describeStatus, matchName, playoffSeeds, roundOfWeek, seasonStatus, sid
 import { chopFor, chopLabel, chopTone, type Chop } from '../lib/chopped'
 import { pickSub, useSubPicks } from '../lib/autoSubs'
 import type { GameWeather } from '../../shared/weather'
-import { allPlayed, bestNote, gameFor, lastPlayers, winLabel, type AutoSub, type LastPlayers, type LiveLine, type Side, type Starter } from '../lib/liveMatchup'
+import { allPlayed, gameFor, lastPlayers, winLabel, type AutoSub, type LastPlayers, type LiveLine, type Side, type Starter } from '../lib/liveMatchup'
 import { playoffRounds } from '../lib/power'
 import { weekNumbers, type ProjectionMode } from '../lib/scoring'
 import { isChopped } from '../lib/season'
@@ -252,7 +252,8 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
   const playing = !!pairings.find((p) => p.includes(meRosterId))
   const win = game?.win ?? 0.5
   const over = !!game?.over
-  const best = game && bestNote(game)
+  const mySide = game ? game.sides.findIndex((s) => s.team.rosterId === meRosterId) : -1
+  const best = over ? null : (game?.ifBest[mySide] ?? null)
   const last = game && lastPlayers(game, league.settings.best_ball === 1)
 
   const sleeperOf = (id: string) => board.scorer.detail(id, currentWeek)?.sleeper
@@ -333,7 +334,7 @@ export function Matchup({ league, teams, players, currentWeek, over: seasonOver 
                     </>
                   )}
                   {last && <LastWord last={last} sides={game.sides} me={meRosterId} players={players} />}
-                  {best && <p className="tabular mt-1 text-[11.5px] text-muted">With the lineups set in Sleeper now. {best}.</p>}
+                  {best !== null && <p className="tabular mt-1 text-[11.5px] text-muted">With the lineups set in Sleeper now. {winLabel(best)} if you set your best one.</p>}
                   {league.settings.best_ball === 1 && !over && <p className="mt-1 text-[11.5px] text-muted">{BEST_BALL_LOW}</p>}
                 </div>}
               </section>
