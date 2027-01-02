@@ -9,10 +9,10 @@ import { gameLabel, type LiveWeek } from '../lib/live'
 import { chopFor, chopLabel, chopTone } from '../lib/chopped'
 import { useSubPicks } from '../lib/autoSubs'
 import { gameFor, winLabel, withLineups } from '../lib/liveMatchup'
-import { tossUp, type RosterStep, type Swap } from '../lib/moves'
+import { shownGain, tossUp, type RosterStep, type Swap } from '../lib/moves'
 import { keepWorth } from '../lib/dynasty'
 import { useLongTerm } from '../lib/useLongTerm'
-import { firstLock, INACTIVES_MS, leagueNumbers, newsLate, sitsOut, teamNow, tooClose } from '../lib/myTeam'
+import { firstLock, INACTIVES_MS, leagueNumbers, newsLate, sharedTeam, sitsOut, teamNow, tooClose } from '../lib/myTeam'
 import type { Plan } from '../lib/plan'
 import { weekNumbers, withNews, type ProjectionMode } from '../lib/scoring'
 import { isChopped, playoffWeeks, tradesOpen } from '../lib/season'
@@ -28,6 +28,7 @@ import { BoardSheet, opponentOf } from './BoardSheet'
 import { WeatherMark } from './Weather'
 import { useArrived } from '../lib/arrive'
 import { Loader } from './Loader'
+import { WhyButton } from './PlayerPicks'
 import { shortName } from './PlayerRow'
 import { CompareSwitch, VsSleeper } from './Compare'
 import { NoNumbers, PlainRoster } from './NoNumbers'
@@ -253,8 +254,9 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
         id: x.id, net: x.net, drops: x.drops, toIr: x.toIr,
         wait: [...new Set(x.drops.flatMap((id) => cutRisk(id, mine.liveWeeks[0]).map((p) => p.id)))], late: x.drops.some((id) => cutBlind(id, x.by)),
       })),
+      team: sharedTeam(mine, team, { noGame, bestBall, factorOf: week.factorOf, points: (id) => board!.scorer.points(id, currentWeek) }),
     })
-  }, [mine, lineupsIn, cutRisk, cutBlind, onMyPickups, team.rosterId, meRosterId, league.league_id])
+  }, [mine, lineupsIn, cutRisk, cutBlind, onMyPickups, team, meRosterId, league.league_id, noGame, bestBall, week.factorOf, board, currentWeek])
 
   const ready = !!board && !!leagueView && !!mine && lineupsIn
   const arrived = useArrived(ready)
@@ -439,17 +441,22 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
   const forGood = (id: string, him?: ReactNode) =>
     mine.forGood(id) && <LostForGood game={mine.lastGame!}>{him}</LostForGood>
 
+  /** What a swap adds, as the two numbers on screen have it. */
+  const shown = (x: Swap) => shownGain(x, (id) => board.scorer.points(id, currentWeek))
+  /** Your own team: the comparison speaks of your lineup. */
+  const own = team.rosterId === meRosterId
+
   /** A waiver target: who he'd start over and when, and who makes way. */
   const pickupRow = (pick: (typeof mine.pickups)[number]) => {
     const p = players.get(pick.id)
     const r = leagueView.ranks.byId.get(pick.id)
     const span = mine.liveWeeks.length > 1 ? `Weeks ${mine.liveWeeks[0]}–${mine.liveWeeks[mine.liveWeeks.length - 1]}` : `Week ${mine.liveWeeks[0]}`
     return (
+      <div key={pick.id} className="relative border-b border-line/60 last:border-b-0">
       <button
-        key={pick.id}
         type="button"
         onClick={() => setCard(pick.id)}
-        className="flex w-full items-start gap-3 border-b border-line/60 px-4 py-3 text-left transition last:border-b-0 hover:bg-panel-2"
+        className={`flex w-full items-start gap-3 px-4 pt-3 text-left transition hover:bg-panel-2 ${own ? 'pb-10' : 'pb-3'}`}
       >
         <PlayerAvatar id={pick.id} pos={p?.pos ?? '?'} size={32} />
         <span className="min-w-0 flex-1 space-y-0.5">
@@ -527,6 +534,8 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
           <span className="block text-[10.5px] text-muted">{mine.weighted ? 'exp. pts' : 'pts'}</span>
         </span>
       </button>
+      {own && <WhyButton ids={[pick.id, pick.weeks[0]?.over, ...pick.drops]} className="!absolute bottom-3 left-[60px]" />}
+      </div>
     )
   }
 
@@ -572,7 +581,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
           <>
             {x && !plan?.sitsNow && x.in !== todo.add?.id && (
               <span className={`tabular text-[14px] font-bold ${x.tossUp ? 'text-muted' : x.gain < 0 ? 'text-down' : 'text-up'}`}>
-                {gainOf(x.gain)}
+                {gainOf(shown(x))}
                 {x.tossUp && x.gain >= 1 && <span className="text-[11px] font-medium"> kickers vary a lot</span>}
               </span>
             )}
@@ -588,6 +597,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
           </>
         }
         note={lockNote(by)}
+        why={own ? [id, x?.out, plan?.backup] : undefined}
       >
         {x && x.in === todo.add?.id ? (todo.claim ? 'If you get him, start' : 'Once added, start') : x ? 'Start' : 'Keep'} <Who id={id} players={players} onOpen={setCard} />
         {!x && ' in'}
@@ -625,6 +635,8 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
           </span>
         }
         note={lockNote(todo.addBy, todo.claim)}
+        // The one the list has him start over, where it has: that's the lineup set in Sleeper, and `over` is the best one.
+        why={own ? [pick.id, todo.moves.find((m) => m.swap?.in === pick.id)?.swap?.out ?? over, ...pick.drops] : undefined}
       >
         {todo.claim ? 'Claim' : 'Add'} <Who id={pick.id} players={players} onOpen={setCard} />
         {pick.toIr.map((id) => (
@@ -772,8 +784,8 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
       {todo.close.length > 0 && (
         <Card title="Toss-up: start either one">
           {todo.close.map((x) => (
-            <Step key={x.in} badge={x.slot}>
-              <Who id={x.out!} players={players} onOpen={setCard} /> is in the Sleeper lineup now. <Who id={x.in} players={players} onOpen={setCard} /> is projected {x.gain < 0.05 ? 'about the same' : `${fmt1(x.gain)} higher`}.
+            <Step key={x.in} badge={x.slot} why={own ? [x.in, x.out] : undefined}>
+              <Who id={x.out!} players={players} onOpen={setCard} /> is in the Sleeper lineup now. <Who id={x.in} players={players} onOpen={setCard} /> is projected {shown(x) < 0.05 ? 'about the same' : `${fmt1(shown(x))} higher`}.
             </Step>
           ))}
         </Card>
@@ -1212,7 +1224,7 @@ const dayLabel = (ms: number) => new Date(ms).toLocaleDateString(undefined, { we
 const pctOf = (x: number) => `${Math.max(1, Math.min(99, Math.round(x * 100)))}%`
 
 /** One move in the list at the top: its slot, what to do, what it adds and when it has to be done by. */
-function Step({ badge, gain, note, children }: { badge: string; gain?: ReactNode; note?: ReactNode; children: ReactNode }) {
+function Step({ badge, gain, note, why, children }: { badge: string; gain?: ReactNode; note?: ReactNode; /** The players the line is about, to compare. */ why?: (string | null | undefined)[]; children: ReactNode }) {
   return (
     <div className="flex items-start gap-2.5 border-b border-line/60 px-3 py-2 last:border-b-0 sm:items-center sm:px-4 sm:py-1.5">
       <SlotBadge slot={badge} />
@@ -1223,6 +1235,7 @@ function Step({ badge, gain, note, children }: { badge: string; gain?: ReactNode
           {gain}
           {note}
         </div>
+        {why && <WhyButton ids={why} className="mt-1 sm:mt-0 sm:shrink-0" />}
       </div>
     </div>
   )

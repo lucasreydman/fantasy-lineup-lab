@@ -21,7 +21,7 @@ function Note() {
   const box = useRef<HTMLDivElement>(null)
   useLeave(box)
   return (
-    <div ref={box} className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--bar-h)+1rem)] z-40 flex justify-center px-4 sm:bottom-6">
+    <div ref={box} className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--bar-h)+1rem+var(--picked-h,0px))] z-40 flex justify-center px-4 sm:bottom-[calc(1.5rem+var(--picked-h,0px))]">
       <p role="status" className="fades pop-in rounded-2xl bg-panel-3 px-4 py-2.5 text-center text-[13px] font-semibold shadow-lg ring-1 ring-line">
         Lineup Lab updated <span className="font-medium text-muted">{solid(`${was} → ${VERSION}`)}</span>
       </p>

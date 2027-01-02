@@ -5,12 +5,12 @@ import { aliveTeams, onScore, seasonStatus, survivalWeights, type Brackets, type
 import { irEligible, irTags, lateInWidest, lineupAt, rosterLimit, type Lineup } from './lineup'
 import type { LiveWeek } from './live'
 import { roundExtra } from './liveMatchup'
-import { firstOf, inOrder, inOrderWith, movesNow, readyRoster, rosterSteps, tossUp, withoutSpareIrCuts } from './moves'
+import { firstOf, inOrder, inOrderWith, movesNow, readyRoster, rosterSteps, shownGain, tossUp, withoutSpareIrCuts, type Swap } from './moves'
 import { closeCalls, kickoffPlans } from './plan'
 import { edgeReliability, rankPlayers } from './playerRanks'
 import { positionDepth, scoreSd } from './power'
 import { weekLock } from './scoring'
-import { emptyPlan, evaluateTeam, planPickups, type TeamEnv } from './trade'
+import { emptyPlan, evaluateTeam, planPickups, type SharedTeam, type TeamEnv } from './trade'
 import type { League, Player, Team } from './types'
 import type { LiveMatchups } from './useLiveWeek'
 import type { LeagueBoard } from './useProjections'
@@ -431,6 +431,24 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
 }
 
 export type Todo = ReturnType<typeof teamNow>['todo']
+
+/** What the player comparison repeats from here. `factorOf`: how much of a player's game in-game news leaves him. */
+export function sharedTeam(mine: ReturnType<typeof teamNow>, team: Team, { noGame, bestBall, factorOf, points }: { noGame: boolean; bestBall: boolean; factorOf: (id: string) => number; /** This week's, as shown. */ points: (id: string) => number }): SharedTeam {
+  const { todo, lineup, pickups, ir } = mine
+  const swap = (close: boolean) => (x: Swap) => ({ in: x.in, out: x.out, gain: shownGain(x, points), tossUp: x.tossUp, close })
+  // Who's due back from the IR slot by then is in, and the cut that makes room for him out, as the page has it.
+  const back = todo.forWeek ? ir.returns.filter((r) => r.week <= todo.forWeek!) : []
+  const cut = new Set(back.map((r) => r.drop))
+  return {
+    noGame, bestBall, roster: mine.roster, set: team.starters ?? [], lineup: lineup.slots, total: lineup.total,
+    next: [...mine.laterRoster.filter((id) => !cut.has(id)), ...back.map((r) => r.id)],
+    swaps: [...todo.moves.flatMap((m) => (m.swap ? [swap(false)(m.swap)] : [])), ...todo.close.map(swap(true))],
+    claim: todo.claim && todo.add ? todo.add.id : null,
+    plans: todo.moves.flatMap((m) => (m.plan ? [{ id: m.plan.id, backup: m.plan.backup, odds: m.plan.odds }] : [])),
+    over: Object.fromEntries(pickups.flatMap((x) => (x.weeks[0]?.over ? [[x.id, x.weeks[0].over]] : []))),
+    factors: Object.fromEntries([...team.active, ...team.reserve].flatMap((id) => (factorOf(id) < 1 ? [[id, factorOf(id)]] : []))),
+  }
+}
 
 /** Every swap is too close to call, with nothing much more to gain from the one that starts the pickup. */
 export const tooClose = (todo: { moves: Todo['moves']; add: { id: string } | null; addRest: number }) =>

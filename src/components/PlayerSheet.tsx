@@ -4,10 +4,13 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { bookedBy, GameOdds, hasLines, hasStats, StatLines } from './Lines'
 import { Block, Line, Lines } from './Card'
 import { Overlay } from './Overlay'
+import { CompareButton } from './PlayerPicks'
+import { useTool } from '../lib/tool'
 import { inDoubt, PlayCard } from './PlayCard'
 import { timeAgo } from './time'
 import { WeatherReport } from './Weather'
-import { ageText, useAge, useLazer, shownSteps, weatherTook, type Detail } from '../lib/lazer'
+import { cardSteps } from '../lib/cardSteps'
+import { ageText, useAge, useLazer, weatherTook, type Detail } from '../lib/lazer'
 import { newsVsTag, tagOf, type Flag, type FlagLevel } from '../lib/flags'
 import { opening } from '../lib/labWords'
 import { percentOf } from '../lib/percent'
@@ -75,6 +78,7 @@ interface Props {
 /** A player's card: what's wrong (if anything), this week's projection, the latest news, and what you can do. */
 export function PlayerSheet({ id, player, flags, week, opponent, points, blend, card, live, actions = [], tradeLink, note, onClose }: Props) {
   const worth = useLongTerm()
+  const tool = useTool()
   const [news, setNews] = useState<NewsItem[] | null>(null)
   const factor = live?.state === 'live' && news ? inGameFactor(news, live.game.kickoff) : 1
   const playing = live && live.state !== 'pre' ? withNews(live, factor) : null
@@ -93,13 +97,9 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
 
   const name = player ? `${player.first} ${player.last}`.trim() : `Player ${id}`
   const pos = player?.pos ?? ''
-  // Ruled out during the game: that isn't part of what he was projected for going in.
-  const cleared = !!playing && !!blend && playing.before !== blend.points
   const shown = blend ?? card
   const kickoff = live?.state === 'pre' && gameLabel(live.game)
-  /** He's done and there was no number on him before kickoff: his score is all there is to show. */
-  const scoreOnly = playing?.state === 'final' && (!!playing.late || playing.before <= 0)
-  const steps = scoreOnly || !blend ? [] : shownSteps(blend.steps.filter((s) => !cleared || (s.part !== 'hurt' && s.part !== 'sits')), cleared ? playing.before : blend.points)
+  const { steps, scoreOnly, cleared } = cardSteps(blend, playing)
   // The odds are about the week the books are pricing, and settled once he's playing.
   const doubt = !!player && !!shown?.market && !playing && inDoubt(player)
   const odds = player?.week?.plays ?? 1
@@ -202,7 +202,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
                 {steps.map((s, i) => (
                   <Line key={s.part} label={s.label} value={i ? signed(s.points, 1) : fmt1(s.points)} tone={!i ? '' : s.points > 0 ? 'text-up' : 'text-down'} />
                 ))}
-                <Line strong label="LAZER projection" value={fmt1(cleared ? playing.before : blend.points)} />
+                <Line strong label="LAZER projection" value={fmt1(cleared ? playing!.before : blend.points)} />
               </Lines>
               {!!blend.reasons?.length && (
                 <ul className="mt-2.5 space-y-1 text-[12.5px] leading-relaxed text-pretty">
@@ -297,16 +297,13 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
           </Block>
         </div>
 
-        {tradeLink && (
-          <div className="shrink-0 border-t border-line px-5 pt-3 pb-4">
-            <a href={tradeLink} className={`block rounded-2xl px-4 py-3 text-center text-[14px] font-semibold transition active:scale-[0.98] ${ACTION_TONE.brand}`}>
-              Build a trade
-            </a>
-          </div>
-        )}
-
-        {actions.length > 0 && (
-          <div className="flex shrink-0 flex-col gap-2 border-t border-line px-5 pt-3 pb-4 sm:flex-row sm:flex-wrap">
+        {(actions.length > 0 || tradeLink || tool) && (
+          <div className="flex shrink-0 flex-wrap gap-2 border-t border-line px-5 pt-3 pb-4">
+            {tradeLink && (
+              <a href={tradeLink} className={`${BUTTON} ${ACTION_TONE.brand}`}>
+                Build a trade
+              </a>
+            )}
             {actions.map((a) => (
               <button
                 key={a.key}
@@ -315,12 +312,13 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
                   a.onClick()
                   onClose()
                 }}
-                className={`flex items-center justify-center gap-2 rounded-2xl px-4 py-3 text-[14px] font-semibold transition active:scale-[0.98] sm:flex-1 ${ACTION_TONE[a.tone ?? 'muted']}`}
+                className={`${BUTTON} ${ACTION_TONE[a.tone ?? 'muted']}`}
               >
                 {a.icon && <span className="flex w-4 justify-center text-[11px]">{a.icon}</span>}
                 {a.label}
               </button>
             ))}
+            <CompareButton id={id} className={`${BUTTON} ${ACTION_TONE.muted}`} onDone={onClose} />
           </div>
         )}
     </Overlay>
@@ -341,6 +339,7 @@ function Checked({ blend }: { blend: Detail }) {
   )
 }
 
+const BUTTON = 'flex flex-auto items-center justify-center gap-2 rounded-2xl px-4 py-3 text-center text-[14px] font-semibold transition active:scale-[0.98]'
 const ACTION_TONE = {
   muted: 'bg-panel-3 text-ink hover:bg-line',
   down: 'bg-down/12 text-down hover:bg-down/20',

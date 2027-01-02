@@ -2,6 +2,7 @@
 // whom. The choices are the engine's (evaluateTeam, lineupAt); this turns them into steps that
 // can each be made in Sleeper as they stand, by players whose games haven't kicked off.
 
+import { edge } from './compare'
 import { irEligible, lineupAt, slotAccepts, type Lineup, type LineupCtx, type LineupSlot } from './lineup'
 import type { Plan } from './plan'
 import type { PointsFn } from './scoring'
@@ -109,6 +110,12 @@ export function movesNow(team: Team, baseline: TeamEval, env: TeamEnv, started: 
 }
 
 /** One start/sit change. */
+/** A swap's gain as the two numbers on screen have it, when it's one straight for the other: 11.5 over 10.6 is 0.9, whatever the decimals behind them. */
+export function shownGain({ in: a, out: b, gain }: Pick<Swap, 'in' | 'out' | 'gain'>, points: (id: string) => number): number {
+  const shown = b ? edge(points(a), points(b)) : gain
+  return Math.abs(shown - gain) < 0.11 ? shown : gain
+}
+
 export interface Swap {
   /** The slot the new starter goes in. */
   slot: string

@@ -5,6 +5,10 @@ import { UpdateNote } from './components/UpdateNote'
 import { TabBar, type Tab } from './components/TabBar'
 import { InstallButton, InstallSheet, inPhoneBrowser, useInstall } from './components/InstallApp'
 import type { LabState } from './components/Lab'
+import { FifthSheet, PickedBar } from './components/PlayerPicks'
+import type { PlayersTab } from './components/Players'
+import { openPicked, pickedNow, setPicks, usePicked } from './lib/picked'
+import { ToolContext, type OpenTool } from './lib/tool'
 import { Arrive, Loader } from './components/Loader'
 import { wait } from './lib/arrive'
 import { ArrangeLeagues } from './components/ArrangeLeagues'
@@ -97,6 +101,9 @@ function readParams() {
     league: q.get('league'),
     // Links from before My team existed have no view and carry a trade: they open the lab.
     view: (VIEWS.find((v) => v.id === q.get('view'))?.id ?? (q.get('send') || q.get('recv') ? 'trade' : 'team')) as View,
+    /** What the Players tab shows, and who's in its comparison. */
+    tab: (['trends', 'compare'].find((t) => t === q.get('tab')) ?? 'ranks') as PlayersTab,
+    cmp: list('cmp'),
     me: num('me'),
     vs: num('vs'),
     send: list('send'),
@@ -139,6 +146,7 @@ export default function App() {
   const closeSheet = () => setSheet(null)
   const [view, setView] = useState<View>(() => readParams().view)
   const [visited, setVisited] = useState<Set<View>>(() => new Set<View>([readParams().view]))
+  const [tab, setTab] = useState<PlayersTab>(() => readParams().tab)
   const [mode, setMode] = useState<ProjectionMode>(() => (safeGet(MODE_KEY) === 'sleeper' ? 'sleeper' : 'lab'))
   /** Counts up when the slow feeds should be fetched again. */
   const [refresh, setRefresh] = useState(0)
@@ -495,12 +503,23 @@ export default function App() {
     void open(loaded.league.league_id)
   }, [state, loaded, loading, open])
 
+  // Who's being compared is kept for each league. An address that names them comes first, so it's read before it's written over.
+  const pickedFor = loaded && loaded.mine !== null ? loaded.league.league_id : null
+  useEffect(() => {
+    const to = readParams()
+    openPicked(pickedFor, to.view === 'players' && to.tab === 'compare' && to.league === pickedFor ? to.cmp.filter((id) => loaded?.players.has(id)) : null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickedFor])
+  const picked = usePicked()
+
   // The URL always carries the league, the view and the trade in progress, so a refresh or a shared link lands in the same place.
   const writeUrl = useCallback(
-    (s: LabState, v: View) => {
+    (s: LabState, v: View, t: PlayersTab) => {
       if (!loaded || loaded.mine === null) return
       const q = new URLSearchParams({ league: loaded.league.league_id, me: String(s.me), vs: String(s.partner) })
       if (v !== 'team') q.set('view', v)
+      if (v === 'players' && t !== 'ranks') q.set('tab', t)
+      if (v === 'players' && t === 'compare' && pickedNow().ids.length) q.set('cmp', pickedNow().ids.join(','))
       if (s.send.length) q.set('send', s.send.join(','))
       if (s.receive.length) q.set('recv', s.receive.join(','))
       q.set('from', String(s.horizon.start))
@@ -511,8 +530,8 @@ export default function App() {
   )
 
   useEffect(() => {
-    if (loaded) writeUrl(labState.current ?? loaded.initial, view)
-  }, [loaded, view, writeUrl])
+    if (loaded) writeUrl(labState.current ?? loaded.initial, view, tab)
+  }, [loaded, view, tab, picked.ids, writeUrl])
 
   // After the address has the new tab in it, so a reload lands there.
   const lastView = useRef(view)
@@ -525,9 +544,9 @@ export default function App() {
   const syncUrl = useCallback(
     (s: LabState) => {
       labState.current = s
-      writeUrl(s, view)
+      writeUrl(s, view, tab)
     },
-    [writeUrl, view],
+    [writeUrl, view, tab],
   )
 
   /** How far down each tab was left. */
@@ -553,9 +572,25 @@ export default function App() {
     history.pushState(null, '')
     turnTo(v)
   }
+  /** The comparison is a page of its own to the Back button; the other two share one. */
+  const showTab = useStable((t: PlayersTab) => {
+    if (t === tab) return
+    if (t === 'compare' || tab === 'compare') history.pushState(null, '')
+    setTab(t)
+  })
+  const openTool: OpenTool = useStable((ids?: string[]) => {
+    if (ids) setPicks(ids)
+    if (view === 'players' && tab === 'compare') return page().scrollTo({ top: 0 })
+    history.pushState(null, '')
+    setTab('compare')
+    places.current.players = 0
+    if (view === 'players') page().scrollTo(0, 0)
+    else turnTo('players')
+  })
 
   /** Put down the league on screen, for the picker (null) or another one. */
   const goTo = (leagueId: string | null, v: View = 'team') => {
+    setTab(readParams().tab)
     opening.current++
     places.current = {}
     delete document.documentElement.dataset.dir
@@ -613,8 +648,9 @@ export default function App() {
       const to = readParams()
       if (to.league !== leagueParam) return goTo(to.league, to.view)
       turnTo(to.view)
-      // The trade may have changed since that entry was written.
-      if (loaded) writeUrl(labState.current ?? loaded.initial, to.view)
+      if (to.view === 'players') setTab(to.tab)
+      // The trade, or who's being compared, may have changed since that entry was written.
+      if (loaded) writeUrl(labState.current ?? loaded.initial, to.view, to.tab)
     }
   })
   useEffect(() => {
@@ -672,7 +708,7 @@ export default function App() {
   const canTour = !!loaded && loaded.mine !== null && !over && !out && !waiting
   const demo = loaded?.league.league_id === DEMO_ID
   useEffect(() => {
-    if (!canTour || !(account || demo) || tourSeen() || labState.current?.send.length || labState.current?.receive.length) return
+    if (!canTour || !(account || demo) || tourSeen() || labState.current?.send.length || labState.current?.receive.length || (view === 'players' && tab === 'compare')) return
     // Once there's something to show: over a loading page it would be the first thing anyone saw.
     const timer = window.setInterval(() => {
       if (!document.querySelector('[data-tour="lineup"], [data-tour="trade"], [data-tour="players"], [data-tour="matchup"], [data-tour="power"], [data-tour="history"]')) return
@@ -691,6 +727,8 @@ export default function App() {
   const bar = !loading && loaded && state && loaded.mine !== null && !landing ? <TabBar tabs={VIEWS} current={view} onPick={show} /> : null
   // In the installed app the bar stands outside the part that scrolls.
   const barBelow = narrow && framed()
+  /** There are players to compare and numbers to do it with. */
+  const canCompare = !!loaded && !over && !waiting && !loaded.noProjections
 
   return (
     // Things slide in from the side: none of it may widen the page.
@@ -794,6 +832,7 @@ export default function App() {
           </Suspense>
         ) : loaded && state && loaded.mine !== null ? (
           <LongTermContext value={future}>
+          <ToolContext value={canCompare ? openTool : null}>
             {!barBelow && bar}
             {/* Views mount on first visit and then stay, so a trade in progress survives a look elsewhere. */}
             {/* The Players tab shows My team's pickups, so My team runs whenever either has been opened. */}
@@ -893,6 +932,8 @@ export default function App() {
                   teams={stillIn}
                   everyone={loaded.teams}
                   nflSeason={state.season}
+                  tab={tab}
+                  onTab={showTab}
                   active={view === 'players'}
                   players={players}
                   currentWeek={loaded.currentWeek}
@@ -938,6 +979,9 @@ export default function App() {
                 />
               </Pane>
             )}
+            <FifthSheet players={players} />
+            {!barBelow && !(view === 'players' && tab === 'compare') && <PickedBar players={players} />}
+          </ToolContext>
           </LongTermContext>
         ) : (
           <Suspense fallback={<Opening />}>
@@ -978,7 +1022,7 @@ export default function App() {
         )}
       </main></ModeSwitch>
 
-      <footer className={`mx-auto max-w-6xl px-4 ${loaded && loaded.mine !== null ? 'pb-[calc(var(--bar-h)+2rem)] sm:pb-10' : 'pb-[calc(env(safe-area-inset-bottom)+2.5rem)]'} text-[11px] leading-relaxed text-faint`}>
+      <footer className={`mx-auto max-w-6xl px-4 ${loaded && loaded.mine !== null ? 'pb-[calc(var(--bar-h)+2rem+var(--picked-h,0px))] sm:pb-[calc(2.5rem+var(--picked-h,0px))]' : 'pb-[calc(env(safe-area-inset-bottom)+2.5rem)]'} text-[11px] leading-relaxed text-faint`}>
         {!over && !standIn && <>Scored with your league's exact settings.</>} Not affiliated with Sleeper. {VERSION && <span className="whitespace-nowrap">{VERSION}</span>}
         {loaded && !install.installed && (
           <button type="button" onClick={() => setSheet('install')} className="mt-1.5 block py-2.5 text-[12px] font-semibold text-brand sm:hidden">
@@ -987,6 +1031,9 @@ export default function App() {
         )}
       </footer>
       </div>
+      {barBelow && bar && (
+        <ToolContext value={canCompare ? openTool : null}>{!(view === 'players' && tab === 'compare') && <PickedBar players={players} />}</ToolContext>
+      )}
       {barBelow && bar}
       <UpdateNote />
       {sheet === 'install' && <InstallSheet onClose={closeSheet} />}

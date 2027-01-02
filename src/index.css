@@ -583,6 +583,9 @@ input:autofill {
   html.typing .tab-bar {
     translate: 0 100%;
   }
+  html.typing .picked-bar {
+    visibility: hidden;
+  }
 }
 
 .safe-bottom {
