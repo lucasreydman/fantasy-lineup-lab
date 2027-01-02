@@ -35,6 +35,8 @@ export interface PlayerLive {
   proj: number
   /** What he was projected for before kickoff, whatever has happened to him since. */
   before: number
+  /** `before` was only worked out after kickoff, so once he's done there's nothing to hold his score against. */
+  late?: true
   /** Points still expected from the part of the game left to play. */
   ahead: number
   /** Where the week is expected to end: scored so far plus what's still to come. */
@@ -145,9 +147,9 @@ export const withNews = (lv: PlayerLive, factor: number): PlayerLive =>
  * The two numbers a player's week shows, by where his game stands. Before: his projection.
  * During: his points, and where he's headed. After: his points, and what he'd been projected for.
  */
-export function weekNumbers(state: GameState, x: { actual: number; before: number; total: number }): { main: number; note: string } {
+export function weekNumbers(state: GameState, x: { actual: number; before: number; total: number; late?: true }): { main: number; note: string } {
   if (state === 'pre') return { main: x.total, note: 'proj' }
-  return { main: x.actual, note: state === 'live' ? `pace\u00a0${x.total.toFixed(1)}` : `proj\u00a0${x.before.toFixed(1)}` }
+  return { main: x.actual, note: state === 'live' ? `pace\u00a0${x.total.toFixed(1)}` : x.late ? '' : `proj\u00a0${x.before.toFixed(1)}` }
 }
 
 /**
@@ -182,7 +184,7 @@ export function withLive(
       const total = game.state === 'pre' ? proj : r2(onPace(actual, proj, left, p?.pos))
       // His tag is about his last game: the odds he's back for this one are in the number.
       const plays = game.state === 'pre' ? (base.availability?.(id, live.week).plays ?? 1) : 1
-      hit = { state: game.state, game, actual, proj, before, ahead, total, ...(plays < 1 && { plays }) }
+      hit = { state: game.state, game, actual, proj, before, ahead, total, ...(plays < 1 && { plays }), ...(base.detail(id, live.week)?.late && { late: true }) }
     }
     cache.set(id, hit)
     return hit

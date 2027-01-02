@@ -97,13 +97,15 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
   const cleared = !!playing && !!blend && playing.before !== blend.points
   const shown = blend ?? card
   const kickoff = live?.state === 'pre' && gameLabel(live.game)
-  const steps = shownSteps(blend?.steps ?? []).filter((s) => !cleared || (s.part !== 'hurt' && s.part !== 'sits'))
+  /** He's done and there was no number on him before kickoff: his score is all there is to show. */
+  const scoreOnly = playing?.state === 'final' && (!!playing.late || playing.before <= 0)
+  const steps = scoreOnly ? [] : shownSteps(blend?.steps ?? []).filter((s) => !cleared || (s.part !== 'hurt' && s.part !== 'sits'))
   // The odds are about the week the books are pricing, and settled once he's playing.
   const doubt = !!player && !!shown?.market && !playing && inDoubt(player)
   const odds = player?.week?.plays ?? 1
   /** Why there's no number, for someone who probably won't play. */
   const unlikely = odds > 0 && odds < 0.5 ? `${tagOf(player) ?? 'Unlikely'}, ${percentOf(odds)} to play, so no projection.` : undefined
-  const also = flags.filter((f) => !NOISE.has(f.label) && !(doubt && f.about))
+  const also = flags.filter((f) => !NOISE.has(f.label) && !((doubt || playing?.state === 'final') && f.about))
 
   return (
     <Overlay onClose={onClose} aria-label={name} className="flex h-[86dvh] max-w-lg flex-col sm:h-[min(86dvh,46rem)]">
@@ -165,9 +167,9 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
             <Block title={`Week ${week} ${playing.state === 'final' ? 'result' : 'so far'}`}>
               <Lines>
                 <Line label={playing.state === 'final' ? 'Scored' : 'Scored so far'} value={fmt(playing.actual)} />
-                {playing.state === 'final' ? (
+                {scoreOnly ? null : playing.state === 'final' ? (
                   <>
-                    <Line label={blend?.late ? 'Projected' : 'Projected before kickoff'} value={fmt(playing.before)} />
+                    <Line label="Projected before kickoff" value={fmt(playing.before)} />
                     <Line strong label={playing.actual >= playing.before ? 'Beat it by' : 'Fell short by'} value={fmt(Math.abs(playing.actual - playing.before))} />
                   </>
                 ) : (
@@ -214,7 +216,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
             </Block>
           )}
 
-          {!!blend?.moves?.length && (
+          {!scoreOnly && !!blend?.moves?.length && (
             <Block title="What moved it this week">
               <Lines>
                 {blend.moves.map((m, i) => (
@@ -229,7 +231,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
             </Block>
           )}
 
-          {shown && hasStats(shown, pos) && (shown.ifPlays > 0 || playing) && (
+          {!scoreOnly && shown && hasStats(shown, pos) && (shown.ifPlays > 0 || playing) && (
             <Block title={hasLines(shown, pos) ? 'Projected stats and betting lines' : 'Projected stats'}>
               <StatLines blend={shown} pos={pos} lab={!!blend} />
             </Block>

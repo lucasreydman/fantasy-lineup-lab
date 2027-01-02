@@ -269,7 +269,7 @@ export function PlayerRow({
             </div>
           )
         )}
-        {!bye && <VsSleeper ours={!playing ? points : playing.state === 'final' ? playing.before : null} sleeper={blend?.sleeper} />}
+        {!bye && <VsSleeper ours={!playing ? points : playing.state === 'final' && !playing.late ? playing.before : null} sleeper={blend?.sleeper} />}
       </PointsCell>
       {sheet && (
         <PlayerSheet

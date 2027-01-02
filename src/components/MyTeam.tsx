@@ -373,7 +373,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
             >
               {weekNumbers(lv.state, lv).note}
             </span>
-            <VsSleeper ours={lv.state === 'final' ? lv.before : null} sleeper={sleeper} />
+            <VsSleeper ours={lv.state === 'final' && !lv.late ? lv.before : null} sleeper={sleeper} />
           </span>
         ) : odds !== null ? (
           // He plays or he doesn't: what he'd score if he does, and the odds, not an average of the two.

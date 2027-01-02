@@ -107,6 +107,8 @@ export interface LiveLine {
   bye: boolean
   /** See `PlayerLive.plays`. */
   plays?: number
+  /** See `PlayerLive.late`. */
+  late?: true
 }
 
 /**
@@ -410,6 +412,7 @@ export function sideFor(team: Team, ctx: WeekCtx): { side: Side; best: LiveTotal
       scorer.live(id)?.before,
     ),
     plays: scorer.live(id)?.plays,
+    late: scorer.live(id)?.late,
   })
   const asPicked = slots.map((slot, i): Starter => {
     const id = set[i]

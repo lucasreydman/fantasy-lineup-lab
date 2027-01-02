@@ -80,6 +80,14 @@ describe('live scoring', () => {
     expect(shown('done')).toEqual({ main: 22.2, note: 'proj\u00a010.0' })
   })
 
+  it('gives no projection beside a final score when it was only worked out after kickoff', () => {
+    const base = makeScorer(projections, SCORING)
+    const late = withLive({ ...base, detail: (id, w) => ({ ...base.detail(id, w)!, late: true }) }, live, PLAYERS, SCORING)
+    const shown = (id: string) => weekNumbers(late.live(id)!.state, late.live(id)!)
+    expect(shown('done')).toEqual({ main: 22.2, note: '' })
+    expect(shown('half')).toEqual({ main: 7, note: 'pace\u00a012.0' })
+  })
+
   it('cuts the rest of his game by the news from it, and leaves other games alone', () => {
     expect(withNews(scorer.live('half')!, 0.5)).toMatchObject({ actual: 7, ahead: 2.5, total: 9.5 })
     expect(withNews(scorer.live('half')!, 0).total).toBe(7)

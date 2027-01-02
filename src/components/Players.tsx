@@ -5,7 +5,7 @@ import {
   chanceToPlay, edgeReliability, liveReliability, rankPlayers, returnOdds, type PlayerRank, type PlayerRankings, type PositionMath, type ReturnOdds,
 } from '../lib/playerRanks'
 import { gameLabel, type LiveWeek } from '../lib/live'
-import type { ProjectionMode } from '../lib/scoring'
+import { weekNumbers, type ProjectionMode } from '../lib/scoring'
 import { playoffWeeks, tradesOpen } from '../lib/season'
 import type { League, Player, Team } from '../lib/types'
 import { useLeagueBoard, type LeagueBoard } from '../lib/useProjections'
@@ -748,9 +748,9 @@ function RankList({
                 <span className={`tabular w-14 text-right lg:w-11 text-[13.5px] font-semibold ${r.value < 0 ? 'text-muted' : ''}`}>
                   {signed(r.value, 1)}
                   <span className="block text-[10.5px] font-normal whitespace-nowrap text-muted lg:hidden">
-                    {win === 'week' ? (lv?.state === 'final' ? `proj ${fmt1(lv.before)}` : `${lv?.state === 'live' ? 'pace' : 'proj'} ${fmt1(r.total)}`) : `${fmt1(r.ppg)}/g`}
+                    {win === 'week' ? (lv?.state === 'final' ? weekNumbers('final', lv).note : `${lv?.state === 'live' ? 'pace' : 'proj'} ${fmt1(r.total)}`) : `${fmt1(r.ppg)}/g`}
                   </span>
-                  <VsSleeper ours={win !== 'week' ? r.ppg : lv?.state === 'live' ? null : lv?.state === 'final' ? lv.before : r.total} sleeper={sleeperOf(r.id)} />
+                  <VsSleeper ours={win !== 'week' ? r.ppg : lv?.state === 'live' ? null : lv?.state === 'final' ? (lv.late ? null : lv.before) : r.total} sleeper={sleeperOf(r.id)} />
                 </span>
               </span>
             </button>

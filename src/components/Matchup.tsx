@@ -478,7 +478,7 @@ function Score({ side, me, right, seed, played, bestBall }: { side: Side; me: bo
   const playing = [...side.starters.map((s) => s.line), ...(bestBall ? side.bench : [])].filter((l) => l?.game?.state === 'in' && l.remaining > 0 && l.proj > 0).length
   const toPlay = total.yetToPlay - playing
   const left = [playing ? `${playing} playing` : '', toPlay ? `${toPlay} to play` : ''].filter(Boolean).join(', ')
-  const proj = done ? (bestBall ? null : total.before) : total.live
+  const proj = done ? (bestBall || side.starters.some((s) => s.line?.late) ? null : total.before) : total.live
   return (
     <div className={`flex min-w-0 flex-col gap-2 ${right ? 'items-end text-right' : 'items-start'}`}>
       {/* A phone's half is too narrow for a name beside the picture. */}
@@ -616,7 +616,7 @@ function PlayerCell({
           <span className={`tabular block text-[14px] font-bold max-sm:leading-tight ${onOpen && (line.bye || state === 'pre') ? 'text-muted' : ''}`}>{onOpen && line.bye ? '–' : fmt1(main)}</span>
           {onOpen && <span className="tabular block text-[10.5px] whitespace-nowrap text-muted max-sm:leading-tight">{line.bye ? 'bye' : note}</span>}
         </span>
-        {onOpen && !line.bye && <VsSleeper ours={state === 'pre' ? main : state === 'final' ? line.before : null} sleeper={sleeper(line.id)} right={!right} />}
+        {onOpen && !line.bye && <VsSleeper ours={state === 'pre' ? main : state === 'final' && !line.late ? line.before : null} sleeper={sleeper(line.id)} right={!right} />}
       </span>
     </button>
   )
