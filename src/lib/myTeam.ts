@@ -73,7 +73,7 @@ export function leagueNumbers({ league, teams, players, currentWeek, rosWeeks, r
       teams.map((t) => {
         const group = [...t.active, ...t.reserve].filter((id) => posOf(id) === pos)
         const total = restWeeks.reduce(
-          (sum, w) => sum + group.map((id) => points(id, w)).sort((a, b) => b - a).slice(0, depth[pos]).reduce((s, x) => s + x, 0),
+          (sum, w) => sum + group.map((id) => proj(id, w)).sort((a, b) => b - a).slice(0, depth[pos]).reduce((s, x) => s + x, 0),
           0,
         )
         return total / restWeeks.length
