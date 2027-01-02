@@ -5,7 +5,7 @@ import { aliveTeams, onScore, seasonStatus, survivalWeights, type Brackets, type
 import { irEligible, irTags, lateInWidest, lineupAt, rosterLimit, type Lineup } from './lineup'
 import type { LiveWeek } from './live'
 import { roundExtra } from './liveMatchup'
-import { firstOf, inOrder, inOrderWith, movesNow, readyRoster, rosterSteps, tossUp, withoutSpareIrCuts, type Swap } from './moves'
+import { firstOf, inOrder, inOrderWith, movesNow, readyRoster, rosterSteps, shownGain, tossUp, withoutSpareIrCuts, type Swap } from './moves'
 import { closeCalls, kickoffPlans } from './plan'
 import { edgeReliability, rankPlayers } from './playerRanks'
 import { positionDepth, scoreSd } from './power'
@@ -433,9 +433,9 @@ export function teamNow({ league, team, teams, players, currentWeek, rosWeeks, s
 export type Todo = ReturnType<typeof teamNow>['todo']
 
 /** What the player comparison repeats from here. `factorOf`: how much of a player's game in-game news leaves him. */
-export function sharedTeam(mine: ReturnType<typeof teamNow>, team: Team, { noGame, bestBall, factorOf }: { noGame: boolean; bestBall: boolean; factorOf: (id: string) => number }): SharedTeam {
+export function sharedTeam(mine: ReturnType<typeof teamNow>, team: Team, { noGame, bestBall, factorOf, points }: { noGame: boolean; bestBall: boolean; factorOf: (id: string) => number; /** This week's, as shown. */ points: (id: string) => number }): SharedTeam {
   const { todo, lineup, pickups, ir } = mine
-  const swap = (close: boolean) => ({ in: id, out, gain, tossUp }: Swap) => ({ in: id, out, gain, tossUp, close })
+  const swap = (close: boolean) => (x: Swap) => ({ in: x.in, out: x.out, gain: shownGain(x, points), tossUp: x.tossUp, close })
   // Who's due back from the IR slot by then is in, and the cut that makes room for him out, as the page has it.
   const back = todo.forWeek ? ir.returns.filter((r) => r.week <= todo.forWeek!) : []
   const cut = new Set(back.map((r) => r.drop))

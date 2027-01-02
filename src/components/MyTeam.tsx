@@ -9,7 +9,7 @@ import { gameLabel, type LiveWeek } from '../lib/live'
 import { chopFor, chopLabel, chopTone } from '../lib/chopped'
 import { useSubPicks } from '../lib/autoSubs'
 import { gameFor, winLabel, withLineups } from '../lib/liveMatchup'
-import { tossUp, type RosterStep, type Swap } from '../lib/moves'
+import { shownGain, tossUp, type RosterStep, type Swap } from '../lib/moves'
 import { keepWorth } from '../lib/dynasty'
 import { useLongTerm } from '../lib/useLongTerm'
 import { firstLock, INACTIVES_MS, leagueNumbers, newsLate, sharedTeam, sitsOut, teamNow, tooClose } from '../lib/myTeam'
@@ -253,9 +253,9 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
         id: x.id, net: x.net, drops: x.drops, toIr: x.toIr,
         wait: [...new Set(x.drops.flatMap((id) => cutRisk(id, mine.liveWeeks[0]).map((p) => p.id)))], late: x.drops.some((id) => cutBlind(id, x.by)),
       })),
-      team: sharedTeam(mine, team, { noGame, bestBall, factorOf: week.factorOf }),
+      team: sharedTeam(mine, team, { noGame, bestBall, factorOf: week.factorOf, points: (id) => board!.scorer.points(id, currentWeek) }),
     })
-  }, [mine, lineupsIn, cutRisk, cutBlind, onMyPickups, team, meRosterId, league.league_id, noGame, bestBall, week.factorOf])
+  }, [mine, lineupsIn, cutRisk, cutBlind, onMyPickups, team, meRosterId, league.league_id, noGame, bestBall, week.factorOf, board, currentWeek])
 
   const ready = !!board && !!leagueView && !!mine && lineupsIn
   const arrived = useArrived(ready)
@@ -440,6 +440,8 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
   const forGood = (id: string, him?: ReactNode) =>
     mine.forGood(id) && <LostForGood game={mine.lastGame!}>{him}</LostForGood>
 
+  /** What a swap adds, as the two numbers on screen have it. */
+  const shown = (x: Swap) => shownGain(x, (id) => board.scorer.points(id, currentWeek))
   /** Your own team: the comparison speaks of your lineup. */
   const own = team.rosterId === meRosterId
 
@@ -578,7 +580,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
           <>
             {x && !plan?.sitsNow && x.in !== todo.add?.id && (
               <span className={`tabular text-[14px] font-bold ${x.tossUp ? 'text-muted' : x.gain < 0 ? 'text-down' : 'text-up'}`}>
-                {gainOf(x.gain)}
+                {gainOf(shown(x))}
                 {x.tossUp && x.gain >= 1 && <span className="text-[11px] font-medium"> kickers vary a lot</span>}
               </span>
             )}
@@ -780,7 +782,7 @@ export function MyTeam({ league, teams: rostered, everyone, players, currentWeek
         <Card title="Toss-up: start either one">
           {todo.close.map((x) => (
             <Step key={x.in} badge={x.slot} why={own ? [x.in, x.out] : undefined}>
-              <Who id={x.out!} players={players} onOpen={setCard} /> is in the Sleeper lineup now. <Who id={x.in} players={players} onOpen={setCard} /> is projected {x.gain < 0.05 ? 'about the same' : `${fmt1(x.gain)} higher`}.
+              <Who id={x.out!} players={players} onOpen={setCard} /> is in the Sleeper lineup now. <Who id={x.in} players={players} onOpen={setCard} /> is projected {shown(x) < 0.05 ? 'about the same' : `${fmt1(shown(x))} higher`}.
             </Step>
           ))}
         </Card>

@@ -5,6 +5,7 @@ import { adviceOn, bestLineup, gapOf, headsOf, leans, rangeOf, reasons, seasonRe
 import type { Lazer } from './lazer'
 import { starterSlots } from './lineup'
 import { buildLive } from './live'
+import { shownGain } from './moves'
 import { leagueNumbers, sharedTeam, teamNow } from './myTeam'
 import { chanceToPlay, edgeReliability, rankPlayers } from './playerRanks'
 import { makeScorer, weekNumbers, withLive } from './scoring'
@@ -69,7 +70,7 @@ function setup({ lab = true, mine = ['qb1', 'wr1', 'wr2', 'wr3', 'wr4', 'rb1', '
   const leagueView = leagueNumbers({ ...ctx, rankWeeks: weeks, live })
   const factorOf = () => 1
   const now = teamNow({ ...ctx, team: teams[0], leagueView, pairings: [[1, 2]], week: { rows: null, roundWeeks: [WEEK], earlier: new Map(), factorOf }, dropped: new Map(), brackets: null, status: null, seeds: null, noGame: false, live })
-  const shared = JSON.parse(JSON.stringify(sharedTeam(now, teams[0], { noGame: false, bestBall: false, factorOf }))) as SharedTeam
+  const shared = JSON.parse(JSON.stringify(sharedTeam(now, teams[0], { noGame: false, bestBall: false, factorOf, points: (id) => scorer.points(id, WEEK) }))) as SharedTeam
   // As Player rankings has it.
   const ranks = rankPlayers({ teams: 2, slots, weeks, ids, points: scorer.proj, posOf, left: scorer.left, reliability: edgeReliability(WEEK), plays: chanceToPlay(scorer, WEEK) })
   const head: HeadCtx = { week: WEEK, currentWeek: WEEK, players, board, ranks: ranks.byId, scoring: PPR }
@@ -170,24 +171,24 @@ describe('your team', () => {
     const { seat, now, scorer } = setup()
     const wr1 = seatOf('wr1', seat)
     expect(wr1).toMatchObject({ mine: true, slot: 'WR', locked: false })
-    expect(wr1.adds).toBeCloseTo(scorer.points('wr1', WEEK) - scorer.points(wr1.over!, WEEK), 2)
+    expect(tenths(wr1.adds!)).toBe(tenths(scorer.points('wr1', WEEK)) - tenths(scorer.points(wr1.over!, WEEK)))
     const sits = now.bench.find((id) => id !== 'wr4')!
     const s = seatOf(sits, seat)
     expect(s.slot).toBeNull()
     expect(s.adds!).toBeLessThanOrEqual(0)
-    expect(s.adds).toBeCloseTo(scorer.points(sits, WEEK) - scorer.points(s.over!, WEEK), 2)
+    expect(tenths(s.adds!)).toBe(tenths(scorer.points(sits, WEEK)) - tenths(scorer.points(s.over!, WEEK)))
     // A free agent, and one who has already played.
     expect(seatOf('wr9', seat)).toMatchObject({ mine: false, slot: expect.any(String) })
     expect(seatOf('wr9', setup({ played: true }).seat)).toMatchObject({ locked: true, adds: null })
   })
   it('repeats its own moves with the same points', () => {
-    const { now, shared } = setup({ starters: ['qb1', 'rb2', 'wr3', 'wr2', 'wr4'] })
+    const { now, shared, scorer } = setup({ starters: ['qb1', 'rb2', 'wr3', 'wr2', 'wr4'] })
     const swap = now.todo.moves.find((m) => m.swap)!.swap!
-    const [says] = adviceOn([swap.in, swap.out!], shared, [], 'pts')
+    const [says] = adviceOn([swap.in, swap.out!], shared, [], 'pts', () => 0)
     expect(says).toMatchObject({ kind: 'start', pair: [swap.in, swap.out], missing: [] })
-    expect(text(says.say)).toContain(`+${swap.gain.toFixed(1)} this week`)
-    expect(adviceOn([swap.in], shared, [], 'pts')[0].missing).toEqual([swap.out])
+    expect(text(says.say)).toContain(`+${shownGain(swap, (id) => scorer.points(id, WEEK)).toFixed(1)} this week`)
+    expect(adviceOn([swap.in], shared, [], 'pts', () => 0)[0].missing).toEqual([swap.out])
     const toss = setup({ starters: ['qb1', 'rb1', 'wr1', 'wr2', 'rb2'] })
-    for (const x of toss.now.todo.close) expect(adviceOn([x.in, x.out!], toss.shared, [], 'pts')[0].kind).toBe('toss')
+    for (const x of toss.now.todo.close) expect(adviceOn([x.in, x.out!], toss.shared, [], 'pts', () => 0)[0].kind).toBe('toss')
   })
 })

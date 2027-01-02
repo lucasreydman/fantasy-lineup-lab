@@ -409,6 +409,11 @@ export function seatOf(id: string, ctx: SeatCtx): Seat {
   const lock = week === currentWeek && !team.noGame ? weekLock(board.scorer, { starters: team.set } as Team, team.bestBall) : null
   const solve = (ids: string[], pts = points) => lineupAt(ids, week, { slots, points: pts, positionsOf, lock })
   const best = bestLineup(ctx)
+  /** What one is worth over another, as the numbers on screen have it when it's one straight for the other. */
+  const over = (gain: number, a: string, b: string | null) => {
+    const shown = (tenths(points(a, week)) - (b ? tenths(points(b, week)) : 0)) / 10
+    return Math.abs(shown - gain) < 0.11 ? shown : r2(gain)
+  }
   const inIt = (lu: Lineup) => new Set(lu.slots.flatMap((s) => (s.playerId ? [s.playerId] : [])))
   const now = inIt(best)
   const mine = roster.includes(id) || now.has(id)
@@ -416,7 +421,8 @@ export function seatOf(id: string, ctx: SeatCtx): Seat {
   const slot = best.slots.find((s) => s.playerId === id)?.slot ?? null
   if (slot) {
     const without = solve(roster.filter((x) => x !== id))
-    return { mine, slot, over: locked ? null : ([...inIt(without)].find((x) => !now.has(x)) ?? null), adds: locked ? null : r2(best.total - without.total), locked }
+    const next = [...inIt(without)].find((x) => !now.has(x)) ?? null
+    return { mine, slot, over: locked ? null : next, adds: locked ? null : over(best.total - without.total, id, next), locked }
   }
   if (locked || points(id, week) <= 0) return { mine, slot: null, over: null, adds: null, locked }
   const ids = mine ? roster : [...roster, id]
@@ -428,7 +434,8 @@ export function seatOf(id: string, ctx: SeatCtx): Seat {
   if (!at) return { mine, slot: null, over: null, adds: null, locked }
   const starts = inIt(lu)
   const total = lu.slots.reduce((s, x) => s + (x.playerId ? points(x.playerId, week) : 0), 0)
-  return { mine, slot: there ? at.slot : null, over: [...now].find((x) => !starts.has(x)) ?? null, adds: r2(total - best.total), locked }
+  const out = [...now].find((x) => !starts.has(x)) ?? null
+  return { mine, slot: there ? at.slot : null, over: out, adds: over(total - best.total, id, out), locked }
 }
 
 export interface Advice {
@@ -441,8 +448,9 @@ export interface Advice {
   pair: [string, string] | null
 }
 
-/** What My team says about these players, word for word its own list. */
-export function adviceOn(ids: string[], team: SharedTeam, pickups: { id: string; net: number; drops: string[] }[], unit: string): Advice[] {
+/** What My team says about these players. `gap`: the gap the page shows between two of them, in tenths: said once, not again a rounding apart. */
+export function adviceOn(ids: string[], team: SharedTeam, pickups: { id: string; net: number; drops: string[] }[], unit: string, gap: (a: string, b: string) => number): Advice[] {
+  const said = (a: string, b: string | null, gain: number) => !!both(a, b) && Math.abs(gap(a, b!) - gain) <= 1
   const on = (id: string | null | undefined) => !!id && ids.includes(id)
   const not = (...who: (string | null | undefined)[]) => [...new Set(who.filter((x): x is string => !!x && !on(x)))]
   const both = (a: string, b: string | null | undefined): [string, string] | null => (on(a) && on(b) ? [a, b!] : null)
@@ -450,11 +458,11 @@ export function adviceOn(ids: string[], team: SharedTeam, pickups: { id: string;
   for (const s of team.swaps) {
     if (!on(s.in) && !on(s.out)) continue
     const gain = tenths(s.gain)
-    if (s.close && s.out) out.push({ key: `t${s.in}`, kind: 'toss', say: ['My team calls ', { id: s.in }, ' or ', { id: s.out }, ` a toss-up (${gain ? pts(gain) : 'nothing'} between them).`], missing: not(s.in, s.out), pair: both(s.in, s.out) })
+    if (s.close && s.out) out.push({ key: `t${s.in}`, kind: 'toss', say: ['My team calls ', { id: s.in }, ' or ', { id: s.out }, ` a toss-up${said(s.in, s.out, gain) ? '' : ` (${gain ? pts(gain) : 'nothing'} between them)`}.`], missing: not(s.in, s.out), pair: both(s.in, s.out) })
     else if (!s.close)
       out.push({
         key: `s${s.in}`, kind: 'start', missing: not(s.in, s.out), pair: both(s.in, s.out),
-        say: ['My team has ', { id: s.in }, ' starting', ...(s.out ? [' over ', { id: s.out }] : [' in an empty spot']), `: ${plus(gain)} this week${s.tossUp ? ', which is close to a coin flip' : ''}.`],
+        say: [team.roster.includes(s.in) ? 'My team starts ' : 'Once added, My team starts ', { id: s.in }, ...(s.out ? [' over ', { id: s.out }, ', who’s in your Sleeper lineup now'] : [' in an empty spot']), `${said(s.in, s.out, gain) ? '' : ` (${plus(gain)} this week)`}${s.tossUp ? '. It’s close to a coin flip' : ''}.`],
       })
   }
   for (const p of team.plans)
@@ -467,7 +475,7 @@ export function adviceOn(ids: string[], team: SharedTeam, pickups: { id: string;
       key: `a${x.id}`, kind: 'add', missing: not(over, ...x.drops), pair: both(x.id, over) ?? both(x.id, x.drops[0]),
       say: [
         'My team lists ', { id: x.id }, ` as a pickup worth ${plus(tenths(x.net))} ${unit}`, ...(x.drops.length ? [' if you drop ', ...list(x.drops)] : []),
-        ...(over ? ['. He’d start over ', { id: over }] : []), '.',
+        ...(over ? ['. In your best lineup he’d start over ', { id: over }] : []), '.',
       ],
     })
   }

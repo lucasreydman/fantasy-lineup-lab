@@ -53,7 +53,7 @@ interface Props {
 }
 
 const NO_IDS: string[] = []
-const t1 = (t: number) => fmt1(t / 10)
+const t1 = (t: number) => fmt1(t / 10).replace('-', '−')
 const plusOf = (t: number) => signed(t / 10, 1)
 
 export function HeadToHead({ league, teams, everyone, players, currentWeek, rosWeeks, meRosterId, mode, live, board, rankings, shared, tradeLink, onTrend }: Props) {
@@ -73,6 +73,7 @@ export function HeadToHead({ league, teams, everyone, players, currentWeek, rosW
     () => headsOf(ids, { week, currentWeek, players, board, ranks: rankings.byId, scoring: league.scoring_settings, factors: team?.factors }),
     [ids, week, currentWeek, players, board, rankings, league.scoring_settings, team],
   )
+  const headsNow = useMemo(() => new Map(heads.map((h) => [h.id, h])), [heads])
   const read = useMemo(() => weekRead(heads), [heads])
   const chances = useMemo(() => topChance(read.order), [read])
   const seatCtx = useMemo(
@@ -81,7 +82,7 @@ export function HeadToHead({ league, teams, everyone, players, currentWeek, rosW
   )
   const seats = useMemo(() => seatCtx && new Map(heads.map((h) => [h.id, seatOf(h.id, seatCtx)])), [heads, seatCtx])
   const unit = shared ? `${shared.weighted ? 'expected points' : 'points'} over ${shared.weeks.length > 1 ? `Weeks ${shared.weeks[0]}–${shared.weeks[shared.weeks.length - 1]}` : `Week ${shared.weeks[0]}`}` : ''
-  const advice = useMemo(() => (team && shared ? adviceOn(ids, team, shared.list, unit) : []), [ids, team, shared, unit])
+  const advice = useMemo(() => (team && shared ? adviceOn(ids, team, shared.list, unit, (a, b) => gapOf(headsNow.get(a)!, headsNow.get(b)!)) : []), [ids, team, shared, unit, headsNow])
   const season = useMemo(() => seasonRead(heads, rosWeeks.filter((w) => w >= week)), [heads, rosWeeks, week])
 
   const owner = useMemo(() => new Map(everyone.flatMap((t) => [...t.active, ...t.reserve, ...t.taxi].map((id) => [id, t] as const))), [everyone])
@@ -109,12 +110,17 @@ export function HeadToHead({ league, teams, everyone, players, currentWeek, rosW
   )
 
   const n = heads.length
-  const say = (x: Say) => x.map((p, i) => (typeof p === 'string' ? <span key={i}>{p}</span> : <Who key={i} id={p.id} players={players} onOpen={setCard} />))
+  const say = (x: Say) => x.map((p, i) => (typeof p === 'string' ? <span key={i}>{afterJr(x[i - 1], p)}</span> : <Who key={i} id={p.id} players={players} onOpen={setCard} />))
+  /** "Jr." ends a sentence on its own. */
+  const dot = (id: string, rest = '.') => (shortName(players.get(id), id).endsWith('.') && rest.startsWith('.') ? rest.slice(1) : rest)
+  const afterJr = (b: Say[number] | undefined, rest: string) => (b && typeof b !== 'string' ? dot(b.id, rest) : rest)
   const nameOf = (id: string) => {
     const p = players.get(id)
     return p && heads.filter((h) => h.player?.last === p.last).length < 2 ? p.last : shortName(p, id)
   }
-  const pairs = read.order.flatMap((a, i) => read.order.slice(i + 1).map((b) => [a, b] as const))
+  // The choices still open come first.
+  const toGo = (p: readonly [Head, Head]) => p.filter((h) => h.state === 'pre').length
+  const pairs = read.order.flatMap((a, i) => read.order.slice(i + 1).map((b) => [a, b] as const)).sort((p, q) => toGo(q) - toGo(p))
   const keyOf = (a: string, b: string) => [a, b].sort().join()
   const recommended = advice.find((x) => x.pair)?.pair
   const chosen = pairs.find(([a, b]) => keyOf(a.id, b.id) === pair) ?? (recommended && pairs.find(([a, b]) => keyOf(a.id, b.id) === keyOf(...recommended))) ?? pairs[0]
@@ -146,7 +152,7 @@ export function HeadToHead({ league, teams, everyone, players, currentWeek, rosW
         <section className="rounded-2xl bg-panel px-1.5 py-3 sm:px-4">
           <div className="grid gap-y-3" style={{ gridTemplateColumns: `repeat(${Math.max(2, Math.min(MOST, n + 1))}, minmax(0, 1fr))` }}>
             {heads.map((h) => (
-              <div key={h.id} className="relative flex min-w-0 flex-col items-center px-0.5 text-center">
+              <div key={h.id} className="flex min-w-0 flex-col items-center px-0.5 text-center">
                 <button type="button" onClick={() => setCard(h.id)} className="flex w-full flex-col items-center rounded-xl pt-1 transition hover:bg-panel-2" aria-label={`${nameOf(h.id)}, open his card`}>
                   <PlayerAvatar id={h.id} pos={h.pos} size={n > 2 ? 46 : 56} />
                   <span className="mt-1.5 text-[12.5px] leading-tight font-semibold sm:text-[14px]">{nameOf(h.id)}</span>
@@ -157,7 +163,7 @@ export function HeadToHead({ league, teams, everyone, players, currentWeek, rosW
                   <span className="tabular mt-1 text-[20px] leading-tight font-semibold">{fmt1(h.main)}</span>
                   <span className="text-[11px] leading-tight text-muted">{h.note}</span>
                 </button>
-                <span className="mt-1 flex items-center justify-center">
+                <span className="mt-auto flex items-center justify-center pt-1">
                   <button type="button" onClick={() => setFinding({ out: h.id })} className="min-h-9 rounded-full px-2 text-[12px] font-semibold text-brand hover:bg-panel-2">
                     Swap
                   </button>
@@ -232,7 +238,7 @@ export function HeadToHead({ league, teams, everyone, players, currentWeek, rosW
               })}
             </div>
           )}
-          <Why a={chosen[0]} b={chosen[1]} scoring={league.scoring_settings} who={(id) => <Who id={id} players={players} onOpen={setCard} />} nameOf={nameOf} />
+          <Why key={keyOf(chosen[0].id, chosen[1].id)} a={chosen[0]} b={chosen[1]} scoring={league.scoring_settings} who={(id) => <Who id={id} players={players} onOpen={setCard} />} nameOf={nameOf} />
         </Card>
       )}
 
@@ -345,15 +351,24 @@ function AdviceLine({ x, say, full, nameOf }: { x: Advice; say: (x: Say) => Reac
 function inWords(list: Reason[]) {
   const top = list.length > 4 ? list.slice(0, 3) : list
   const rest = list.slice(top.length).reduce((s, r) => s + r.gap, 0)
-  const words = top.map((r) => `${r.label.startsWith('Sleeper') ? r.label : r.label[0].toLowerCase() + r.label.slice(1)}\u00a0${plusOf(r.gap)}`)
+  const words = top.map((r) => `${/^(Sleeper|ESPN)/.test(r.label) ? r.label : r.label[0].toLowerCase() + r.label.slice(1)}\u00a0${plusOf(r.gap)}`)
   return words.join(', ') + (list.length > top.length ? `, everything else\u00a0${rest ? plusOf(rest) : 'evens out'}` : '')
 }
 
 function Why({ a, b, scoring, who, nameOf }: { a: Head; b: Head; scoring: Record<string, number>; who: (id: string) => ReactNode; nameOf: (id: string) => string }) {
   const gap = gapOf(a, b)
+  const over = [a, b].find((h) => h.state === 'final')
+  const next = [a, b].find((h) => h.state !== 'final')
+  // One number is settled and the other a guess: there's nothing to weigh up.
+  if (over && next)
+    return (
+      <p className="px-4 py-3.5 text-[13.5px] leading-7 text-pretty">
+        {who(over.id)} has played: his {fmt1(over.main)} is settled. {who(next.id)} {next.points > 0 ? `counts for ${fmt1(next.points)} until his own game is over` : 'isn’t expected to add anything'}, so there’s no choice left between them.
+      </p>
+    )
   const steps = comparable(a, b, 'steps') ? reasons(a, b, 'steps') : []
   const from = comparable(a, b, 'from') ? reasons(a, b, 'from') : []
-  const lean = leans(a, b, scoring)
+  const lean = a.state === 'pre' && b.state === 'pre' ? leans(a, b, scoring) : { a: [], b: [] }
   const close = a.state === 'pre' && b.state === 'pre' && tooCloseTo(a, b)
   const main = steps.length ? steps : from
   return (
@@ -481,9 +496,9 @@ function SeatLine({ h, seat, who }: { h: Head; seat: Seat; who: (id: string) => 
   const by = adds === null ? '' : `${fmt1(Math.abs(adds))} points`
   if (locked) return <>{slot ? <>is locked in at {at}.</> : mine ? 'has started his game on your bench, so he can’t go in.' : 'has started his game, so he can’t help you this week.'}</>
   if (slot && mine) return <>starts at {at}.{over ? <> Without him it’s {who(over)}, {by} fewer.</> : ` Nobody else can fill in: ${by} fewer without him.`}</>
-  if (slot) return <>would start at {at}{over ? <> over {who(over)}</> : ''}, {by} more.</>
+  if (slot) return <>isn’t on your team. He’d start at {at}{over ? <> over {who(over)}</> : ''}, {by} more.</>
   if (adds === null) return <>{h.points > 0 ? 'doesn’t fit a spot in your lineup.' : 'has no points to add this week.'}</>
-  return <>{mine ? 'sits' : 'would sit'}. {over ? <>Starting him over {who(over)} {Math.abs(adds) < 0.05 ? 'changes nothing' : `would cost ${by}`}.</> : ''}</>
+  return <>{mine ? 'sits' : 'isn’t on your team, and he’d sit'}. {over ? <>Starting him over {who(over)} {Math.abs(adds) < 0.05 ? 'changes nothing' : `would cost ${by}`}.</> : ''}</>
 }
 
 // ── side by side ────────────────────────────────────────────────────────────
