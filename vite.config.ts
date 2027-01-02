@@ -115,6 +115,10 @@ export default defineConfig({
         // A new version takes over as soon as it's saved. The plugin only sets these itself when it does the registering.
         skipWaiting: true,
         clientsClaim: true,
+        // The name of the app's own saved files. A new one has every browser fetch them all again and delete the old
+        // set, which could hold a page in place of a script (1 January 2027). The feeds' caches below keep their names.
+        cacheId: 'lineuplab-2',
+        cleanupOutdatedCaches: true,
         globPatterns: ['**/*.{js,css,html,woff2}'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//],
