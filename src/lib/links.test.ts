@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { labFromLink, plainError, readEntry } from './links'
 import type { Team } from './types'
 
@@ -54,9 +54,21 @@ describe('readEntry', () => {
 
 describe('plainError', () => {
   it('says what went wrong', () => {
-    expect(plainError(new Error('Sleeper request failed (503)'))).toContain('503')
+    expect(plainError(new Error('Sleeper request failed (503)'))).toBe('Sleeper is having trouble right now. Try again in a minute.')
     expect(plainError(new Error('Sleeper request failed (404)'))).toContain("doesn't have that league")
     expect(plainError(new TypeError('Failed to fetch'))).toContain('connection')
     expect(plainError(new Error('This league needs at least two rosters.'))).toBe('This league needs at least two rosters.')
+    expect(plainError(new DOMException('signal timed out', 'TimeoutError'))).toBe('Sleeper is taking too long to answer. Try again.')
+    expect(plainError("Sleeper's Week 17 projections are missing or incomplete")).toContain('Week 17')
+    expect(plainError('LAZER answered 500')).toContain("LAZER's projections can't be loaded")
+  })
+  it('says so when the device is offline', () => {
+    vi.stubGlobal('navigator', { onLine: false })
+    expect(plainError(new TypeError('Load failed'))).toBe("You're offline. Try again once you have a connection.")
+    vi.unstubAllGlobals()
+  })
+  it('never shows technical text', () => {
+    for (const raw of ["Unexpected token '<'", "Cannot read properties of undefined (reading 'x')", '/api/live unavailable (502)', 'week arrived damaged', ''])
+      expect(plainError(new Error(raw))).toBe('Something went wrong. Try again in a minute.')
   })
 })

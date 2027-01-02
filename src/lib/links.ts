@@ -47,15 +47,25 @@ export function readEntry(text: string): SetupEntry {
   return { user: s.replace(/^@/, '') }
 }
 
-/** A failed load, in words that say what to do about it. */
+/** Errors this app words itself, whole sentences already. */
+const OURS = /^(This league needs|The games are over|LAZER's projections can't|LAZER has no projections)/
+
+/** A failed load as a whole sentence that says what to do about it. Technical text never gets through: it means nothing to anyone. */
 export function plainError(e: unknown): string {
   const text = e instanceof Error ? e.message : String(e)
-  if (/\(404\)|not found/.test(text)) return "Sleeper doesn't have that league. Check the link or the ID."
+  if (OURS.test(text)) return text
+  if (/request failed \(404\)|^League .* not found$/.test(text)) return "Sleeper doesn't have that league. Check the link or the ID."
   const nobody = text.match(/^No Sleeper user named "(.*)"$/)?.[1]
   if (nobody) return `Nobody on Sleeper has the username "${nobody}". Check the spelling, and that it isn't your team name.`
-  const status = text.match(/request failed \((\d+)\)/)?.[1]
-  if (status) return `Sleeper isn't answering right now (error ${status}).`
+  const week = text.match(/^Sleeper's Week (\d+) projections are missing/)?.[1]
+  if (week) return `Sleeper's projections for Week ${week} aren't complete yet. Try again in a few minutes.`
+  if (/LAZER/.test(text)) return "LAZER's projections can't be loaded right now. Try again in a minute."
+  const slow = /timed? ?out|abort/i.test(text)
   // What Chrome, Firefox and Safari say when there's no connection.
-  if (/failed to fetch|networkerror|load failed/i.test(text)) return "Couldn't reach Sleeper. Check your connection."
-  return text
+  const cut = /failed to fetch|networkerror|load failed|network connection/i.test(text)
+  if ((slow || cut) && typeof navigator !== 'undefined' && navigator.onLine === false) return "You're offline. Try again once you have a connection."
+  if (slow) return 'Sleeper is taking too long to answer. Try again.'
+  if (cut) return "Couldn't connect. Check your connection and try again."
+  if (/failed \(\d+\)/.test(text)) return 'Sleeper is having trouble right now. Try again in a minute.'
+  return 'Something went wrong. Try again in a minute.'
 }
