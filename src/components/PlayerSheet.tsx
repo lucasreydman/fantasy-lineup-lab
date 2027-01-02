@@ -8,7 +8,7 @@ import { inDoubt, PlayCard } from './PlayCard'
 import { timeAgo } from './time'
 import { WeatherReport } from './Weather'
 import { ageText, useAge, useLazer, type Detail } from '../lib/lazer'
-import { newsVsTag, type Flag, type FlagLevel } from '../lib/flags'
+import { newsVsTag, tagOf, type Flag, type FlagLevel } from '../lib/flags'
 import { opening } from '../lib/labWords'
 import { percentOf } from '../lib/percent'
 import { gameLabel } from '../lib/live'
@@ -100,6 +100,9 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
   const steps = blend?.steps.filter((s) => !cleared || (s.part !== 'hurt' && s.part !== 'sits')) ?? []
   // The odds are about the week the books are pricing, and settled once he's playing.
   const doubt = !!player && !!shown?.market && !playing && inDoubt(player)
+  const odds = player?.week?.plays ?? 1
+  /** Why there's no number, for someone who probably won't play. */
+  const unlikely = odds > 0 && odds < 0.5 ? `${tagOf(player) ?? 'Unlikely'}, ${percentOf(odds)} to play, so no projection.` : undefined
   const also = flags.filter((f) => !NOISE.has(f.label) && !(doubt && f.about))
 
   return (
@@ -186,7 +189,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
 
           {blend && !steps.length && !playing && opponent !== 'Bye' && opponent !== 'BYE' && (
             <Block title={`Week ${week} projection`}>
-              <p className="text-[13px] text-muted">{blend.left ?? 'LAZER expects nothing from him this week.'}</p>
+              <p className="text-[13px] text-muted">{blend.left ?? unlikely ?? 'LAZER expects nothing from him this week.'}</p>
               <Checked blend={blend} />
             </Block>
           )}
