@@ -39,7 +39,7 @@ const POOL: Record<string, Line> = {
   k2: { start: { fgm: 1.3, xpm: 2 } },
 }
 
-function setup({ lab = true, mine = ['qb1', 'wr1', 'wr2', 'wr3', 'wr4', 'rb1', 'rb2'], starters = ['qb1', 'rb1', 'wr1', 'wr2', 'rb2'], played = false, weeks = [WEEK, 17] } = {}) {
+function setup({ lab = true, mine = ['qb1', 'wr1', 'wr2', 'wr3', 'wr4', 'rb1', 'rb2'], starters = ['qb1', 'rb1', 'wr1', 'wr2', 'rb2'], played = false as boolean | 'live', weeks = [WEEK, 17] } = {}) {
   const add = (...of: (Record<string, number> | undefined)[]) => of.reduce<Record<string, number>>((t, x) => (Object.entries(x ?? {}).forEach(([k, v]) => (t[k] = Number(((t[k] ?? 0) + v).toFixed(4)))), t), {})
   const row = (id: string): WeekPlayer => {
     const { start, books, weather, plays = 1, status = null, priced = true } = POOL[id]
@@ -58,8 +58,8 @@ function setup({ lab = true, mine = ['qb1', 'wr1', 'wr2', 'wr3', 'wr4', 'rb1', '
   } as unknown as Lazer
   const players = new Map(ids.map((id) => [id, { id, first: id, last: id, pos: posOf(id), positions: [posOf(id)], team: teamOf(id), injury: POOL[id].status ?? null, ...(POOL[id].plays !== undefined && { week: { status: POOL[id].status, plays: POOL[id].plays, fromReport: false, practice: null, cleared: false } }) } as unknown as Player]))
   const projections = new Map<string, PlayerProjections>(ids.map((id) => [id, Object.fromEntries([WEEK, 17].map((w) => [w, { stats: POOL[id].start, opponent: 'BBB' }]))]))
-  const game = (home: string, away: string, state: 'pre' | 'final') => ({ home, away, kickoff: 1000, state, left: state === 'final' ? 0 : 1, period: 0, clock: '', halftime: false, homeScore: 0, awayScore: 0 })
-  const live = buildLive('2026', WEEK, [game('AAA', 'BBB', 'pre'), game('CCC', 'DDD', played ? 'final' : 'pre')], played ? ([{ player_id: 'wr9', team: 'CCC', opponent: 'DDD', stats: { gp: 1, rec: 8, rec_yd: 104 } }] as never) : [])
+  const game = (home: string, away: string, state: 'pre' | 'live' | 'final') => ({ home, away, kickoff: 1000, state, left: state === 'final' ? 0 : state === 'live' ? 0.5 : 1, period: 0, clock: '', halftime: false, homeScore: 0, awayScore: 0 })
+  const live = buildLive('2026', WEEK, [game('AAA', 'BBB', 'pre'), game('CCC', 'DDD', played === 'live' ? 'live' : played ? 'final' : 'pre')], played ? ([{ player_id: 'wr9', team: 'CCC', opponent: 'DDD', stats: { gp: 1, rec: 8, rec_yd: 104 } }] as never) : [])
   const scorer = withLive(makeScorer(projections, PPR, { lazer, players, lab }), live, players, PPR)
   const league = { league_id: 'L', season: '2026', roster_positions: ['QB', 'RB', 'WR', 'WR', 'FLEX', 'BN', 'BN', 'BN'], scoring_settings: PPR, settings: { playoff_week_start: 16, playoff_teams: 2, type: 0, reserve_slots: 1 } } as unknown as League
   const team = (rosterId: number, active: string[], set: string[]) => ({ rosterId, name: `T${rosterId}`, ownerIds: [], active, reserve: [], taxi: [], starters: set, record: { wins: 1, losses: 1, ties: 0, pf: 1 } }) as unknown as Team
@@ -80,7 +80,7 @@ function setup({ lab = true, mine = ['qb1', 'wr1', 'wr2', 'wr3', 'wr4', 'rb1', '
 
 describe('the numbers in a comparison', () => {
   it('are the ones on My team, Player rankings and his card', () => {
-    for (const over of [{}, { played: true }, { lab: false }]) {
+    for (const over of [{}, { played: true }, { played: 'live' as const }, { lab: false }]) {
       const { ids, scorer, heads, ranks, leagueView, now, seat } = setup(over)
       for (const h of heads(...ids)) {
         const lv = scorer.live(h.id)!

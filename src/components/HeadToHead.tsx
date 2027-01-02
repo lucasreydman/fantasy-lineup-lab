@@ -377,8 +377,10 @@ function Why({ a, b, scoring, who, nameOf }: { a: Head; b: Head; scoring: Record
     <div className="space-y-4 px-4 py-3.5">
       {main.length > 0 ? (
         <p className="text-[14px] leading-7 text-pretty">
-          {gap ? <>{who(a.id)} is {close ? 'only ' : ''}{t1(gap)} ahead of {who(b.id)}: </> : <>{who(a.id)} and {who(b.id)} come out the same, by different roads: </>}
-          {[inWords(main.filter((r) => r.gap > 0)), inWords(main.filter((r) => r.gap < 0))].filter(Boolean).join('. Against that: ')}.
+          {gap ? <>{who(a.id)} is {close ? 'only ' : ''}{t1(gap)} ahead of {who(b.id)}: </> : <>{who(a.id)} and {who(b.id)} come out the same{main.length ? ', by different roads. ' : ' all the way through'}</>}
+          {gap
+            ? [inWords(main.filter((r) => r.gap > 0)), inWords(main.filter((r) => r.gap < 0))].filter(Boolean).join('. Against that: ')
+            : main.length > 0 && `For ${nameOf(a.id)}: ${inWords(main.filter((r) => r.gap > 0))}. For ${nameOf(b.id)}: ${inWords(main.filter((r) => r.gap < 0).map((r) => ({ ...r, gap: -r.gap })))}`}.
         </p>
       ) : (
         <p className="text-[13.5px] leading-7 text-muted">
