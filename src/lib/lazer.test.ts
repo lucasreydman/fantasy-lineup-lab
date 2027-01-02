@@ -126,25 +126,32 @@ describe('who plays', () => {
     const l = lazer({ a: row({ pos: 'DB', tag: { is: null, at: 100 } }) })
     expect(withLazer(all, l, 17).get('a')!.week).toMatchObject({ status: null, plays: 1 })
   })
-  it("shows a tag newer and worse than LAZER's without touching the number", () => {
+  it("counts a newer Out or Doubtful against his chance to play, and leaves the rest of LAZER's number alone", () => {
     const kickoff = Date.now() + 3_600_000
     const show = (p: Partial<Player>, r: Partial<WeekPlayer>, k = kickoff) => {
       const l = lazer({ a: row({ tag: { is: null, at: 100 }, ...r }) }, {}, [{ ...game, kickoff: k }])
       const all = withLazer(people(player('a', p)), l, 17)
-      return { week: all.get('a')!.week, points: scorer(l, all).points('a', 17) }
+      const d = scorer(l, all).detail('a', 17)!
+      return { week: all.get('a')!.week, points: d.points, healthy: d.healthy }
     }
     const out = { injury: 'Out', injuryAt: 200 }
-    expect(show(out, {})).toMatchObject({ week: { status: 'Out', newer: true, plays: 1 }, points: 14 })
+    expect(show(out, {})).toMatchObject({ week: { status: 'Out', newer: true, plays: 0 }, points: 0, healthy: 14 })
+    expect(show(out, {}, 0)).toMatchObject({ week: { newer: true }, points: 0 })
+    expect(show({ injury: 'Doubtful', injuryAt: 200 }, {})).toMatchObject({ week: { plays: 0.02 }, points: 0.28, healthy: 14 })
+    expect(show({ injury: 'Questionable', injuryAt: 200 }, {})).toMatchObject({ week: { status: 'Questionable', newer: true, plays: 1 }, points: 14 })
+    // A better tag never raises anyone.
+    expect(show({ injury: 'Questionable', injuryAt: 200 }, { status: 'Out', plays: 0, tag: { is: 'Out', at: 100 } })).toMatchObject({ week: { status: 'Out' }, points: 0 })
     expect(show({ ...out, injuryAt: 50 }, {}).week?.status ?? null).toBeNull()
     expect(show({ injury: 'Out' }, {}).week?.status ?? null).toBeNull()
     // LAZER had this tag and weighed it, or already has him as bad.
     expect(show(out, { tag: { is: 'Out', at: 100 }, carried: true, status: 'Out', plays: 0.4 }).week).toMatchObject({ carried: true, plays: 0.4 })
     expect(show(out, { status: 'Out', plays: 0 }).week?.newer).toBeUndefined()
     expect(show({ injury: 'Questionable', injuryAt: 200 }, { status: 'Doubtful', plays: 0.02 }).week).toMatchObject({ status: 'Doubtful' })
-    // Early in the week an Out is about the last game. Injured reserve never is.
+    // Earlier than 60 hours before kickoff no such tag counts, in Playcaller either.
     const early = Date.now() + 4 * 86_400_000
     expect(show(out, {}, early).week?.status ?? null).toBeNull()
-    expect(show({ injury: 'IR', injuryAt: 200 }, {}, early).week).toMatchObject({ status: 'IR', newer: true })
+    expect(show({ injury: 'IR', injuryAt: 200 }, {}, early)).toMatchObject({ week: { status: null }, points: 14 })
+    expect(show({ injury: 'IR', injuryAt: 200 }, {})).toMatchObject({ week: { status: 'IR' }, points: 0 })
   })
   it('says why LAZER leaves someone out, and when ESPN projects nothing', () => {
     const l = lazer({ z: row({ espnZero: true }) })

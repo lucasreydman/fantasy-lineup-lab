@@ -120,11 +120,11 @@ const healthMissing = (row: WeekPlayer, p: Player) =>
 
 /** How bad a tag is. */
 const badness = (tag: string | null) => (!tag ? 0 : tag === 'Questionable' ? 1 : tag === 'Doubtful' ? 2 : SITTING.has(tag) || ['IR', 'PUP', 'COV'].includes(tag) ? 3 : 0)
-/** Sleeper's tag on him here is newer than the one LAZER read, and worse than what LAZER goes by. Not an Out that can still be about his last game. */
+/** Sleeper's tag on him here is newer than the one LAZER read, and worse than what LAZER goes by. Out and Doubtful only count within 60 hours of kickoff: before, they can be about his last game. */
 function newerTag(row: WeekPlayer, p: Player, kickoff: number | undefined, now: number): boolean {
   if (!row.tag || !p.injury || p.injury === row.tag.is || (p.injuryAt ?? 0) <= row.tag.at) return false
   if (badness(p.injury) <= badness(isCarried(row) ? 'Questionable' : row.status)) return false
-  return p.injury !== 'Out' && p.injury !== 'Doubtful' ? true : !!kickoff && !outIsOld(p.injury, undefined, kickoff, now)
+  return badness(p.injury) < 2 || !outIsOld('Out', undefined, kickoff, now)
 }
 
 /**
@@ -150,8 +150,10 @@ export function withLazer(players: Map<string, Player>, lazer: Lazer, week: numb
     const { part: _part, ...report } = row.report ?? {}
     const said = sends(file, 'report') ? { status: told.status, cleared: told.cleared, official: told.official, practice: null, ...report } : told
     const newer = newerTag(row, p, kickoffs.get(row.team), clock)
+    // LAZER's line stays as it is. Only his chance to play goes down, as in Playcaller, so nobody is told to start a man who's out.
+    const bad = newer ? badness(p.injury) : 0
     const now: ThisWeek = {
-      ...said, status: newer ? p.injury : row.status, fromReport: !newer && !!row.status && row.status !== p.injury, plays: row.plays,
+      ...said, status: newer ? p.injury : row.status, fromReport: !newer && !!row.status && row.status !== p.injury, plays: Math.min(row.plays, bad === 3 ? 0 : bad === 2 ? 0.02 : 1), ...(bad > 1 && { own: week }),
       ...(row.hurt < 1 && { hurt: row.hurt }), ...(newer ? { newer } : isCarried(row) && { carried: true }),
     }
     out.set(id, { ...p, week: now })

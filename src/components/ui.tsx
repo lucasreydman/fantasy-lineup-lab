@@ -233,7 +233,7 @@ export function PracticeNote({ player, plays }: { player: Player | undefined; /*
         out last game, {plays === undefined ? 'no word yet' : solid(`${Math.round(plays * 100)}% to play`)}
       </span>
     )
-  if (w?.newer) return <span className="font-semibold text-warn">newly {(INJURY[w.status!]?.label ?? w.status!).toLowerCase()} on Sleeper, not counted yet</span>
+  if (w?.newer) return <span className="font-semibold text-warn">{(INJURY[w.status!]?.label ?? w.status!).toLowerCase()} on Sleeper, newer than these numbers</span>
   if (!w || w.status !== 'Questionable') return null
   const days = practiceDays(player)
   const said = w.says ? null : w.cleared && w.practice !== 'none' ? 'no game status' : days.length ? null : w.practice ? { none: 'didn’t practice', limited: 'limited practice', full: 'full practice' }[w.practice] : null

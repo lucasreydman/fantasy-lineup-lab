@@ -58,7 +58,7 @@ export function playerFlags(
   const old = p.week?.carried ? OLD_TAG : null
   const inj = old ?? (tag ? INJURY[tag] ?? { level: 'warn' as const, label: tag } : null)
   if (inj) {
-    const lag = p.week?.newer ? 'newer than his projection' : p.week?.fromReport ? (p.injury ? `Sleeper still says ${p.injury}` : 'not tagged on Sleeper yet') : null
+    const lag = p.week?.newer ? 'newer than these numbers' : p.week?.fromReport ? (p.injury ? `Sleeper still says ${p.injury}` : 'not tagged on Sleeper yet') : null
     const detail = [p.bodyPart, p.injuryNotes, since(p.injuryStart), old ? 'not ruled out this week' : lag].filter(Boolean).join(' · ')
     flags.push({ ...inj, detail: detail || undefined, ...(!old && { about: true }) })
   } else if (p.status && p.status !== 'Active' && p.team && p.pos !== 'DEF') {

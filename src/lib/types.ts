@@ -54,9 +54,9 @@ export interface ThisWeek {
   kind?: 'hamstring' | 'illness'
   /** Out or Doubtful, but for his last game: nobody has said about this one, so his odds of a return decide (availability.ts). */
   carried?: boolean
-  /** `status` is a Sleeper tag newer and worse than what the projections go by. `plays` and the numbers don't count it yet. */
+  /** `status` is a Sleeper tag newer and worse than what the projections go by. Out and Doubtful count (`own`), Questionable is only shown. */
   newer?: boolean
-  /** The projections know nothing about his health: `status` and `plays` are this app's own, and count in this week's number only. The week it is. */
+  /** The projections don't know this about his health: `status` and `plays` are this app's own, and count in this week's number only. The week it is. */
   own?: number
 }
 
