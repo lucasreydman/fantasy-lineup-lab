@@ -112,14 +112,14 @@ export function Settings({ account, league, team, mode, onMode, onColors, onLeag
                   onClick={() => (m === 'sleeper' && mode !== m ? setOver('sure') : onMode(m))}
                   className={`min-h-9 flex-1 rounded-full px-4 text-[13px] font-semibold transition ${mode === m ? 'bg-brand text-bg' : 'text-muted hover:text-ink'}`}
                 >
-                  {m === 'lab' ? 'Lineup Lab' : 'Sleeper'}
+                  {m === 'lab' ? 'LAZER' : 'Sleeper'}
                 </button>
               ))}
             </div>
             <p className="mt-2 text-[12px] text-muted">
               {mode === 'lab' ? 'From Sleeper, ESPN, sportsbooks, injury reports and the weather.' : 'The same numbers you see in Sleeper.'}{' '}
               <button type="button" onClick={() => setOver('how')} className="relative font-semibold text-brand after:absolute after:-inset-x-2 after:-inset-y-3 after:content-[''] hover:underline">
-                How Lineup Lab's work
+                How LAZER's work
               </button>
             </p>
           </div>
@@ -171,11 +171,11 @@ export function Settings({ account, league, team, mode, onMode, onColors, onLeag
             Switch to Sleeper's projections?
           </h2>
           <p className="mt-2 text-[14px] leading-relaxed text-muted">
-            Lineup Lab's numbers are built to give you an edge. Sleeper's are the ones everyone in your league already sees, so the advice here is unlikely to put you ahead of them.
+            LAZER's numbers are built to give you an edge. Sleeper's are the ones everyone in your league already sees, so the advice here is unlikely to put you ahead of them.
           </p>
           <div className="mt-5 grid gap-2">
             <button type="button" onClick={() => setOver(null)} className="min-h-12 rounded-xl bg-brand px-4 text-[14px] font-semibold text-bg transition hover:brightness-110">
-              Keep Lineup Lab
+              Keep LAZER
             </button>
             <button
               type="button"

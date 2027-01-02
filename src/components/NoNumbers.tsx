@@ -8,7 +8,7 @@ import type { League, MatchupRow, Player, Team } from '../lib/types'
 import { shortName } from './PlayerRow'
 import { Dots, fmt, fmt1, InjuryTag, PlayerAvatar, PosText, SlotBadge, solid, TeamAvatar } from './ui'
 
-/** Lineup Lab's projections are out: why, what that stops, and the two ways on. Sleeper's numbers are only ever used when asked for here or in Settings. */
+/** LAZER's projections are out: why, what that stops, and the two ways on. Sleeper's numbers are only ever used when asked for here or in Settings. */
 export function NoNumbers({ gap, without, retry, sleeper = true }: {
   gap: string
   /** What this page can't say without them. */

@@ -7,7 +7,7 @@ import { fmt1, PlayerAvatar } from './ui'
 export const hasStats = (blend: Detail, pos: string) => statRows(blend, pos).length > 0
 export const hasLines = (blend: Detail, pos: string) => statRows(blend, pos).some((r) => r.line)
 
-/** What he's projected for, stat by stat, with the sportsbook line on each beside it. `lab`: the projection is Lineup Lab's, not Sleeper's. */
+/** What he's projected for, stat by stat, with the sportsbook line on each beside it. `lab`: the projection is LAZER's, not Sleeper's. */
 export function StatLines({ blend, pos, lab, compact }: { blend: Detail; pos: string; lab: boolean; compact?: boolean }) {
   const rows = statRows(blend, pos)
   const lines = rows.flatMap((r) => r.line ?? [])
@@ -20,7 +20,7 @@ export function StatLines({ blend, pos, lab, compact }: { blend: Detail; pos: st
         <thead>
           <tr className="text-[11px] text-faint">
             <th scope="col" className="pb-1 text-left font-medium">{doubt ? 'If he plays' : <span className="sr-only">Stat</span>}</th>
-            <th scope="col" className="pb-1 pl-2 text-right font-medium whitespace-nowrap">{lab ? 'Lineup Lab' : 'Sleeper'}</th>
+            <th scope="col" className="pb-1 pl-2 text-right font-medium whitespace-nowrap">{lab ? 'LAZER' : 'Sleeper'}</th>
             {lines.length > 0 && <th scope="col" className="pb-1 pl-3 text-right font-medium">Sportsbook</th>}
           </tr>
         </thead>

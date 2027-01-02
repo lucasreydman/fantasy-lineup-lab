@@ -67,7 +67,7 @@ const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'neares
 
 /**
  * The points column, a button: tap (or click) for his projected stats beside the betting lines and,
- * with Lineup Lab projections on, how Sleeper's number was adjusted.
+ * with LAZER projections on, how Sleeper's number was adjusted.
  */
 function PointsCell({ blend, card, pos, children }: { blend: Detail | null; card: Detail | null; pos: string; children: ReactNode }) {
   const [open, setOpen] = useState(false)
@@ -108,7 +108,7 @@ function PointsCell({ blend, card, pos, children }: { blend: Detail | null; card
           {blend && !blend.steps.length && <div className="py-0.5 text-faint">Nothing is expected of him this week</div>}
           {blend && (
             <div className="mt-1.5 border-t border-line pt-1.5">
-              <Line label="Lineup Lab" value={fmt(blend.points)} strong />
+              <Line label="LAZER" value={fmt(blend.points)} strong />
             </div>
           )}
           {hasStats(shown, pos) && (

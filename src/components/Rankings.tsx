@@ -142,7 +142,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
   const { first: firstWeek, ask, played } = ahead
   const weeks = useMemo(() => range(ahead.first, ahead.last), [ahead])
 
-  // Always Lineup Lab's numbers, which know who'll be back when. Only the demo's replay has none.
+  // Always LAZER's numbers, which know who'll be back when. Only the demo's replay has none.
   const lab = !league.replay
   const { lazer, settled, retry } = useLazer(refresh)
   const gap = lab && settled ? lazerGap(lazer, league.season, ask) : null
@@ -308,7 +308,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
         <LongTermTeams teams={teams} players={players} meRosterId={meRosterId} />
       </div>
     )
-  if (gap && !played) return <NoNumbers gap={gap} without="Power rankings only work with Lineup Lab's projections." retry={retry} sleeper={false} />
+  if (gap && !played) return <NoNumbers gap={gap} without="Power rankings only work with LAZER's projections." retry={retry} sleeper={false} />
   if (error)
     return (
       <div className="rounded-2xl bg-panel px-5 py-8 text-center ring-1 ring-transparent">
@@ -367,7 +367,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
           <h2 className="text-xl font-bold">Power rankings</h2>
           <p hidden={tab === 'future'} className="mt-0.5 text-[12.5px] text-muted">
             Rest of season, {result.ahead.length > 1 ? `Weeks\u00a0${result.ahead[0]}–${result.ahead[result.ahead.length - 1]}` : `Week\u00a0${result.ahead[0]}`}, from {result.sims.toLocaleString()} simulated seasons on{' '}
-            {lab ? 'Lineup Lab projections' : `Sleeper's projections from Week ${league.replay}`}
+            {lab ? 'LAZER projections' : `Sleeper's projections from Week ${league.replay}`}
             {league.settings.best_ball === 1
               ? '. Whoever scores most counts each week, so points run higher than on My team.'
               : '. Injuries are played out too, so points run a little lower than on My team.'}
@@ -528,7 +528,7 @@ export function Rankings({ league, teams, players, currentWeek, meRosterId, mode
             {league.settings.league_average_match === 1 ? ', the weekly median game' : ''} and the bracket.
           </>
         )}{' '}
-        It always runs on Lineup Lab projections, whichever you've picked in Settings.
+        It always runs on LAZER projections, whichever you've picked in Settings.
       </p>
     </div>
   )

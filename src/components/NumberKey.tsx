@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Sheet } from './Sheet'
 
 /** Opens the key to a player's numbers: what each one is, by where his game stands, and where it comes from. */
-export function NumberKeyButton({ lab }: { /** Lineup Lab's projections are in use, not Sleeper's alone. */ lab: boolean }) {
+export function NumberKeyButton({ lab }: { /** LAZER's projections are in use, not Sleeper's alone. */ lab: boolean }) {
   const [open, setOpen] = useState(false)
   return (
     <>
@@ -39,7 +39,7 @@ function NumberKey({ lab, onClose }: { lab: boolean; onClose: () => void }) {
             <Source word="Points">Sleeper's live stats, in your league's scoring.</Source>
             <Source word="Projections">
               {lab
-                ? "Lineup Lab's: Sleeper's and ESPN's averaged, then adjusted for sportsbook prices, the weather and his chance of playing. They move through the week as news comes in. Tap a player to see how his was worked out."
+                ? "LAZER's: Sleeper's and ESPN's averaged, then adjusted for sportsbook prices, the weather and his chance of playing. They move through the week as news comes in. Tap a player to see how his was worked out."
                 : "Sleeper's, in your league's scoring."}{' '}
               You can change which to use in Settings.
             </Source>

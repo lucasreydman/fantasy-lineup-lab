@@ -37,10 +37,10 @@ export function LabProjectionsIntro({ onClose }: { onClose: () => void }) {
         <div className="px-6 pt-6 pb-2">
           <div className="text-[12px] font-semibold text-brand">Projections</div>
           <h2 id="lab-intro-title" className="mt-1 text-[22px] font-bold">
-            What are Lineup Lab projections?
+            What are LAZER projections?
           </h2>
           <p className="mt-2 text-[14px] leading-relaxed text-muted">
-            What the betting market expects, with projections filling in what it doesn't price. Every number is scored
+            LAZER is the projection engine behind Lineup Lab: it works out what every player should score each week. It goes by what the betting market expects, with projections filling in what it doesn't price. Every number is scored
             with your league's exact settings.
           </p>
         </div>

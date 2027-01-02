@@ -186,7 +186,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
 
           {blend && !steps.length && !playing && opponent !== 'Bye' && opponent !== 'BYE' && (
             <Block title={`Week ${week} projection`}>
-              <p className="text-[13px] text-muted">{blend.left ?? 'Lineup Lab expects nothing from him this week.'}</p>
+              <p className="text-[13px] text-muted">{blend.left ?? 'LAZER expects nothing from him this week.'}</p>
               <Checked blend={blend} />
             </Block>
           )}
@@ -197,7 +197,7 @@ export function PlayerSheet({ id, player, flags, week, opponent, points, blend, 
                 {steps.map((s, i) => (
                   <Line key={s.part} label={s.label} value={i ? signed(s.points) : fmt(s.points)} tone={!i ? '' : s.points > 0 ? 'text-up' : 'text-down'} />
                 ))}
-                <Line strong label="Lineup Lab projection" value={fmt(cleared ? playing.before : blend.points)} />
+                <Line strong label="LAZER projection" value={fmt(cleared ? playing.before : blend.points)} />
               </Lines>
               {!!blend.reasons?.length && (
                 <ul className="mt-2.5 space-y-1 text-[12.5px] leading-relaxed text-pretty">

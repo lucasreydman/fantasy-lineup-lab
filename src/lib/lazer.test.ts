@@ -215,7 +215,7 @@ describe('who plays', () => {
 describe('when something is missing', () => {
   const copy = (m: Partial<Manifest>) => ({ manifest: manifest(m) }) as Copy
   it('no numbers, the wrong season or an empty week stop the page, in words', () => {
-    expect(lazerGap(null, '2026', [17])).toBe("Lineup Lab's projections can't be loaded right now.")
+    expect(lazerGap(null, '2026', [17])).toBe("LAZER's projections can't be loaded right now.")
     const l = lazer({ a: row() })
     expect(lazerGap(l, '2027', [1])).toContain('2027 season')
     expect(lazerGap(l, '2026', [17, 18])).toContain('Week 18')

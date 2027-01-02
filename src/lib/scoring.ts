@@ -90,7 +90,7 @@ export function makeScorer(projections: Map<string, PlayerProjections>, scoring:
   const propsOf = (id: string, week: number) => (source?.odds?.week === week ? (source.odds.propsById.get(id) ?? {}) : null)
   const flat = { live: () => null, left: () => 1, liveWeek: null }
   if (source?.lab) {
-    if (!source.lazer) throw new Error("Lineup Lab's projections aren't in")
+    if (!source.lazer) throw new Error("LAZER's projections aren't in")
     const { detail, availability, priced } = lazerLines(source.lazer, source.players, projections, scoring, propsOf)
     const points: PointsFn = (id, week) => detail(id, week).points
     return { points, proj: points, ahead: points, ifPlays: (id, week) => detail(id, week).ifPlays, detail, availability, priced, ...flat }

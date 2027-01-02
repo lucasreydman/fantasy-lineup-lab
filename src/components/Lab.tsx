@@ -491,7 +491,7 @@ export function Lab({ league, teams, players, currentWeek, initial, mode, onStat
           id="trade"
           done={ready && missing === 0}
           bones={5}
-          steps={[{ says: ['Reading both rosters…', "Projecting every player's week…", 'Setting both best lineups…'], done: 1 - missing / wanted.ids.length }, { says: ["Waiting for Lineup Lab's projections…"], done: ready }]}
+          steps={[{ says: ['Reading both rosters…', "Projecting every player's week…", 'Setting both best lineups…'], done: 1 - missing / wanted.ids.length }, { says: ["Waiting for LAZER's projections…"], done: ready }]}
         />
       ) : (
         <>

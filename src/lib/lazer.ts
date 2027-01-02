@@ -100,10 +100,10 @@ const rowsOf = (lazer: Lazer, week: number): Record<string, Row | null> | undefi
 
 /** Why these numbers can't run a page about these weeks, or null. A week LAZER has nothing for would read as zeros for everyone. */
 export function lazerGap(lazer: Lazer | null, season: string, weeks: number[]): string | null {
-  if (!lazer) return "Lineup Lab's projections can't be loaded right now."
-  if (String(lazer.week.season) !== season) return `Lineup Lab has no projections for the ${season} season yet.`
+  if (!lazer) return "LAZER's projections can't be loaded right now."
+  if (String(lazer.week.season) !== season) return `LAZER has no projections for the ${season} season yet.`
   const none = weeks.filter((w) => !Object.values(rowsOf(lazer, w) ?? {}).some(Boolean))
-  return none.length ? `Lineup Lab has no projections for Week ${none.join(', ')} right now.` : null
+  return none.length ? `LAZER has no projections for Week ${none.join(', ')} right now.` : null
 }
 /** His tag is about his last game, and nobody has said about this one. A LAZER from before `carried` shows it by giving someone who's out a real chance. */
 export const isCarried = (row: WeekPlayer) => row.carried ?? (SITTING.has(row.status ?? '') && row.plays > 0.05)
@@ -220,7 +220,7 @@ const LABEL: Record<string, string> = {
 /** A part this version has no words for is shown by its own name, never left out. */
 const labelOf = (part: string, first: boolean) => (first && part === 'espn' ? 'ESPN’s projection' : (LABEL[part] ?? part[0].toUpperCase() + part.slice(1).replaceAll('_', ' ')))
 
-const MOVED: Record<string, string> = { sleeper: 'Sleeper changed its projection', covering: 'Covering for the starter', espn: 'ESPN changed its projection', books: 'Betting lines moved', game: 'Odds on the game moved', weather: 'The forecast changed', health: 'Word on his health', model: 'Lineup Lab changed how it projects' }
+const MOVED: Record<string, string> = { sleeper: 'Sleeper changed its projection', covering: 'Covering for the starter', espn: 'ESPN changed its projection', books: 'Betting lines moved', game: 'Odds on the game moved', weather: 'The forecast changed', health: 'Word on his health', model: 'LAZER changed how it projects' }
 const movesOf = (row: WeekPlayer, scoring: Record<string, number>): DetailMove[] =>
   (row.moves ?? [])
     .map(({ at, part, delta, plays, hurt }) => ({ at, label: MOVED[part] ?? labelOf(part, false), points: score(delta, scoring), ...(plays && { plays }), ...(hurt && { hurt }) }))
